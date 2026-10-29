@@ -41,7 +41,7 @@
 	);
 </script>
 
-<aside class="inspector-panel" aria-label="Contextual Inspector">
+<aside class="inspector-panel" aria-label="Contextual Inspector" data-tour="inspector">
 	<!-- Tab Bar -->
 	<div class="inspector-tabs-header" role="tablist">
 		<button
@@ -97,7 +97,7 @@
 	{#if editor.activeInspectorTab === 'framing'}
 		<div class="inspector-content">
 			<div class="section-group">
-				<span class="group-title">// TARGET ASPECT RATIO</span>
+				<span class="group-title">Social Aspect Ratio</span>
 				<div class="aspect-grid">
 					{#each (['9:16', '16:9', '1:1', '4:5'] as AspectRatioType[]) as ratio}
 						<button
@@ -120,8 +120,8 @@
 
 			<div class="section-group">
 				<div class="label-row">
-					<span class="group-title">// CAMERA PAN-X OFFSET</span>
-					<span class="value-readout">{editor.framing.panX.toFixed(1)}%</span>
+					<span class="group-title">Speaker Framing (Horizontal Pan)</span>
+					<span class="value-readout">{editor.framing.panX > 0 ? '+' : ''}{editor.framing.panX.toFixed(1)}%</span>
 				</div>
 				<div class="slider-row">
 					<input
@@ -146,7 +146,7 @@
 
 			<div class="section-group">
 				<div class="label-row">
-					<span class="group-title">// PUNCH-IN SCALE</span>
+					<span class="group-title">Zoom / Punch-In Scale</span>
 					<span class="value-readout">{editor.framing.scale.toFixed(2)}x</span>
 				</div>
 				<input
@@ -161,7 +161,7 @@
 			</div>
 
 			<div class="section-group">
-				<span class="group-title">// COMPUTER VISION GUIDES</span>
+				<span class="group-title">Guides & Smart Framing</span>
 				<label class="toggle-control-row">
 					<span>Platform Safe Margin Guides</span>
 					<input
@@ -171,7 +171,7 @@
 					/>
 				</label>
 				<label class="toggle-control-row">
-					<span>Autonomous Speaker Tracking</span>
+					<span>Auto-Center Active Speaker</span>
 					<input
 						type="checkbox"
 						bind:checked={editor.framing.autoTrackSpeaker}
@@ -187,7 +187,7 @@
 			<!-- Editable active segment text -->
 			{#if selectedSegment}
 				<div class="section-group">
-					<span class="group-title">// EDIT SELECTED CAPTION</span>
+					<span class="group-title">Edit Selected Subtitle</span>
 					<textarea
 						bind:value={selectedSegment.text}
 						class="caption-edit-textarea"
@@ -202,7 +202,7 @@
 			{/if}
 
 			<div class="section-group">
-				<span class="group-title">// TYPOGRAPHY FONT</span>
+				<span class="group-title">Font Family</span>
 				<select
 					bind:value={editor.captionStyle.fontFamily}
 					class="tech-select"
@@ -216,7 +216,7 @@
 
 			<div class="section-group">
 				<div class="label-row">
-					<span class="group-title">// FONT SIZE</span>
+					<span class="group-title">Font Size</span>
 					<span class="value-readout">{editor.captionStyle.fontSize}px</span>
 				</div>
 				<input
@@ -231,7 +231,7 @@
 			</div>
 
 			<div class="section-group">
-				<span class="group-title">// HIGHLIGHT COLOR</span>
+				<span class="group-title">Highlight Word Color</span>
 				<div class="color-swatches-grid">
 					{#each colorSwatches as swatch}
 						<button
@@ -252,8 +252,8 @@
 
 			<div class="section-group">
 				<div class="label-row">
-					<span class="group-title">// VERTICAL POSITION</span>
-					<span class="value-readout">{editor.captionStyle.positionY}%</span>
+					<span class="group-title">Vertical Placement on Screen</span>
+					<span class="value-readout">{editor.captionStyle.positionY}% from top</span>
 				</div>
 				<input
 					type="range"
@@ -267,7 +267,7 @@
 			</div>
 
 			<div class="section-group">
-				<span class="group-title">// KINETIC ANIMATION PRESET</span>
+				<span class="group-title">Kinetic Animation Style</span>
 				<div class="presets-list">
 					{#each animationPresets as preset}
 						<button
@@ -289,7 +289,7 @@
 		<div class="inspector-content">
 			<div class="section-group">
 				<div class="label-row">
-					<span class="group-title">// MASTER VOLUME</span>
+					<span class="group-title">Master Audio Volume</span>
 					<span class="value-readout">{Math.round(editor.volume * 100)}%</span>
 				</div>
 				<input
@@ -304,7 +304,7 @@
 			</div>
 
 			<div class="section-group">
-				<span class="group-title">// WAVEFORM STATUS</span>
+				<span class="group-title">Audio Waveform Status</span>
 				<div class="audio-status-card">
 					<span class="status-label">STATUS:</span>
 					<span class="status-val accent">
@@ -315,20 +315,20 @@
 						{:else if editor.currentClip?.waveformState === 'unavailable'}
 							NO AUDIO STREAM DETECTED
 						{:else}
-							IDLE
+							READY
 						{/if}
 					</span>
 				</div>
 			</div>
 
 			<div class="section-group">
-				<span class="group-title">// INTELLIGENT CADENCE</span>
+				<span class="group-title">AI Voice Enhancement</span>
 				<label class="toggle-control-row">
-					<span>Acoustic Silence Reduction</span>
+					<span>Auto Silence Reduction</span>
 					<input type="checkbox" checked class="tech-checkbox" />
 				</label>
 				<label class="toggle-control-row">
-					<span>Vocal Formant Normalization</span>
+					<span>Vocal Clarity Equalizer</span>
 					<input type="checkbox" checked class="tech-checkbox" />
 				</label>
 			</div>
@@ -338,7 +338,7 @@
 	{:else}
 		<div class="inspector-content">
 			<div class="section-group">
-				<span class="group-title">// EXPORT PROFILE</span>
+				<span class="group-title">Export Profile Summary</span>
 				<div class="export-summary-box">
 					<div class="summary-row">
 						<span>Aspect:</span>
@@ -354,13 +354,13 @@
 					</div>
 					<div class="summary-row">
 						<span>Encoding Engine:</span>
-						<strong class="lime-text">NVENC Hardware (H.265)</strong>
+						<strong class="lime-text">Hardware GPU (H.265)</strong>
 					</div>
 				</div>
 			</div>
 
 			<div class="section-group">
-				<span class="group-title">// CONTAINER FORMAT</span>
+				<span class="group-title">Video Container Format</span>
 				<select
 					bind:value={editor.exportSettings.format}
 					class="tech-select"

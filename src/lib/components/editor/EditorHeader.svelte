@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { tour } from '$lib/stores/tourStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
-	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen } from 'lucide-svelte';
+	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot } from 'lucide-svelte';
 
 	interface Props {
 		onExportClick: () => void;
@@ -50,7 +51,7 @@
 			<span class="tc-duration">{formatTimecode(editor.duration, editor.currentClip?.fps || 30)}</span>
 		</div>
 
-		<div class="quick-aspect-group" role="radiogroup" aria-label="Quick Aspect Ratio">
+		<div class="quick-aspect-group" role="radiogroup" aria-label="Quick Aspect Ratio" data-tour="aspect-toggles">
 			<button
 				type="button"
 				class="aspect-btn"
@@ -85,6 +86,16 @@
 	<div class="header-right">
 		<button
 			type="button"
+			class="tour-guide-btn"
+			onclick={() => tour.startTour(0)}
+			title="Launch Interactive Studio Tour"
+		>
+			<Bot size={15} class="bot-icon-glow" />
+			<span>AI Tour Guide</span>
+		</button>
+
+		<button
+			type="button"
 			class="bin-toggle-btn"
 			class:active={editor.isClipBinOpen}
 			onclick={() => (editor.isClipBinOpen = !editor.isClipBinOpen)}
@@ -103,6 +114,7 @@
 			type="button"
 			class="btn-primary export-btn"
 			onclick={onExportClick}
+			data-tour="export-btn"
 		>
 			<Download size={15} />
 			<span>EXPORT</span>
@@ -266,6 +278,33 @@
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
+	}
+
+	.tour-guide-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		background: rgba(212, 255, 0, 0.08);
+		border: 1px solid rgba(212, 255, 0, 0.35);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 4px 10px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+	}
+
+	.tour-guide-btn:hover {
+		background: var(--color-lime);
+		color: #000;
+		box-shadow: 0 0 16px rgba(212, 255, 0, 0.4);
+		transform: translateY(-1px);
+	}
+
+	:global(.bot-icon-glow) {
+		filter: drop-shadow(0 0 4px var(--color-lime));
 	}
 
 	.bin-toggle-btn {

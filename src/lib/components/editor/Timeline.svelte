@@ -80,7 +80,7 @@
 
 <svelte:window onkeydown={handleKeyDown} />
 
-<section class="timeline-panel" aria-label="Master Multi-Track Timeline">
+<section class="timeline-panel" aria-label="Master Multi-Track Timeline" data-tour="timeline">
 	<!-- Top Controls Toolbar -->
 	<div class="timeline-toolbar">
 		<!-- Transport Buttons -->
@@ -151,7 +151,7 @@
 				type="button"
 				class="tool-btn"
 				onclick={() => (editor.timelineZoom = Math.max(12, editor.timelineZoom - 8))}
-				title="Zoom Out"
+				title="Zoom Out Timeline"
 				aria-label="Zoom Out"
 			>
 				<ZoomOut size={14} />
@@ -171,7 +171,7 @@
 				type="button"
 				class="tool-btn"
 				onclick={() => (editor.timelineZoom = Math.min(100, editor.timelineZoom + 8))}
-				title="Zoom In"
+				title="Zoom In Timeline"
 				aria-label="Zoom In"
 			>
 				<ZoomIn size={14} />
@@ -181,7 +181,7 @@
 				type="button"
 				class="fit-window-btn"
 				onclick={fitTimelineToWindow}
-				title="Fit Timeline to Window"
+				title="Fit Entire Timeline to Window"
 			>
 				FIT
 			</button>

@@ -27,7 +27,7 @@ class EditorState {
 	isFullscreen = $state<boolean>(false);
 
 	// Navigation & Context Tool
-	activeTool = $state<EditorTool>('crop');
+	activeTool = $state<EditorTool>('select');
 	activeInspectorTab = $state<'captions' | 'framing' | 'audio' | 'export'>('framing');
 	isClipBinOpen = $state<boolean>(true);
 
@@ -57,7 +57,7 @@ class EditorState {
 		panX: 0,
 		scale: 1.0,
 		autoTrackSpeaker: true,
-		safeZoneOverlay: true
+		safeZoneOverlay: false
 	});
 
 	// Export Configuration

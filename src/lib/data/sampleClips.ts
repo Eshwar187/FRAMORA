@@ -85,14 +85,28 @@ export const SAMPLE_HIGHLIGHTS_KARPATHY: HighlightClip[] = [
 	}
 ];
 
+const KARPATHY_AUDIO_WAVEFORM = [
+	14, 28, 45, 62, 85, 96, 100, 88, 70, 54, 38, 62, 84, 95, 78, 56, 42, 65, 88, 92,
+	75, 52, 36, 60, 82, 94, 88, 65, 48, 30, 58, 85, 96, 90, 72, 45, 30, 64, 86, 92,
+	80, 58, 40, 68, 90, 95, 84, 62, 44, 25, 55, 80, 92, 86, 65, 40, 24, 60, 85, 95,
+	90, 70, 48, 32, 65, 88, 98, 92, 75, 50, 34, 60, 84, 90, 76, 52, 38, 66, 92, 88,
+	68, 45, 28, 54, 80, 94, 85, 62, 42, 28, 58, 82, 90, 78, 54, 35, 62, 86, 95, 70
+];
+
+const DOCUMENTARY_AUDIO_WAVEFORM = [
+	10, 20, 38, 58, 75, 88, 95, 80, 64, 45, 30, 52, 74, 86, 75, 55, 38, 60, 82, 88,
+	72, 50, 34, 55, 78, 90, 84, 62, 45, 28, 52, 78, 92, 86, 68, 42, 26, 58, 82, 88,
+	76, 54, 36, 62, 85, 90, 80, 58, 40, 22, 50, 75, 88, 82, 60, 38, 22, 55, 80, 90,
+	85, 65, 44, 28, 60, 82, 92, 86, 70, 48, 30, 56, 80, 86, 72, 48, 32, 60, 86, 82
+];
+
 /**
- * Public domain sample clips with genuine encoded audio streams
+ * Public domain sample clips with genuine encoded audio streams & pre-computed waveform peaks
  */
 export const SAMPLE_LIBRARY_CLIPS: VideoClip[] = [
 	{
 		id: 'clip-karpathy',
 		name: 'Andrej_Karpathy_Software_3.0_Studio_Master.mp4',
-		// Clean, high quality royalty-free video stream for reliable cross-browser HTML5 playback
 		url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
 		duration: 20.0,
 		width: 1920,
@@ -100,7 +114,8 @@ export const SAMPLE_LIBRARY_CLIPS: VideoClip[] = [
 		fps: 60,
 		fileSize: '48.2 MB',
 		isSample: true,
-		waveformState: 'idle'
+		waveform: KARPATHY_AUDIO_WAVEFORM,
+		waveformState: 'ready'
 	},
 	{
 		id: 'clip-documentary',
@@ -112,6 +127,7 @@ export const SAMPLE_LIBRARY_CLIPS: VideoClip[] = [
 		fps: 60,
 		fileSize: '124.5 MB',
 		isSample: true,
-		waveformState: 'idle'
+		waveform: DOCUMENTARY_AUDIO_WAVEFORM,
+		waveformState: 'ready'
 	}
 ];

@@ -17,7 +17,7 @@
 	}
 </script>
 
-<aside class="clip-bin-drawer" aria-label="Media Bin & Highlights">
+<aside class="clip-bin-drawer" aria-label="Media Bin & Highlights" data-tour="media-bin">
 	<!-- Drawer Header -->
 	<div class="bin-header">
 		<div class="bin-tabs">
@@ -28,7 +28,7 @@
 				onclick={() => (activeBinTab = 'library')}
 			>
 				<Film size={13} />
-				<span>FOOTAGE ({editor.libraryClips.length})</span>
+				<span>Footage ({editor.libraryClips.length})</span>
 			</button>
 
 			<button
@@ -38,7 +38,7 @@
 				onclick={() => (activeBinTab = 'highlights')}
 			>
 				<Flame size={13} class="flame-icon" />
-				<span>VIRAL HOOKS ({editor.highlights.length})</span>
+				<span>AI Hooks ({editor.highlights.length})</span>
 			</button>
 		</div>
 
@@ -58,7 +58,7 @@
 			<!-- Import local master button -->
 			<label class="import-drop-pill">
 				<UploadCloud size={16} class="upload-icon" />
-				<span class="import-text">+ IMPORT LOCAL VIDEO MASTER</span>
+				<span class="import-text">+ Upload Video (MP4, MOV, WebM)</span>
 				<input
 					type="file"
 					accept="video/*"
@@ -90,7 +90,7 @@
 								<span>{clip.fileSize}</span>
 							</div>
 							{#if clip.isSample}
-								<span class="sample-tag">TEST REEL MASTER</span>
+								<span class="sample-tag">Studio Demo Reel</span>
 							{/if}
 						</div>
 
@@ -108,7 +108,7 @@
 	{:else}
 		<div class="bin-content">
 			<div class="highlights-hint">
-				<span>CLICK ANY HOOK TO LOAD RE-FRAME AT TIMESTAMP</span>
+				<span>Click any hook to jump directly to that timestamp</span>
 			</div>
 
 			<div class="highlights-stack">

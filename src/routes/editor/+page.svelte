@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { tour } from '$lib/stores/tourStore.svelte';
 	import { BRAND } from '$lib/config/brand';
 	import EditorHeader from '$lib/components/editor/EditorHeader.svelte';
 	import NavigationRail from '$lib/components/editor/NavigationRail.svelte';
@@ -8,6 +9,7 @@
 	import Inspector from '$lib/components/editor/Inspector.svelte';
 	import Timeline from '$lib/components/editor/Timeline.svelte';
 	import ExportModal from '$lib/components/editor/ExportModal.svelte';
+	import StudioBotGuide from '$lib/components/tour/StudioBotGuide.svelte';
 
 	let isExportModalOpen = $state(false);
 
@@ -15,6 +17,15 @@
 	$effect(() => {
 		if (!editor.currentClip && editor.libraryClips.length > 0) {
 			editor.loadClip(editor.libraryClips[0]);
+		}
+
+		// Initialize and auto-trigger tour for first-time visitors
+		tour.init();
+		if (!tour.hasSeenTour) {
+			const timer = setTimeout(() => {
+				tour.startTour(0);
+			}, 600);
+			return () => clearTimeout(timer);
 		}
 	});
 </script>
@@ -55,6 +66,9 @@
 		isOpen={isExportModalOpen}
 		onClose={() => (isExportModalOpen = false)}
 	/>
+
+	<!-- 5. Interactive Studio AI Tour Guide -->
+	<StudioBotGuide />
 </div>
 
 <style>

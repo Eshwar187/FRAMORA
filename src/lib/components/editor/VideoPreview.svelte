@@ -111,6 +111,7 @@
 			onmousedown={startPan}
 			role="region"
 			aria-label="Video Stage Viewport"
+			data-tour="video-preview"
 		>
 			<!-- Real HTML5 Video Player -->
 			<video
@@ -130,17 +131,32 @@
 				<track kind="captions" />
 			</video>
 
-			<!-- Platform Safe Zone Overlay Guides -->
+			<!-- Play prompt when paused -->
+			{#if !editor.isPlaying}
+				<button
+					type="button"
+					class="center-play-button"
+					onclick={() => editor.togglePlay()}
+					aria-label="Play video"
+				>
+					<div class="play-icon-disc">
+						<Play size={22} fill="var(--color-lime)" />
+					</div>
+					<span class="play-label">CLICK TO PLAY</span>
+				</button>
+			{/if}
+
+			<!-- Platform Safe Zone Overlay Guides (Subtle & Non-Obtrusive) -->
 			{#if editor.framing.safeZoneOverlay}
 				<div class="safe-zones-overlay" aria-hidden="true">
 					<div class="guide-top">
-						<span>SYSTEM STATUS / PROFILE [TOP 12% SAFE]</span>
+						<span class="safe-badge">Safe Zone (Top 12%)</span>
 					</div>
 					<div class="guide-right">
-						<span>PLATFORM ENGAGEMENT ICONS</span>
+						<span class="safe-badge">Action Zone</span>
 					</div>
 					<div class="guide-bottom">
-						<span>SUBTITLE / CAPTION ANCHOR ZONE</span>
+						<span class="safe-badge">Captions Zone</span>
 					</div>
 				</div>
 			{/if}
@@ -183,13 +199,12 @@
 				</div>
 			{/if}
 
-			<!-- Pan-and-Scan Active Tool Crosshairs -->
+			<!-- Pan-and-Scan Active Tool Gentle HUD -->
 			{#if editor.activeTool === 'crop'}
 				<div class="crop-hud-overlay">
-					<div class="hud-reticle">
-						<span class="reticle-line x"></span>
-						<span class="reticle-line y"></span>
-						<span class="hud-label">PAN X: {editor.framing.panX.toFixed(1)}% (DRAG TO RE-FRAME)</span>
+					<div class="hud-reframe-pill">
+						<RefreshCw size={12} class="spin-slow" />
+						<span>Drag horizontally to center speaker ({editor.framing.panX > 0 ? '+' : ''}{editor.framing.panX.toFixed(0)}%)</span>
 					</div>
 				</div>
 			{/if}
@@ -373,7 +388,7 @@
 		transition: transform 0.15s ease-out;
 	}
 
-	/* Safe Zone Overlays */
+	/* Safe Zone Overlays (Clean, subtle, non-distracting) */
 	.safe-zones-overlay {
 		position: absolute;
 		inset: 0;
@@ -383,41 +398,99 @@
 
 	.guide-top {
 		position: absolute;
-		top: 6px;
-		left: 8px;
-		right: 8px;
-		border-bottom: 1px dashed rgba(255, 60, 60, 0.35);
-		font-family: var(--font-mono);
-		font-size: 0.45rem;
-		color: rgba(255, 120, 120, 0.8);
-		padding-bottom: 2px;
+		top: 10px;
+		left: 12px;
+		right: 12px;
+		border-bottom: 1px dashed rgba(255, 255, 255, 0.2);
+		display: flex;
+		justify-content: flex-end;
+		padding-bottom: 4px;
 	}
 
 	.guide-right {
 		position: absolute;
-		right: 4px;
-		top: 30%;
+		right: 8px;
+		top: 25%;
 		bottom: 25%;
-		width: 28px;
-		border-left: 1px dashed rgba(255, 60, 60, 0.3);
-		font-family: var(--font-mono);
-		font-size: 0.4rem;
-		color: rgba(255, 120, 120, 0.6);
-		writing-mode: vertical-rl;
-		padding-left: 2px;
+		width: 32px;
+		border-left: 1px dashed rgba(255, 255, 255, 0.15);
+		display: flex;
+		align-items: center;
+		justify-content: center;
 	}
 
 	.guide-bottom {
 		position: absolute;
-		bottom: 28px;
-		left: 12px;
-		right: 12px;
-		border-top: 1px dashed rgba(212, 255, 0, 0.4);
+		bottom: 24px;
+		left: 16px;
+		right: 16px;
+		border-top: 1px dashed rgba(212, 255, 0, 0.25);
+		display: flex;
+		justify-content: center;
+		padding-top: 4px;
+	}
+
+	.safe-badge {
 		font-family: var(--font-mono);
-		font-size: 0.45rem;
+		font-size: 0.55rem;
+		background: rgba(0, 0, 0, 0.7);
+		color: rgba(255, 255, 255, 0.7);
+		border: 1px solid rgba(255, 255, 255, 0.15);
+		padding: 2px 6px;
+		border-radius: 2px;
+		letter-spacing: 0.05em;
+	}
+
+	.guide-bottom .safe-badge {
 		color: var(--color-lime);
-		text-align: center;
-		padding-top: 2px;
+		border-color: rgba(212, 255, 0, 0.3);
+	}
+
+	/* Center Play Prompt */
+	.center-play-button {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.75rem;
+		background: rgba(8, 8, 12, 0.65);
+		backdrop-filter: blur(8px);
+		border: 1px solid rgba(212, 255, 0, 0.35);
+		padding: 1.25rem 1.75rem;
+		border-radius: var(--radius-sm);
+		cursor: pointer;
+		z-index: 8;
+		transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s, border-color 0.2s;
+	}
+
+	.center-play-button:hover {
+		transform: translate(-50%, -50%) scale(1.06);
+		background: rgba(14, 14, 20, 0.85);
+		border-color: var(--color-lime);
+		box-shadow: 0 0 25px rgba(212, 255, 0, 0.2);
+	}
+
+	.play-icon-disc {
+		width: 48px;
+		height: 48px;
+		border-radius: 50%;
+		background: #000;
+		border: 1.5px solid var(--color-lime);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding-left: 3px;
+	}
+
+	.play-label {
+		font-family: var(--font-display);
+		font-size: 0.85rem;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		color: #fff;
 	}
 
 	/* Dynamic Captions Overlay */
@@ -465,52 +538,40 @@
 		transform: scale(1.22) rotate(-1deg);
 	}
 
-	/* Crop Re-frame HUD */
+	/* Crop Re-frame Gentle HUD */
 	.crop-hud-overlay {
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: center;
+		padding-top: 1rem;
 		z-index: 6;
+		background: radial-gradient(circle, transparent 60%, rgba(0, 0, 0, 0.4) 100%);
 	}
 
-	.hud-reticle {
-		position: relative;
-		width: 100%;
-		height: 100%;
-		display: flex;
+	.hud-reframe-pill {
+		display: inline-flex;
 		align-items: center;
-		justify-content: center;
-	}
-
-	.reticle-line.x {
-		position: absolute;
-		left: 0;
-		right: 0;
-		height: 1px;
-		background: rgba(212, 255, 0, 0.18);
-	}
-
-	.reticle-line.y {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		width: 1px;
-		background: rgba(212, 255, 0, 0.18);
-	}
-
-	.hud-label {
-		position: absolute;
-		bottom: 12px;
-		font-family: var(--font-mono);
-		font-size: 0.5rem;
-		background: #000;
-		color: var(--color-lime);
+		gap: 0.4rem;
+		background: rgba(10, 10, 15, 0.85);
 		border: 1px solid var(--color-lime);
-		padding: 2px 6px;
-		border-radius: 1px;
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		padding: 4px 10px;
+		border-radius: 9999px;
+		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+	}
+
+	:global(.spin-slow) {
+		animation: spin 6s linear infinite;
+	}
+
+	@keyframes spin {
+		from { transform: rotate(0deg); }
+		to { transform: rotate(360deg); }
 	}
 
 	/* HUD Control Bar */
