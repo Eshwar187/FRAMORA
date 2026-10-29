@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
 	import { tour } from '$lib/stores/tourStore.svelte';
+	import { ingest } from '$lib/stores/ingestStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
-	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot } from 'lucide-svelte';
+	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud } from 'lucide-svelte';
 
 	interface Props {
 		onExportClick: () => void;
@@ -92,6 +93,16 @@
 		>
 			<Bot size={15} class="bot-icon-glow" />
 			<span>AI Tour Guide</span>
+		</button>
+
+		<button
+			type="button"
+			class="ingest-nav-btn"
+			onclick={() => ingest.openModal()}
+			title="Upload Master Video & Dispatch Ingestion Pipeline"
+		>
+			<UploadCloud size={14} />
+			<span>INGEST</span>
 		</button>
 
 		<button
@@ -305,6 +316,28 @@
 
 	:global(.bot-icon-glow) {
 		filter: drop-shadow(0 0 4px var(--color-lime));
+	}
+
+	.ingest-nav-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		color: var(--text-primary);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 4px 9px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.ingest-nav-btn:hover {
+		border-color: var(--color-lime);
+		color: var(--color-lime);
+		background: rgba(212, 255, 0, 0.06);
 	}
 
 	.bin-toggle-btn {

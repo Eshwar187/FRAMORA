@@ -10,6 +10,7 @@
 	import Timeline from '$lib/components/editor/Timeline.svelte';
 	import ExportModal from '$lib/components/editor/ExportModal.svelte';
 	import StudioBotGuide from '$lib/components/tour/StudioBotGuide.svelte';
+	import VideoIngestModal from '$lib/components/ingest/VideoIngestModal.svelte';
 
 	let isExportModalOpen = $state(false);
 
@@ -69,6 +70,9 @@
 
 	<!-- 5. Interactive Studio AI Tour Guide -->
 	<StudioBotGuide />
+
+	<!-- 6. Video Ingestion & Processing Pipeline Modal -->
+	<VideoIngestModal />
 </div>
 
 <style>

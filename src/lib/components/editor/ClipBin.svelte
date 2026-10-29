@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { ingest } from '$lib/stores/ingestStore.svelte';
 	import type { VideoClip, HighlightClip } from '$lib/types/editor';
 	import { formatDuration } from '$lib/utils/audioWaveform';
 	import { 
@@ -55,17 +56,15 @@
 	<!-- Tab 1: Footage & Import Dropzone -->
 	{#if activeBinTab === 'library'}
 		<div class="bin-content">
-			<!-- Import local master button -->
-			<label class="import-drop-pill">
+			<!-- Import master button (Launches full pipeline modal) -->
+			<button
+				type="button"
+				class="import-drop-pill"
+				onclick={() => ingest.openModal()}
+			>
 				<UploadCloud size={16} class="upload-icon" />
-				<span class="import-text">+ Upload Video (MP4, MOV, WebM)</span>
-				<input
-					type="file"
-					accept="video/*"
-					class="hidden-file-input"
-					onchange={handleFileImport}
-				/>
-			</label>
+				<span class="import-text">+ Ingest Master Video</span>
+			</button>
 
 			<!-- Clips list -->
 			<div class="clips-stack">
@@ -251,10 +250,6 @@
 	.import-drop-pill:hover {
 		background: var(--color-lime-dim);
 		border-color: var(--color-lime);
-	}
-
-	.hidden-file-input {
-		display: none;
 	}
 
 	.clips-stack {
