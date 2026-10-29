@@ -54,7 +54,7 @@
 	<div class="canvas-telemetry">
 		<div class="telemetry-item">
 			<span class="mono-label">SOURCE:</span>
-			<span class="mono-val">RED MONSTRO 8K // RAW</span>
+			<span class="mono-val">RED MONSTRO 8K RAW</span>
 		</div>
 		<div class="telemetry-item">
 			<span class="mono-label">ASPECT:</span>
@@ -66,7 +66,7 @@
 		</div>
 		<div class="telemetry-item hide-mobile">
 			<span class="mono-label">COLOR:</span>
-			<span class="mono-val">ACEScc // DCI-P3</span>
+			<span class="mono-val">ACEScc • DCI-P3</span>
 		</div>
 	</div>
 
@@ -90,7 +90,7 @@
 							<span class="corner br"></span>
 							<div class="tracking-tag">
 								<span class="pulse-tag"></span>
-								<span>TARGET: SPEAKER_A // CONFIDENCE 99.4%</span>
+								<span>TARGET: SPEAKER A • 99.4% CONFIDENCE</span>
 							</div>
 						</div>
 						<!-- Stylized avatar silhouette with audio glow -->
@@ -160,7 +160,7 @@
 								{/each}
 							</div>
 							<div class="caption-subtext">
-								<span class="audio-sync-tag">PHONEME LOCKED // ±0.0ms</span>
+								<span class="audio-sync-tag">PHONEME LOCKED • ±0.0ms</span>
 							</div>
 						</div>
 
@@ -192,7 +192,7 @@
 		<!-- Interactive Clip Detection Floating Card (Asymmetric Layer) -->
 		<div class="clip-selector-panel">
 			<div class="panel-header">
-				<span class="mono-tag">// AI DETECTED VIRAL HOOKS</span>
+				<span class="mono-tag">AI DETECTED VIRAL HOOKS</span>
 				<span class="badge-count">3 CLIPS READY</span>
 			</div>
 			<div class="detected-clips-list">

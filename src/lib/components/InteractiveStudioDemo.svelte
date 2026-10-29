@@ -57,7 +57,7 @@
 			<div class="meta-right">
 				<span class="live-status-pill">
 					<span class="live-dot"></span>
-					<span>LIVE INTERACTIVE INSTANCE // TEST WITH REAL FOOTAGE</span>
+					<span>LIVE INTERACTIVE PREVIEW • TEST WITH REAL FOOTAGE</span>
 				</span>
 			</div>
 		</div>
@@ -99,7 +99,7 @@
 				<!-- Left Column: Synchronized Transcript & Hook Inspector -->
 				<div class="studio-column transcript-column">
 					<div class="column-header">
-						<span class="col-title">// ACOUSTIC TRANSCRIPT SCRUBBER</span>
+						<span class="col-title">ACOUSTIC TRANSCRIPT SCRUBBER</span>
 						<span class="sub-hint">CLICK ANY WORD TO SEEK</span>
 					</div>
 
@@ -147,7 +147,7 @@
 				<div class="studio-column preview-column">
 					<div class="column-header">
 						<div class="viewport-toggles">
-							<span class="col-title">// ACTIVE RE-FRAME PREVIEW</span>
+							<span class="col-title">ACTIVE RE-FRAME PREVIEW</span>
 							<div class="aspect-buttons" role="radiogroup" aria-label="Aspect Ratio Selector">
 								{#each ASPECT_RATIOS as aspect}
 									<button
@@ -294,7 +294,7 @@
 				<!-- Right Column: Kinetic Typography & Mastering Controls -->
 				<div class="studio-column config-column">
 					<div class="column-header">
-						<span class="col-title">// TYPOGRAPHY PRESETS</span>
+						<span class="col-title">TYPOGRAPHY PRESETS</span>
 						<span class="sub-hint">GPU VECTOR RENDER</span>
 					</div>
 
@@ -323,7 +323,7 @@
 					<div class="export-box">
 						<div class="export-header">
 							<span class="mono-label">READY TO RENDER:</span>
-							<span class="export-format">H.265 // 4K 60FPS</span>
+							<span class="export-format">H.265 • 4K 60FPS</span>
 						</div>
 						<div class="export-summary">
 							<div class="summary-line">

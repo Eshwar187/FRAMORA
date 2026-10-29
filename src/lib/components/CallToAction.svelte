@@ -14,17 +14,17 @@
 					<span class="live-dot"></span>
 					<span>PRODUCTION WORKSTATION READY</span>
 				</div>
-				<div class="telemetry-hash">NODE // US-EAST-01</div>
+				<div class="telemetry-hash">NODE: US-EAST-01</div>
 			</div>
 
 			<div class="cta-content">
-				<span class="cta-kicker">ZERO WAITLIST // INSTANT RUNTIME</span>
+				<span class="cta-kicker">ZERO WAITLIST • INSTANT ACCESS</span>
 				<h2 id="cta-heading" class="cta-title">
 					READY TO TRANSFORM YOUR <span class="lime-text">ARCHIVE?</span>
 				</h2>
 
 				<p class="cta-desc">
-					Drop any 4K master, interview, keynote, or podcast reel into Cutflow. Extract your first viral short with frame-locked captions in under 90 seconds.
+					Drop any 4K master, interview, keynote, or podcast reel into {BRAND.name}. Extract your first viral short with frame-locked captions in under 90 seconds.
 				</p>
 
 				<div class="cta-actions">

@@ -12,14 +12,14 @@
 		<!-- Top Technical Eyebrow -->
 		<div class="editorial-eyebrow">
 			<div class="eyebrow-item">
-				<span class="eyebrow-tag">ENG // CORE</span>
+				<span class="eyebrow-tag">AI CORE</span>
 				<span class="eyebrow-text">MULTIMODAL SHORT ENGINE</span>
 			</div>
-			<div class="eyebrow-divider">/</div>
+			<div class="eyebrow-divider">•</div>
 			<div class="eyebrow-item">
 				<span class="eyebrow-text">8K SOURCE INGEST</span>
 			</div>
-			<div class="eyebrow-divider">/</div>
+			<div class="eyebrow-divider">•</div>
 			<div class="eyebrow-item highlight">
 				<span class="live-dot"></span>
 				<span class="eyebrow-text">ZERO-LATENCY CROPPING</span>

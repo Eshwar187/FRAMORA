@@ -58,7 +58,7 @@
 			<!-- Dialog Header -->
 			<div class="dialog-header">
 				<div class="header-tag">
-					<span class="mono-label">// NVENC RENDER DISPATCHER</span>
+					<span class="mono-label">GPU RENDER DISPATCHER</span>
 				</div>
 				<button type="button" class="close-icon-btn" onclick={onClose}>
 					<X size={15} />
@@ -72,7 +72,7 @@
 					<div class="title-meta">
 						<h3 class="dialog-title">
 							{#if isComplete}
-								SHORT MASTER RENDERED // READY
+								SHORT MASTER RENDERED • READY
 							{:else}
 								RENDERING 9:16 VERTICAL SHORT...
 							{/if}

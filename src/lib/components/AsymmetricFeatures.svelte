@@ -11,7 +11,7 @@
 				<h2 id="features-title" class="section-title">ENGINEERING MATRIX</h2>
 			</div>
 			<div class="meta-right">
-				<span class="spec-note">// HARDWARE ACCELERATED RE-FRAMING & EXTRACTION</span>
+				<span class="spec-note">Hardware-Accelerated Reframing & Extraction</span>
 			</div>
 		</div>
 
@@ -23,7 +23,7 @@
 				<div class="block-content">
 					<div class="block-meta">
 						<span class="code-badge">MODULE 01</span>
-						<span class="technical-hash">SHA-256 // CAM-TRACK-CV</span>
+						<span class="technical-hash">VISION PIPELINE • CAM-TRACK-CV</span>
 					</div>
 
 					<div class="block-headline-row">
@@ -124,15 +124,15 @@
 						<div class="preset-pill-grid">
 							<div class="preset-item">
 								<span class="platform">TIKTOK</span>
-								<span class="preset-detail">H.265 // 1080x1920 // 60fps</span>
+								<span class="preset-detail">H.265 • 1080x1920 • 60fps</span>
 							</div>
 							<div class="preset-item">
 								<span class="platform">IG REELS</span>
-								<span class="preset-detail">H.264 // 1080x1920 // 30fps DCI-P3</span>
+								<span class="preset-detail">H.264 • 1080x1920 • 30fps DCI-P3</span>
 							</div>
 							<div class="preset-item">
 								<span class="platform">YT SHORTS</span>
-								<span class="preset-detail">AV1 // 2160x3840 // HDR10</span>
+								<span class="preset-detail">AV1 • 2160x3840 • HDR10</span>
 							</div>
 						</div>
 					</div>

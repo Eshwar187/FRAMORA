@@ -17,12 +17,12 @@
 				</p>
 				<div class="status-indicator-box">
 					<span class="pulse-dot"></span>
-					<span class="status-text">ALL CLUSTER ENGINES OPERATIONAL // 14ms LATENCY</span>
+					<span class="status-text">ALL CLUSTER ENGINES OPERATIONAL • 14ms LATENCY</span>
 				</div>
 			</div>
 
 			<div class="footer-links-col">
-				<span class="col-heading">// PLATFORM</span>
+				<span class="col-heading">PLATFORM</span>
 				<ul class="links-list">
 					{#each BRAND.navigation as item}
 						<li>
@@ -41,7 +41,7 @@
 			</div>
 
 			<div class="footer-links-col">
-				<span class="col-heading">// CONNECT & RESOURCES</span>
+				<span class="col-heading">CONNECT & RESOURCES</span>
 				<ul class="links-list">
 					{#each BRAND.socials as social}
 						<li>
@@ -55,7 +55,7 @@
 			</div>
 
 			<div class="footer-specs-col">
-				<span class="col-heading">// RUNTIME METRICS</span>
+				<span class="col-heading">RUNTIME METRICS</span>
 				<div class="metrics-stack">
 					<div class="metric-row">
 						<span class="m-label">ENGINE BUILD:</span>
@@ -87,7 +87,7 @@
 				<span class="editorial-credit">ART-DIRECTED FOR NEXT-GEN CREATIVE WORKFLOWS.</span>
 			</div>
 			<div class="legal-right">
-				<span class="mono-tag">DESIGN SYSTEM // ACID CINEMA v1.0</span>
+				<span class="mono-tag">DESIGN SYSTEM • ACID CINEMA v1.0</span>
 			</div>
 		</div>
 	</div>

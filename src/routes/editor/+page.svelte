@@ -31,7 +31,7 @@
 </script>
 
 <svelte:head>
-	<title>{BRAND.name} // PROFESSIONAL VIDEO WORKSPACE</title>
+	<title>{BRAND.name} — Professional Video Workspace</title>
 	<meta name="description" content="Cinematic AI video creation and editing studio. Multimodal vertical shorts extraction, speaker tracking, and kinetic captioning." />
 </svelte:head>
 

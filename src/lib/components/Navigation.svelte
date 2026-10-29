@@ -30,7 +30,7 @@
 			</a>
 			<div class="status-badge" title="Core Engine Operational">
 				<span class="pulse-dot"></span>
-				<span class="badge-text">REC // 24FPS</span>
+				<span class="badge-text">LIVE • 24 FPS</span>
 			</div>
 			<div class="timecode-display" aria-label="System Timecode">
 				{timecode}
@@ -73,7 +73,7 @@
 	{#if mobileMenuOpen}
 		<div class="mobile-drawer" role="dialog" aria-modal="true">
 			<div class="drawer-header">
-				<span class="mono-tag">// NAVIGATION MATRIX</span>
+				<span class="mono-tag">NAVIGATION MENU</span>
 				<span class="drawer-timecode">{timecode}</span>
 			</div>
 			<div class="drawer-links">

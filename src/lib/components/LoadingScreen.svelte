@@ -12,7 +12,7 @@
 			{ pct: 25, msg: 'LOADING ACOUSTIC SPEECH CHECKPOINTS...' },
 			{ pct: 55, msg: 'CALIBRATING 9:16 KINETIC CROPPING MATRIX...' },
 			{ pct: 85, msg: 'SYNCHRONIZING GPU NVENC ACCELERATORS...' },
-			{ pct: 100, msg: 'FRAMORA STUDIO ENGINE // READY' }
+			{ pct: 100, msg: 'FRAMORA STUDIO ENGINE • READY' }
 		];
 
 		let currentStep = 0;
@@ -86,9 +86,9 @@
 
 			<div class="loader-meta-strip">
 				<span>EST. {BRAND.established}</span>
-				<span>//</span>
+				<span>•</span>
 				<span>BUILD {BRAND.buildHash}</span>
-				<span>//</span>
+				<span>•</span>
 				<span>35MM RATIO</span>
 			</div>
 		</div>

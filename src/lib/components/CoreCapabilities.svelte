@@ -6,7 +6,7 @@
 	const pillars = [
 		{
 			id: 'transcription',
-			code: 'SYS_01 // AUDIO_NEURAL',
+			code: 'ENGINE 01 • AUDIO NEURAL',
 			title: 'AUTOMATIC PHONEME TRANSCRIPTION',
 			badge: 'SUB-FRAME SYNC',
 			headline: 'Zero-hallucination speech alignment with acoustic speaker diarization.',
@@ -16,7 +16,7 @@
 		},
 		{
 			id: 'highlights',
-			code: 'SYS_02 // HOOK_INFERENCE',
+			code: 'ENGINE 02 • HOOK INFERENCE',
 			title: 'MULTIMODAL HIGHLIGHT DETECTION',
 			badge: 'VIRAL PREDICTION',
 			headline: 'Semantic attention peaks extracted before audience drop-off occurs.',
@@ -26,7 +26,7 @@
 		},
 		{
 			id: 'captions',
-			code: 'SYS_03 // KINETIC_TYPE',
+			code: 'ENGINE 03 • KINETIC TYPE',
 			title: 'ANIMATED KINETIC CAPTIONS',
 			badge: 'SPRING PHYSICS',
 			headline: 'Typographic motion tuned for maximum subconscious reading velocity.',
@@ -36,7 +36,7 @@
 		},
 		{
 			id: 'vertical',
-			code: 'SYS_04 // PUNCH_IN_ENGINE',
+			code: 'ENGINE 04 • SMART REFRAME',
 			title: 'INTELLIGENT VERTICAL EXPORTS',
 			badge: 'ACTIVE TRACKING',
 			headline: 'Autonomous 9:16 speaker reframing without manual keyframing.',
@@ -56,7 +56,7 @@
 				<h2 id="capabilities-title" class="section-title">THE INTELLIGENCE PIPELINE</h2>
 			</div>
 			<div class="meta-right">
-				<span class="spec-note">// 4 CORE ENGINES ORCHESTRATED IN PARALLEL</span>
+				<span class="spec-note">4 Core Engines Orchestrated in Parallel</span>
 			</div>
 		</div>
 
@@ -145,7 +145,7 @@
 								<div class="stage-retention">
 									<div class="stage-tag-bar">
 										<Zap size={14} class="stage-icon" />
-										<span>RETENTION PREDICTION CURVE // 00:00 — 00:60</span>
+										<span>RETENTION PREDICTION CURVE (00:00 — 00:60)</span>
 									</div>
 									<!-- Synthetic retention graph with peak marker -->
 									<div class="retention-chart">
@@ -216,9 +216,9 @@
 												<div class="focal-crosshair"></div>
 												<span>FACE TRACK FOCAL POINT</span>
 											</div>
-											<div class="platform-safe-margin top">TOP SYSTEM UI // SAFE</div>
+											<div class="platform-safe-margin top">TOP SYSTEM UI (SAFE)</div>
 											<div class="platform-safe-margin bottom">CAPTION SAFE AREA (NO OVERLAPS)</div>
-											<div class="platform-safe-margin right">ENGAGEMENT ICONS // EXCLUDED</div>
+											<div class="platform-safe-margin right">ENGAGEMENT BUTTONS (SAFE)</div>
 										</div>
 									</div>
 								</div>

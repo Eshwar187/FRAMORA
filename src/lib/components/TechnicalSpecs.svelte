@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { BRAND } from '$lib/config/brand';
 	import { Terminal, ShieldCheck, Cpu, HardDrive, Check, Zap } from 'lucide-svelte';
 
 	const specsTable = [
@@ -24,7 +25,7 @@
 				<h2 id="specs-title" class="section-title">TECHNICAL SPECIFICATIONS</h2>
 			</div>
 			<div class="meta-right">
-				<span class="spec-note">// PRODUCTION WORKSTATION BENCHMARKS</span>
+				<span class="spec-note">Production Workstation Benchmarks</span>
 			</div>
 		</div>
 
@@ -33,7 +34,7 @@
 			<div class="sheet-header">
 				<div class="sheet-title">
 					<Terminal size={14} class="term-icon" />
-					<span>CUTFLOW ENGINE MANIFEST v0.9 // COMPILED RELEASE SPEC</span>
+					<span>{BRAND.name.toUpperCase()} ENGINE MANIFEST v1.0 • COMPILED RELEASE SPEC</span>
 				</div>
 				<div class="sheet-status">
 					<span class="status-dot"></span>
