@@ -1,0 +1,320 @@
+<script lang="ts">
+	import { editor } from '$lib/stores/editorStore.svelte';
+	import { formatTimecode } from '$lib/utils/audioWaveform';
+	import Logo from '$lib/components/Logo.svelte';
+	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen } from 'lucide-svelte';
+
+	interface Props {
+		onExportClick: () => void;
+	}
+
+	let { onExportClick }: Props = $props();
+
+	let projectName = $state('FRAMORA_SHORT_01');
+</script>
+
+<header class="editor-header">
+	<!-- Left: Back Navigation & Project Identity -->
+	<div class="header-left">
+		<a href="/" class="back-link" title="Return to Overview">
+			<ArrowLeft size={16} />
+			<Logo size="sm" showWordmark={true} />
+		</a>
+
+		<div class="project-identity">
+			<input
+				type="text"
+				bind:value={projectName}
+				class="project-title-input"
+				aria-label="Project Title"
+				placeholder="Project Title"
+			/>
+			{#if editor.currentClip}
+				<div class="clip-telemetry-pills">
+					<span class="pill-resolution">{editor.currentClip.width}×{editor.currentClip.height}</span>
+					<span class="pill-fps">{editor.currentClip.fps} FPS</span>
+					<span class="pill-format">{editor.currentClip.fileSize}</span>
+				</div>
+			{:else}
+				<span class="pill-empty">NO MEDIA LOADED</span>
+			{/if}
+		</div>
+	</div>
+
+	<!-- Center: Precision Master Timecode & Quick Aspect Selectors -->
+	<div class="header-center">
+		<div class="timecode-master">
+			<span class="tc-label">TC</span>
+			<span class="tc-digits">{formatTimecode(editor.currentTime, editor.currentClip?.fps || 30)}</span>
+			<span class="tc-divider">/</span>
+			<span class="tc-duration">{formatTimecode(editor.duration, editor.currentClip?.fps || 30)}</span>
+		</div>
+
+		<div class="quick-aspect-group" role="radiogroup" aria-label="Quick Aspect Ratio">
+			<button
+				type="button"
+				class="aspect-btn"
+				class:active={editor.framing.aspectRatio === '9:16'}
+				onclick={() => editor.setAspect('9:16')}
+				title="9:16 Vertical Short (TikTok/Reels/Shorts)"
+			>
+				9:16
+			</button>
+			<button
+				type="button"
+				class="aspect-btn"
+				class:active={editor.framing.aspectRatio === '16:9'}
+				onclick={() => editor.setAspect('16:9')}
+				title="16:9 Cinema Landscape"
+			>
+				16:9
+			</button>
+			<button
+				type="button"
+				class="aspect-btn"
+				class:active={editor.framing.aspectRatio === '1:1'}
+				onclick={() => editor.setAspect('1:1')}
+				title="1:1 Square Feed"
+			>
+				1:1
+			</button>
+		</div>
+	</div>
+
+	<!-- Right: Clip Bin Toggle & Cloud Export Action -->
+	<div class="header-right">
+		<button
+			type="button"
+			class="bin-toggle-btn"
+			class:active={editor.isClipBinOpen}
+			onclick={() => (editor.isClipBinOpen = !editor.isClipBinOpen)}
+			title="Toggle Clip Bin & Media Library"
+		>
+			<FolderOpen size={15} />
+			<span>MEDIA BIN</span>
+		</button>
+
+		<div class="cluster-pill" title="Hardware NVENC Acceleration Ready">
+			<span class="pulse-dot"></span>
+			<span class="pill-text">NVENC READY</span>
+		</div>
+
+		<button
+			type="button"
+			class="btn-primary export-btn"
+			onclick={onExportClick}
+		>
+			<Download size={15} />
+			<span>EXPORT</span>
+		</button>
+	</div>
+</header>
+
+<style>
+	.editor-header {
+		height: 48px;
+		background: #09090d;
+		border-bottom: 1px solid var(--border-medium);
+		padding: 0 1rem;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		user-select: none;
+		z-index: 20;
+	}
+
+	.header-left {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+	}
+
+	.back-link {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		text-decoration: none;
+		color: var(--text-secondary);
+		padding: 3px 8px;
+		background: #121218;
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		transition: all 0.15s ease;
+	}
+
+	.back-link:hover {
+		color: var(--color-lime);
+		border-color: var(--color-lime);
+	}
+
+	.project-identity {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.project-title-input {
+		background: transparent;
+		border: 1px solid transparent;
+		color: var(--text-primary);
+		font-family: var(--font-sans);
+		font-size: 0.8125rem;
+		font-weight: 700;
+		padding: 2px 6px;
+		border-radius: var(--radius-xs);
+		width: 180px;
+		transition: border-color 0.15s ease;
+	}
+
+	.project-title-input:hover, .project-title-input:focus {
+		background: #101016;
+		border-color: var(--border-medium);
+		outline: none;
+	}
+
+	.clip-telemetry-pills {
+		display: flex;
+		gap: 0.35rem;
+		font-family: var(--font-mono);
+		font-size: 0.5625rem;
+	}
+
+	.pill-resolution, .pill-fps, .pill-format {
+		background: #14141d;
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		padding: 2px 5px;
+		border-radius: var(--radius-xs);
+	}
+
+	.pill-empty {
+		font-family: var(--font-mono);
+		font-size: 0.5625rem;
+		color: var(--text-dim);
+	}
+
+	/* Center */
+	.header-center {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+	}
+
+	.timecode-master {
+		display: flex;
+		align-items: baseline;
+		gap: 0.35rem;
+		background: #030305;
+		border: 1px solid var(--border-subtle);
+		padding: 3px 10px;
+		border-radius: var(--radius-xs);
+		font-family: var(--font-mono);
+		font-size: 0.875rem;
+	}
+
+	.tc-label {
+		font-size: 0.5625rem;
+		color: var(--color-lime);
+		font-weight: 700;
+	}
+
+	.tc-digits {
+		color: var(--color-lime);
+		font-weight: 700;
+		letter-spacing: 0.05em;
+	}
+
+	.tc-divider, .tc-duration {
+		color: var(--text-dim);
+		font-size: 0.75rem;
+	}
+
+	.quick-aspect-group {
+		display: flex;
+		gap: 2px;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		padding: 2px;
+	}
+
+	.aspect-btn {
+		background: transparent;
+		border: none;
+		color: var(--text-secondary);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 600;
+		padding: 2px 7px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.aspect-btn:hover {
+		color: var(--text-primary);
+	}
+
+	.aspect-btn.active {
+		background: var(--color-lime);
+		color: #000;
+		font-weight: 700;
+	}
+
+	/* Right */
+	.header-right {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.bin-toggle-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		padding: 4px 8px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.bin-toggle-btn:hover, .bin-toggle-btn.active {
+		border-color: var(--color-lime);
+		color: var(--color-lime);
+		background: var(--color-lime-dim);
+	}
+
+	.cluster-pill {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-family: var(--font-mono);
+		font-size: 0.5625rem;
+		color: var(--text-muted);
+	}
+
+	.pulse-dot {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background: var(--color-lime);
+		box-shadow: 0 0 6px var(--color-lime);
+	}
+
+	.export-btn {
+		font-size: 0.8125rem;
+		padding: 0.35rem 0.85rem;
+		font-weight: 700;
+	}
+
+	@media (max-width: 900px) {
+		.clip-telemetry-pills, .cluster-pill {
+			display: none;
+		}
+	}
+</style>
