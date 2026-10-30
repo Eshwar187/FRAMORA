@@ -4,7 +4,7 @@
 	import { ingest } from '$lib/stores/ingestStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
-	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud } from 'lucide-svelte';
+	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame } from 'lucide-svelte';
 
 	interface Props {
 		onExportClick: () => void;
@@ -104,6 +104,15 @@
 			<UploadCloud size={14} />
 			<span>INGEST</span>
 		</button>
+
+		<a
+			href="/review"
+			class="review-nav-btn"
+			title="Open AI Highlight Review Studio"
+		>
+			<Flame size={14} class="flame-icon" />
+			<span>REVIEW ({editor.highlights.length})</span>
+		</a>
 
 		<button
 			type="button"
@@ -338,6 +347,29 @@
 		border-color: var(--color-lime);
 		color: var(--color-lime);
 		background: rgba(212, 255, 0, 0.06);
+	}
+
+	.review-nav-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		background: rgba(212, 255, 0, 0.08);
+		border: 1px solid rgba(212, 255, 0, 0.3);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 4px 9px;
+		border-radius: var(--radius-xs);
+		text-decoration: none;
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.review-nav-btn:hover {
+		background: var(--color-lime);
+		color: #000;
+		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
 	}
 
 	.bin-toggle-btn {

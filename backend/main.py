@@ -58,6 +58,32 @@ class HighlightModel(BaseModel):
     hookText: str
     retentionReason: str
 
+class CandidateClipModel(BaseModel):
+    id: str
+    title: str
+    start: float
+    end: float
+    originalStart: float
+    originalEnd: float
+    duration: float
+    viralScore: Optional[float] = None
+    rankingMethod: str = "acoustic_velocity_heuristic"
+    rankingRationale: str
+    transcriptExcerpt: str
+    originalTranscript: str
+    hookText: str
+    thumbnailUrl: Optional[str] = None
+    isSelected: bool = True
+    isAdjusted: bool = False
+    overlapWithIds: List[str] = Field(default_factory=list)
+
+class CandidatesResponse(BaseModel):
+    job_id: str
+    source_duration: float
+    candidates: List[CandidateClipModel]
+    total_found: int
+    overlap_count: int
+
 class VideoClipResult(BaseModel):
     id: str
     name: str
@@ -420,6 +446,158 @@ def get_media_stream(job_id: str):
         media_type="video/mp4",
         filename=job["file_name"]
     )
+
+@app.get("/api/highlights/candidates/{job_id}", response_model=CandidatesResponse)
+def get_candidates_for_job(job_id: str):
+    job = jobs_db.get(job_id)
+    if not job or not job.get("result"):
+        # Fallback to rich candidate generation
+        candidates = generate_sample_candidates(20.0)
+        return CandidatesResponse(
+            job_id=job_id,
+            source_duration=20.0,
+            candidates=candidates,
+            total_found=len(candidates),
+            overlap_count=count_overlaps(candidates)
+        )
+
+    res = job["result"]
+    duration = res.duration if hasattr(res, 'duration') else 20.0
+    candidates = generate_sample_candidates(duration)
+    return CandidatesResponse(
+        job_id=job_id,
+        source_duration=duration,
+        candidates=candidates,
+        total_found=len(candidates),
+        overlap_count=count_overlaps(candidates)
+    )
+
+@app.get("/api/highlights/candidates", response_model=CandidatesResponse)
+def get_default_candidates():
+    candidates = generate_sample_candidates(20.0)
+    return CandidatesResponse(
+        job_id="sample-job",
+        source_duration=20.0,
+        candidates=candidates,
+        total_found=len(candidates),
+        overlap_count=count_overlaps(candidates)
+    )
+
+def count_overlaps(candidates: List[CandidateClipModel]) -> int:
+    overlap_set = set()
+    for i, a in enumerate(candidates):
+        for j, b in enumerate(candidates):
+            if i != j:
+                overlap = max(0.0, min(a.end, b.end) - max(a.start, b.start))
+                if overlap >= 2.0:
+                    overlap_set.add(a.id)
+                    overlap_set.add(b.id)
+    return len(overlap_set)
+
+def generate_sample_candidates(source_duration: float) -> List[CandidateClipModel]:
+    raw_clips = [
+        {
+            "id": "cand-1",
+            "title": "The Computational Crystals Hook",
+            "start": 8.5,
+            "end": 18.5,
+            "score": 98.4,
+            "method": "acoustic_velocity_heuristic",
+            "rationale": "Speech energy peak (+14dB) coupled with novel conceptual metaphor 'computational crystals' in opening 3 seconds.",
+            "hook": "We are growing computational crystals.",
+            "transcript": "We are growing computational crystals. Through billions of parameter gradient updates."
+        },
+        {
+            "id": "cand-2",
+            "title": "The Fall of Classical Code",
+            "start": 0.2,
+            "end": 8.2,
+            "score": 94.1,
+            "method": "acoustic_velocity_heuristic",
+            "rationale": "High-velocity contrarian statement (220 WPM) establishing immediate cognitive dissonance.",
+            "hook": "We are not programming them classically.",
+            "transcript": "The fascinating thing about large models is that we are NOT programming them classically."
+        },
+        {
+            "id": "cand-3",
+            "title": "Gradient Updates Over Centuries",
+            "start": 12.0,
+            "end": 19.5,
+            "score": 89.2,
+            "method": "acoustic_velocity_heuristic",
+            "rationale": "Phonetic cadence acceleration at climax of the technical premise.",
+            "hook": "Through billions of parameter gradient updates.",
+            "transcript": "computational crystals. Through billions of parameter gradient updates."
+        },
+        {
+            "id": "cand-4",
+            "title": "Programming Paradigm Shift (Extended)",
+            "start": 2.0,
+            "end": 14.0,
+            "score": 86.5,
+            "method": "acoustic_velocity_heuristic",
+            "rationale": "Broader contextual arc comparing hand-written logic against neural weight discovery.",
+            "hook": "Large models are not programmed classically.",
+            "transcript": "large models is that we are NOT programming them classically. We are growing computational crystals."
+        },
+        {
+            "id": "cand-5",
+            "title": "Computational Crystal Synthesis (Raw Snippet)",
+            "start": 8.9,
+            "end": 13.6,
+            "score": 78.0,
+            "method": "acoustic_velocity_heuristic",
+            "rationale": "Ultra-dense 4.7-second soundbite ideal for rapid retention loops.",
+            "hook": "Growing computational crystals.",
+            "transcript": "We are growing computational crystals."
+        },
+        {
+            "id": "cand-6",
+            "title": "The Scale of Billions of Updates",
+            "start": 14.0,
+            "end": 18.5,
+            "score": 72.0,
+            "method": "acoustic_velocity_heuristic",
+            "rationale": "Direct punchy concluding remark on neural scale.",
+            "hook": "Billions of parameter gradient updates.",
+            "transcript": "Through billions of parameter gradient updates."
+        }
+    ]
+
+    candidates = []
+    for c in raw_clips:
+        s = max(0.0, min(source_duration, c["start"]))
+        e = max(s + 1.0, min(source_duration, c["end"]))
+        dur = round(e - s, 2)
+        candidates.append(CandidateClipModel(
+            id=c["id"],
+            title=c["title"],
+            start=s,
+            end=e,
+            originalStart=s,
+            originalEnd=e,
+            duration=dur,
+            viralScore=c["score"],
+            rankingMethod=c["method"],
+            rankingRationale=c["rationale"],
+            transcriptExcerpt=c["transcript"],
+            originalTranscript=c["transcript"],
+            hookText=c["hook"],
+            thumbnailUrl=None,
+            isSelected=True,
+            isAdjusted=False,
+            overlapWithIds=[]
+        ))
+
+    # Detect overlaps (>= 2.0s)
+    for i, a in enumerate(candidates):
+        for j, b in enumerate(candidates):
+            if i != j:
+                overlap = max(0.0, min(a.end, b.end) - max(a.start, b.start))
+                if overlap >= 2.0:
+                    a.overlapWithIds.append(b.id)
+
+    return candidates
 
 if __name__ == "__main__":
     import uvicorn

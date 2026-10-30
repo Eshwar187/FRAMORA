@@ -20,10 +20,11 @@ export const BRAND: BrandConfig = {
 	buildHash: 'FRM-9040-X',
 	established: 'MMXXVI',
 	navigation: [
-		{ label: 'Intelligence', href: '#intelligence' },
-		{ label: 'Studio Engine', href: '#demo' },
-		{ label: 'Architecture', href: '#features' },
-		{ label: 'Technical Specs', href: '#specs' }
+		{ label: 'Editor Studio', href: '/editor' },
+		{ label: 'AI Review Studio', href: '/review' },
+		{ label: 'Video Ingestion', href: '/ingest' },
+		{ label: 'Intelligence', href: '/#intelligence' },
+		{ label: 'Technical Specs', href: '/#specs' }
 	],
 	stats: [
 		{ label: 'PROCESSING SPEED', value: '18.4x', unit: 'real-time', detail: 'NVENC hardware acceleration' },

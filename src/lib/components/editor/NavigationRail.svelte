@@ -3,7 +3,7 @@
 	import type { EditorTool } from '$lib/types/editor';
 	import { 
 		MousePointer, Crop, Type, Volume2, VolumeX, 
-		Download, Maximize2, Shield, Settings2, Scissors
+		Download, Maximize2, Shield, Settings2, Scissors, Flame
 	} from 'lucide-svelte';
 
 	const tools: Array<{ id: EditorTool; label: string; shortcut: string; icon: typeof MousePointer }> = [
@@ -31,6 +31,16 @@
 				<span class="tool-shortcut-badge">{tool.shortcut}</span>
 			</button>
 		{/each}
+
+		<a
+			href="/review"
+			class="rail-tool-btn review-rail-link"
+			title="AI Highlight Review Studio (R)"
+			aria-label="AI Highlight Review Studio"
+		>
+			<Flame size={17} strokeWidth={2.2} class="flame-icon" />
+			<span class="tool-shortcut-badge">R</span>
+		</a>
 	</div>
 
 	<div class="rail-bottom">

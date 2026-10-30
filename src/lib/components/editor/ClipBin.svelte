@@ -106,6 +106,12 @@
 	<!-- Tab 2: AI Highlights -->
 	{:else}
 		<div class="bin-content">
+			<!-- Link to Dedicated AI Review Studio -->
+			<a href="/review" class="open-review-studio-btn">
+				<Sparkles size={14} />
+				<span>Launch AI Review Studio</span>
+			</a>
+
 			<div class="highlights-hint">
 				<span>Click any hook to jump directly to that timestamp</span>
 			</div>
@@ -227,6 +233,30 @@
 		flex-direction: column;
 		gap: 0.75rem;
 		overflow-y: auto;
+	}
+
+	.open-review-studio-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
+		background: rgba(212, 255, 0, 0.1);
+		border: 1px solid rgba(212, 255, 0, 0.35);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 800;
+		text-decoration: none;
+		padding: 8px 12px;
+		border-radius: 4px;
+		transition: all 0.15s ease;
+		letter-spacing: 0.04em;
+	}
+
+	.open-review-studio-btn:hover {
+		background: var(--color-lime);
+		color: #000;
+		box-shadow: 0 0 14px rgba(212, 255, 0, 0.35);
 	}
 
 	.import-drop-pill {

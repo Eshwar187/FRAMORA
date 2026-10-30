@@ -94,6 +94,15 @@
 
 			<button
 				type="button"
+				class="btn-outline btn-review-hooks"
+				onclick={() => ingest.applyResultToReview()}
+			>
+				<Flame size={15} class="flame-icon" />
+				<span>Review Highlights Studio</span>
+			</button>
+
+			<button
+				type="button"
 				class="btn-primary btn-open-editor"
 				onclick={() => ingest.applyResultToEditor()}
 			>
@@ -313,6 +322,28 @@
 		gap: 0.85rem;
 		padding-top: 0.75rem;
 		border-top: 1px solid var(--border-subtle);
+		flex-wrap: wrap;
+	}
+
+	.btn-review-hooks {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		background: rgba(212, 255, 0, 0.08);
+		border: 1px solid rgba(212, 255, 0, 0.3);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 700;
+		padding: 0.65rem 1rem;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.btn-review-hooks:hover {
+		background: rgba(212, 255, 0, 0.18);
+		border-color: var(--color-lime);
 	}
 
 	.btn-open-editor {

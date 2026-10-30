@@ -188,6 +188,24 @@ class IngestStore {
 		this.isModalOpen = false;
 		goto('/editor');
 	}
+
+	applyResultToReview() {
+		if (!this.result) return;
+		editor.libraryClips = [this.result.clip, ...editor.libraryClips];
+		editor.loadClip(this.result.clip);
+
+		if (this.result.captions && this.result.captions.length > 0) {
+			editor.captionSegments = this.result.captions;
+			editor.selectedSegmentId = this.result.captions[0].id;
+		}
+
+		if (this.result.highlights && this.result.highlights.length > 0) {
+			editor.highlights = this.result.highlights;
+		}
+
+		this.isModalOpen = false;
+		goto('/review');
+	}
 }
 
 export const ingest = new IngestStore();
