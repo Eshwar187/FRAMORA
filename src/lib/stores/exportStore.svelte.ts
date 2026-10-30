@@ -130,30 +130,22 @@ class ExportManager {
 					clearInterval(interval);
 				}
 			} else {
-				// If backend is offline, simulate progressive client render
+				// If backend is unreachable or job not found
 				const job = this.jobs.find(j => j.id === jobId);
 				if (!job) {
 					clearInterval(interval);
 					return;
 				}
 
-				if (job.status === 'queued') {
-					job.status = 'processing';
-					job.currentStage = 'analyzing_stream';
-					job.progress = 15;
-				} else if (job.progress < 90) {
-					job.progress += 18;
-					if (job.progress > 40 && job.progress < 70) {
-						job.currentStage = 'rasterizing_captions';
-					} else if (job.progress >= 70) {
-						job.currentStage = 'encoding_stream';
-					}
-				} else {
-					job.progress = 100;
-					job.status = 'completed';
-					job.currentStage = 'completed';
-					job.actualSizeFormatted = this.estimatedOutputSizeMB;
-					job.downloadUrl = `data:video/mp4;base64,AAAAHGZ0eXBtcDQyAAAAAW1wNDJpc29t`;
+				if (job.id.startsWith('local-rnd-')) {
+					job.status = 'failed';
+					job.errorMessage = 'FastAPI rendering service offline. Please start the backend at http://localhost:8000 to execute FFmpeg exports.';
+					job.logs.push({
+						timestamp: new Date().toLocaleTimeString(),
+						stage: 'failed',
+						message: 'Backend unreachable. Real export requires running FastAPI service with FFmpeg.',
+						level: 'error'
+					});
 					clearInterval(interval);
 				}
 			}

@@ -9,11 +9,16 @@
 	} from 'lucide-svelte';
 
 	let activeBinTab = $state<'library' | 'highlights'>('library');
+	let importErrorMessage = $state<string | null>(null);
 
-	function handleFileImport(e: Event) {
+	async function handleFileImport(e: Event) {
 		const target = e.target as HTMLInputElement;
 		if (target.files && target.files[0]) {
-			editor.importLocalFile(target.files[0]);
+			importErrorMessage = null;
+			const res = await editor.importLocalFile(target.files[0]);
+			if (!res.success && res.error) {
+				importErrorMessage = res.error;
+			}
 		}
 	}
 </script>
@@ -65,6 +70,20 @@
 				<UploadCloud size={16} class="upload-icon" />
 				<span class="import-text">+ Ingest Master Video</span>
 			</button>
+
+			{#if importErrorMessage}
+				<div class="bin-error-banner" role="alert">
+					<span class="bin-error-text">{importErrorMessage}</span>
+					<button
+						type="button"
+						class="bin-error-dismiss"
+						onclick={() => (importErrorMessage = null)}
+						aria-label="Dismiss error"
+					>
+						<X size={12} />
+					</button>
+				</div>
+			{/if}
 
 			<!-- Clips list -->
 			<div class="clips-stack">
@@ -280,6 +299,40 @@
 	.import-drop-pill:hover {
 		background: var(--color-lime-dim);
 		border-color: var(--color-lime);
+	}
+
+	.bin-error-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.45rem 0.65rem;
+		background: rgba(255, 60, 60, 0.08);
+		border: 1px solid rgba(255, 60, 60, 0.3);
+		border-radius: var(--radius-xs);
+		margin-bottom: 0.5rem;
+	}
+
+	.bin-error-text {
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		color: #ff7b7b;
+		line-height: 1.3;
+	}
+
+	.bin-error-dismiss {
+		background: none;
+		border: none;
+		color: #ff7b7b;
+		cursor: pointer;
+		padding: 2px;
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+	}
+
+	.bin-error-dismiss:hover {
+		color: #fff;
 	}
 
 	.clips-stack {

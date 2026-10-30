@@ -100,8 +100,12 @@
 			editor.moveClip(draggingClipId, initialClipStart + deltaTime);
 		} else if (activeDragMode === 'trim-left') {
 			editor.trimClipLeft(draggingClipId, initialClipStart + deltaTime);
+			const c = editor.timelineClips.find(x => x.id === draggingClipId);
+			if (c) editor.seek(c.timelineStart);
 		} else if (activeDragMode === 'trim-right') {
 			editor.trimClipRight(draggingClipId, initialClipEnd + deltaTime);
+			const c = editor.timelineClips.find(x => x.id === draggingClipId);
+			if (c) editor.seek(c.timelineEnd);
 		}
 	}
 

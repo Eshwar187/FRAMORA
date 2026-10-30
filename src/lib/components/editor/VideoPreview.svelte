@@ -59,7 +59,8 @@
 	$effect(() => {
 		if (!videoElement) return;
 		const targetTime = editor.activeSourceTime;
-		if (Math.abs(videoElement.currentTime - targetTime) > 0.25) {
+		const tolerance = editor.isPlaying ? 0.25 : 0.005;
+		if (Math.abs(videoElement.currentTime - targetTime) > tolerance) {
 			videoElement.currentTime = targetTime;
 		}
 	});
@@ -780,7 +781,7 @@
 			<div class="drag-drop-card">
 				<UploadCloud size={48} class="lime-icon pulse-lime" />
 				<span class="drop-title">DROP VIDEO MASTER TO IMPORT</span>
-				<span class="drop-sub">NVENC HARDWARE ACCELERATION READY</span>
+				<span class="drop-sub">ACCELERATED IMPORT & PROCESSING PIPELINE</span>
 			</div>
 		</div>
 	{/if}

@@ -12,8 +12,6 @@
 	}
 
 	let { onExportClick }: Props = $props();
-
-	let projectName = $state('FRAMORA_SHORT_01');
 </script>
 
 <header class="editor-header">
@@ -27,11 +25,15 @@
 		<div class="project-identity">
 			<input
 				type="text"
-				bind:value={projectName}
+				bind:value={editor.projectName}
+				oninput={() => editor.triggerAutosave()}
 				class="project-title-input"
 				aria-label="Project Title"
 				placeholder="Project Title"
 			/>
+			{#if editor.isRestoredFromAutosave}
+				<span class="pill-autosave" title="Session recovered from local browser storage">AUTOSAVED</span>
+			{/if}
 			{#if editor.currentClip}
 				<div class="clip-telemetry-pills">
 					<span class="pill-resolution">{editor.currentClip.width}×{editor.currentClip.height}</span>
@@ -240,6 +242,18 @@
 		font-family: var(--font-mono);
 		font-size: 0.5625rem;
 		color: var(--text-dim);
+	}
+
+	.pill-autosave {
+		font-family: var(--font-mono);
+		font-size: 0.5625rem;
+		letter-spacing: 0.08em;
+		padding: 2px 6px;
+		border-radius: var(--radius-xs);
+		background: rgba(212, 255, 0, 0.08);
+		color: var(--color-lime);
+		border: 1px solid rgba(212, 255, 0, 0.25);
+		font-weight: 600;
 	}
 
 	/* Center */

@@ -16,8 +16,21 @@ import type {
 import { SAMPLE_CAPTIONS_KARPATHY, SAMPLE_HIGHLIGHTS_KARPATHY, SAMPLE_LIBRARY_CLIPS } from '$lib/data/sampleClips';
 import { DEFAULT_CAPTION_STYLE } from '$lib/data/captionPresets';
 import { extractRealAudioWaveform } from '$lib/utils/audioWaveform';
+import {
+	scheduleProjectAutosave,
+	loadSerializedProject,
+	clearSerializedProject,
+	persistMediaBlob,
+	retrieveMediaBlob,
+	type SerializedProjectState
+} from '$lib/utils/persistence';
 
 class EditorState {
+	// Project Metadata & Autosave
+	projectName = $state<string>('FRAMORA_SHORT_01');
+	isRestoredFromAutosave = $state<boolean>(false);
+	lastAutosaved = $state<Date | null>(null);
+
 	// Active Loaded Media
 	currentClip = $state<VideoClip | null>(null);
 	libraryClips = $state<VideoClip[]>([...SAMPLE_LIBRARY_CLIPS]);
@@ -90,6 +103,109 @@ class EditorState {
 		// Auto-load default sample master clip if library clips exist
 		if (this.libraryClips.length > 0) {
 			this.loadClip(this.libraryClips[0]);
+		}
+		if (typeof window !== 'undefined') {
+			this.restoreProjectIfAvailable();
+		}
+	}
+
+	triggerAutosave() {
+		if (typeof window === 'undefined') return;
+
+		const state: SerializedProjectState = {
+			version: 1,
+			projectName: this.projectName,
+			lastSaved: Date.now(),
+			currentClipId: this.currentClip?.id || null,
+			currentClipMeta: this.currentClip
+				? {
+						id: this.currentClip.id,
+						name: this.currentClip.name,
+						duration: this.currentClip.duration,
+						width: this.currentClip.width,
+						height: this.currentClip.height,
+						fps: this.currentClip.fps,
+						fileSize: this.currentClip.fileSize,
+						isSample: Boolean(this.currentClip.isSample)
+					}
+				: null,
+			timelineClips: JSON.parse(JSON.stringify(this.timelineClips)),
+			tracks: JSON.parse(JSON.stringify(this.tracks)),
+			duration: this.duration,
+			currentTime: this.currentTime,
+			captionStyle: JSON.parse(JSON.stringify(this.captionStyle)),
+			captionSegments: JSON.parse(JSON.stringify(this.captionSegments)),
+			framing: JSON.parse(JSON.stringify(this.framing)),
+			exportSettings: JSON.parse(JSON.stringify(this.exportSettings))
+		};
+
+		scheduleProjectAutosave(state);
+		this.lastAutosaved = new Date();
+	}
+
+	async restoreProjectIfAvailable(): Promise<boolean> {
+		if (typeof window === 'undefined') return false;
+
+		const saved = loadSerializedProject();
+		if (!saved) return false;
+
+		try {
+			this.projectName = saved.projectName || 'FRAMORA_SHORT_01';
+			this.duration = saved.duration || 0;
+			this.currentTime = Math.min(saved.currentTime || 0, this.duration);
+			this.tracks = saved.tracks && saved.tracks.length ? saved.tracks : this.tracks;
+			this.captionStyle = saved.captionStyle || this.captionStyle;
+			this.framing = saved.framing || this.framing;
+			this.exportSettings = saved.exportSettings || this.exportSettings;
+			if (Array.isArray(saved.captionSegments)) {
+				this.captionSegments = saved.captionSegments;
+			}
+
+			// Restore media reference
+			if (saved.currentClipMeta) {
+				const meta = saved.currentClipMeta;
+				if (meta.isSample) {
+					const sample = SAMPLE_LIBRARY_CLIPS.find((c) => c.id === meta.id) || SAMPLE_LIBRARY_CLIPS[0];
+					this.currentClip = sample;
+				} else {
+					const blob = await retrieveMediaBlob(meta.id);
+					if (blob) {
+						const url = URL.createObjectURL(blob);
+						this.createdObjectUrls.add(url);
+						this.currentClip = {
+							id: meta.id,
+							name: meta.name,
+							url,
+							duration: meta.duration,
+							width: meta.width,
+							height: meta.height,
+							fps: meta.fps,
+							fileSize: meta.fileSize,
+							isSample: false,
+							waveformState: 'ready'
+						};
+					} else {
+						this.currentClip = SAMPLE_LIBRARY_CLIPS[0];
+					}
+				}
+			}
+
+			if (Array.isArray(saved.timelineClips) && saved.timelineClips.length > 0) {
+				if (this.currentClip) {
+					for (const c of saved.timelineClips) {
+						if (c.trackId === 'v1' || c.trackId === 'a1') {
+							c.sourceUrl = this.currentClip.url;
+						}
+					}
+				}
+				this.timelineClips = saved.timelineClips;
+			}
+
+			this.isRestoredFromAutosave = true;
+			return true;
+		} catch (e) {
+			console.warn('Failed restoring FRAMORA project state:', e);
+			return false;
 		}
 	}
 
@@ -251,7 +367,27 @@ class EditorState {
 	}
 
 	// Import local video file
-	async importLocalFile(file: File) {
+	async importLocalFile(file: File): Promise<{ success: boolean; error?: string }> {
+		if (!file) {
+			return { success: false, error: 'No file provided' };
+		}
+
+		// Validation: check MIME type or extension
+		const validExts = ['.mp4', '.mov', '.webm', '.mkv', '.avi'];
+		const hasValidType = file.type && (file.type.startsWith('video/') || file.type === 'application/octet-stream');
+		const hasValidExt = validExts.some((ext) => file.name.toLowerCase().endsWith(ext));
+
+		if (!hasValidType && !hasValidExt) {
+			return {
+				success: false,
+				error: `Unsupported format "${file.name}". Please upload standard MP4, MOV, WebM, or MKV videos.`
+			};
+		}
+
+		if (file.size === 0) {
+			return { success: false, error: 'The selected file is empty (0 bytes).' };
+		}
+
 		const objectUrl = URL.createObjectURL(file);
 		this.createdObjectUrls.add(objectUrl);
 
@@ -259,18 +395,37 @@ class EditorState {
 		tempVideo.preload = 'metadata';
 		tempVideo.src = objectUrl;
 
-		await new Promise<void>((resolve) => {
-			tempVideo.onloadedmetadata = () => resolve();
-			tempVideo.onerror = () => resolve();
+		const metaLoaded = await new Promise<boolean>((resolve) => {
+			const timeout = setTimeout(() => resolve(false), 8000);
+			tempVideo.onloadedmetadata = () => {
+				clearTimeout(timeout);
+				resolve(true);
+			};
+			tempVideo.onerror = () => {
+				clearTimeout(timeout);
+				resolve(false);
+			};
 		});
 
-		const realDuration = tempVideo.duration || 10;
+		if (!metaLoaded || isNaN(tempVideo.duration) || tempVideo.duration <= 0) {
+			this.revokeUrl(objectUrl);
+			return {
+				success: false,
+				error: `Unable to decode "${file.name}". The media may be corrupted or using an unsupported codec.`
+			};
+		}
+
+		const realDuration = tempVideo.duration;
 		const realWidth = tempVideo.videoWidth || 1920;
 		const realHeight = tempVideo.videoHeight || 1080;
 		const sizeMB = `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+		const clipId = `local-${Date.now()}`;
+
+		// Cache media blob in browser IndexedDB for session recovery
+		persistMediaBlob(clipId, file, file.name);
 
 		const newClip: VideoClip = {
-			id: `local-${Date.now()}`,
+			id: clipId,
 			name: file.name,
 			url: objectUrl,
 			duration: realDuration,
@@ -284,21 +439,30 @@ class EditorState {
 
 		this.libraryClips.unshift(newClip);
 		this.loadClip(newClip);
+		this.triggerAutosave();
 
-		const result = await extractRealAudioWaveform(file);
-		if (result.success && result.waveform.length > 0) {
-			newClip.waveform = result.waveform;
-			newClip.waveformState = 'ready';
-			const aClip = this.timelineClips.find(c => c.trackId === 'a1');
-			if (aClip) {
-				aClip.waveform = result.waveform;
-				aClip.waveformState = 'ready';
-			}
-		} else {
-			newClip.waveformState = 'unavailable';
-			const aClip = this.timelineClips.find(c => c.trackId === 'a1');
-			if (aClip) aClip.waveformState = 'unavailable';
-		}
+		extractRealAudioWaveform(file)
+			.then((result) => {
+				if (result.success && result.waveform.length > 0) {
+					newClip.waveform = result.waveform;
+					newClip.waveformState = 'ready';
+					const aClip = this.timelineClips.find((c) => c.trackId === 'a1');
+					if (aClip) {
+						aClip.waveform = result.waveform;
+						aClip.waveformState = 'ready';
+					}
+				} else {
+					newClip.waveformState = 'unavailable';
+					const aClip = this.timelineClips.find((c) => c.trackId === 'a1');
+					if (aClip) aClip.waveformState = 'unavailable';
+				}
+				this.triggerAutosave();
+			})
+			.catch(() => {
+				newClip.waveformState = 'unavailable';
+			});
+
+		return { success: true };
 	}
 
 	// --- Timeline State Operations & History ---
@@ -334,6 +498,7 @@ class EditorState {
 			this.selectedClipId = null;
 		}
 		this.syncCaptionSegmentsFromClips();
+		this.triggerAutosave();
 	}
 
 	redo() {
@@ -354,6 +519,7 @@ class EditorState {
 			this.selectedClipId = null;
 		}
 		this.syncCaptionSegmentsFromClips();
+		this.triggerAutosave();
 	}
 
 	selectClip(id: string | null) {
@@ -364,10 +530,21 @@ class EditorState {
 		if (clip && clip.trackId === 'cc') {
 			this.selectedSegmentId = clip.id;
 			this.setTool('captions');
+			// Jump playhead into the caption segment if outside so preview displays it
+			if (this.currentTime < clip.timelineStart || this.currentTime > clip.timelineEnd) {
+				this.seek(clip.timelineStart);
+			}
 		} else if (clip && clip.trackId === 'v1') {
 			this.setTool('crop');
+			// Jump playhead into video clip if outside so preview reflects this clip
+			if (this.currentTime < clip.timelineStart || this.currentTime > clip.timelineEnd) {
+				this.seek(clip.timelineStart);
+			}
 		} else if (clip && clip.trackId === 'a1') {
 			this.setTool('audio');
+			if (this.currentTime < clip.timelineStart || this.currentTime > clip.timelineEnd) {
+				this.seek(clip.timelineStart);
+			}
 		}
 	}
 
@@ -450,6 +627,7 @@ class EditorState {
 		this.pushUndoSnapshot();
 		this.moveClip(id, newStart);
 		this.clearSnapLine();
+		this.triggerAutosave();
 	}
 
 	// Trim Left Edge (In-Point)
@@ -494,6 +672,7 @@ class EditorState {
 		this.pushUndoSnapshot();
 		this.trimClipLeft(id, newStart);
 		this.clearSnapLine();
+		this.triggerAutosave();
 	}
 
 	// Trim Right Edge (Out-Point)
@@ -542,6 +721,7 @@ class EditorState {
 		this.pushUndoSnapshot();
 		this.trimClipRight(id, newEnd);
 		this.clearSnapLine();
+		this.triggerAutosave();
 	}
 
 	// Split Clip at Playhead Time
@@ -592,6 +772,7 @@ class EditorState {
 		}
 
 		this.syncCaptionSegmentsFromClips();
+		this.triggerAutosave();
 	}
 
 	// Delete Selected Clip
@@ -608,6 +789,7 @@ class EditorState {
 		}
 
 		this.syncCaptionSegmentsFromClips();
+		this.triggerAutosave();
 	}
 
 	// Track Management
@@ -615,6 +797,7 @@ class EditorState {
 		const track = this.tracks.find(t => t.id === trackId);
 		if (track) {
 			track.isLocked = !track.isLocked;
+			this.triggerAutosave();
 		}
 	}
 
@@ -622,6 +805,7 @@ class EditorState {
 		const track = this.tracks.find(t => t.id === trackId);
 		if (track) {
 			track.isMuted = !track.isMuted;
+			this.triggerAutosave();
 		}
 	}
 
