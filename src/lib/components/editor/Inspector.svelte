@@ -123,18 +123,54 @@
 
 			<div class="section-group">
 				<div class="label-row">
+					<span class="group-title">Vertical Framing (Tilt / Pan Y)</span>
+					<span class="value-readout">{editor.framing.panY > 0 ? '+' : ''}{editor.framing.panY.toFixed(1)}%</span>
+				</div>
+				<div class="slider-row">
+					<input
+						type="range"
+						min="-50"
+						max="50"
+						step="0.5"
+						bind:value={editor.framing.panY}
+						class="tech-range"
+						aria-label="Camera Pan Y Offset"
+					/>
+					<button
+						type="button"
+						class="mini-action-btn"
+						onclick={() => (editor.framing.panY = 0)}
+						title="Reset to Center"
+					>
+						RESET
+					</button>
+				</div>
+			</div>
+
+			<div class="section-group">
+				<div class="label-row">
 					<span class="group-title">Zoom / Punch-In Scale</span>
 					<span class="value-readout">{editor.framing.scale.toFixed(2)}x</span>
 				</div>
-				<input
-					type="range"
-					min="1.0"
-					max="2.5"
-					step="0.05"
-					bind:value={editor.framing.scale}
-					class="tech-range"
-					aria-label="Punch-In Scale"
-				/>
+				<div class="slider-row">
+					<input
+						type="range"
+						min="1.0"
+						max="3.0"
+						step="0.05"
+						bind:value={editor.framing.scale}
+						class="tech-range"
+						aria-label="Punch-In Scale"
+					/>
+					<button
+						type="button"
+						class="mini-action-btn"
+						onclick={() => (editor.framing.scale = 1.0)}
+						title="Reset to 1.0x"
+					>
+						1.0x
+					</button>
+				</div>
 			</div>
 
 			<div class="section-group">

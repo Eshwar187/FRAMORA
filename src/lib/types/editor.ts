@@ -80,9 +80,11 @@ export interface CaptionPresetTemplate {
 export interface FramingSettings {
 	aspectRatio: AspectRatioType;
 	panX: number; // -50% to +50%
-	scale: number; // 1.0 to 2.5
+	panY: number; // -50% to +50%
+	scale: number; // 1.0 to 3.0
 	autoTrackSpeaker: boolean;
 	safeZoneOverlay: boolean;
+	showGrid?: boolean;
 }
 
 export interface ExportSettings {

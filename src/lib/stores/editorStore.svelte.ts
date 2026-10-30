@@ -46,10 +46,15 @@ class EditorState {
 	framing = $state<FramingSettings>({
 		aspectRatio: '9:16',
 		panX: 0,
+		panY: 0,
 		scale: 1.0,
 		autoTrackSpeaker: true,
-		safeZoneOverlay: false
+		safeZoneOverlay: false,
+		showGrid: false
 	});
+
+	// Tracked local object URLs for proper resource cleanup
+	private createdObjectUrls = new Set<string>();
 
 	// Export Configuration
 	exportSettings = $state<ExportSettings>({
@@ -105,6 +110,7 @@ class EditorState {
 	// Import a local video file from user device
 	async importLocalFile(file: File) {
 		const objectUrl = URL.createObjectURL(file);
+		this.createdObjectUrls.add(objectUrl);
 		
 		// Create temporary video element to read exact metadata & duration
 		const tempVideo = document.createElement('video');
@@ -199,6 +205,62 @@ class EditorState {
 	// Pixel to time conversion
 	pixelsToTime(pixels: number): number {
 		return Math.max(0, pixels / this.timelineZoom);
+	}
+
+	// Framing & Zoom Helpers
+	resetFraming() {
+		this.framing.panX = 0;
+		this.framing.panY = 0;
+		this.framing.scale = 1.0;
+	}
+
+	setZoom(scale: number) {
+		this.framing.scale = Math.max(1.0, Math.min(3.0, Number(scale.toFixed(2))));
+	}
+
+	adjustZoom(delta: number) {
+		this.setZoom(this.framing.scale + delta);
+	}
+
+	setPan(panX: number, panY: number) {
+		this.framing.panX = Math.max(-50, Math.min(50, Number(panX.toFixed(1))));
+		this.framing.panY = Math.max(-50, Math.min(50, Number(panY.toFixed(1))));
+	}
+
+	toggleSafeZones() {
+		this.framing.safeZoneOverlay = !this.framing.safeZoneOverlay;
+	}
+
+	toggleGrid() {
+		this.framing.showGrid = !this.framing.showGrid;
+	}
+
+	toggleMute() {
+		this.isMuted = !this.isMuted;
+	}
+
+	// Clean up tracked object URLs to prevent browser memory leaks
+	cleanupMedia() {
+		for (const url of this.createdObjectUrls) {
+			try {
+				URL.revokeObjectURL(url);
+			} catch {
+				// Ignore
+			}
+		}
+		this.createdObjectUrls.clear();
+	}
+
+	// Revoke a specific URL
+	revokeUrl(url: string) {
+		if (this.createdObjectUrls.has(url)) {
+			try {
+				URL.revokeObjectURL(url);
+			} catch {
+				// Ignore
+			}
+			this.createdObjectUrls.delete(url);
+		}
 	}
 }
 
