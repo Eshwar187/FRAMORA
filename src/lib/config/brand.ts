@@ -7,6 +7,7 @@ export interface BrandConfig {
 	buildHash: string;
 	established: string;
 	navigation: Array<{ label: string; href: string; badge?: string }>;
+	studioTools?: Array<{ label: string; href: string; desc: string }>;
 	stats: Array<{ label: string; value: string; unit: string; detail: string }>;
 	socials: Array<{ label: string; href: string }>;
 }
@@ -20,13 +21,17 @@ export const BRAND: BrandConfig = {
 	buildHash: 'FRM-9040-X',
 	established: 'MMXXVI',
 	navigation: [
-		{ label: 'Editor Studio', href: '/editor' },
-		{ label: 'AI Review Studio', href: '/review' },
-		{ label: 'Caption Studio', href: '/captions' },
-		{ label: 'Delivery Center', href: '/export' },
-		{ label: 'Video Ingestion', href: '/ingest' },
 		{ label: 'Intelligence', href: '/#intelligence' },
+		{ label: 'Studio Engine', href: '/#demo' },
+		{ label: 'Architecture', href: '/#features' },
 		{ label: 'Technical Specs', href: '/#specs' }
+	],
+	studioTools: [
+		{ label: 'Editor Studio', href: '/editor', desc: 'Main editing workspace with timeline & inspect' },
+		{ label: 'AI Review Studio', href: '/review', desc: 'Candidate hook review & trimming' },
+		{ label: 'Caption Studio', href: '/captions', desc: 'Kinetic typography design studio' },
+		{ label: 'Delivery Center', href: '/export', desc: 'FFmpeg hardware render queue & batch ZIP' },
+		{ label: 'Video Ingest', href: '/ingest', desc: 'Upload, Whisper audio & phoneme sync' }
 	],
 	stats: [
 		{ label: 'PROCESSING SPEED', value: '18.4x', unit: 'real-time', detail: 'NVENC hardware acceleration' },

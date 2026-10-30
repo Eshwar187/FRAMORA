@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { BRAND } from '$lib/config/brand';
 	import Logo from './Logo.svelte';
-	import { ArrowUpRight, Menu, X, Play, Terminal } from 'lucide-svelte';
+	import { ArrowUpRight, Menu, X, ChevronDown, Layers, Sparkles, Film, Type, Download, UploadCloud } from 'lucide-svelte';
 
 	let mobileMenuOpen = $state(false);
+	let studiosDropdownOpen = $state(false);
 	let timecode = $state('00:00:00:00');
 
 	// Real-time micro timecode counter for studio atmosphere
@@ -19,28 +20,108 @@
 
 		return () => clearInterval(interval);
 	});
+
+	function toggleStudios() {
+		studiosDropdownOpen = !studiosDropdownOpen;
+	}
+
+	function closeStudios() {
+		studiosDropdownOpen = false;
+	}
+
+	const studioIcons = [
+		{ href: '/editor', icon: Film },
+		{ href: '/review', icon: Sparkles },
+		{ href: '/captions', icon: Type },
+		{ href: '/export', icon: Download },
+		{ href: '/ingest', icon: UploadCloud }
+	];
+
+	function getStudioIcon(href: string) {
+		const found = studioIcons.find((s) => s.href === href);
+		return found ? found.icon : Layers;
+	}
 </script>
+
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { studiosDropdownOpen = false; mobileMenuOpen = false; } }} />
 
 <header class="cutflow-nav">
 	<div class="nav-inner">
 		<!-- Brand & System Status -->
 		<div class="brand-zone">
-			<a href="/" class="brand-link" aria-label="{BRAND.name} Home">
+			<a href="/" class="brand-link" aria-label="{BRAND.name} Home" onclick={closeStudios}>
 				<Logo size="sm" interactive={true} />
 			</a>
 			<div class="status-badge" title="Core Engine Operational">
 				<span class="pulse-dot"></span>
-				<span class="badge-text">LIVE • 24 FPS</span>
+				<span class="badge-text">LIVE 24 FPS</span>
 			</div>
 			<div class="timecode-display" aria-label="System Timecode">
 				{timecode}
 			</div>
 		</div>
 
-		<!-- Desktop Navigation Links -->
+		<!-- Desktop Clean Navigation -->
 		<nav class="desktop-nav" aria-label="Main Navigation">
+			<!-- Studios Dropdown -->
+			<div
+				class="studios-dropdown-wrapper"
+				role="group"
+				aria-label="Creative Studios Dropdown"
+				onmouseenter={() => (studiosDropdownOpen = true)}
+				onmouseleave={() => (studiosDropdownOpen = false)}
+			>
+				<button
+					type="button"
+					class="nav-link studios-btn"
+					class:active={studiosDropdownOpen}
+					onclick={toggleStudios}
+					aria-expanded={studiosDropdownOpen}
+					aria-haspopup="true"
+				>
+					<span class="link-label">STUDIOS</span>
+					<span class="chevron-icon-wrapper" class:rotated={studiosDropdownOpen}>
+						<ChevronDown size={14} />
+					</span>
+				</button>
+
+				{#if studiosDropdownOpen}
+					<div class="studios-popover" role="menu">
+						<div class="popover-header">
+							<span class="mono-label">CREATIVE SUITES</span>
+							<span class="badge-count">5 WORKSPACES</span>
+						</div>
+						<div class="popover-list">
+							{#each BRAND.studioTools ?? [] as tool}
+								{@const IconComponent = getStudioIcon(tool.href)}
+								<a
+									href={tool.href}
+									class="studio-menu-item"
+									onclick={closeStudios}
+									role="menuitem"
+								>
+									<div class="item-icon-box">
+										<IconComponent size={15} />
+									</div>
+									<div class="item-text">
+										<div class="item-header-row">
+											<span class="item-title">{tool.label}</span>
+											<span class="item-arrow-wrapper">
+												<ArrowUpRight size={12} />
+											</span>
+										</div>
+										<span class="item-desc">{tool.desc}</span>
+									</div>
+								</a>
+							{/each}
+						</div>
+					</div>
+				{/if}
+			</div>
+
+			<!-- Core Page Anchors -->
 			{#each BRAND.navigation as item}
-				<a href={item.href} class="nav-link">
+				<a href={item.href} class="nav-link" onclick={closeStudios}>
 					<span class="link-label">{item.label}</span>
 				</a>
 			{/each}
@@ -48,9 +129,9 @@
 
 		<!-- Actions -->
 		<div class="nav-actions">
-			<a href="/editor" class="btn-primary open-editor-btn">
+			<a href="/editor" class="btn-primary open-editor-btn" onclick={closeStudios}>
 				<span>Open Editor</span>
-				<ArrowUpRight size={18} strokeWidth={2.4} />
+				<ArrowUpRight size={16} strokeWidth={2.4} />
 			</a>
 
 			<button
@@ -73,21 +154,53 @@
 	{#if mobileMenuOpen}
 		<div class="mobile-drawer" role="dialog" aria-modal="true">
 			<div class="drawer-header">
-				<span class="mono-tag">NAVIGATION MENU</span>
+				<span class="mono-tag">FRAMORA NAVIGATION</span>
 				<span class="drawer-timecode">{timecode}</span>
 			</div>
-			<div class="drawer-links">
-				{#each BRAND.navigation as item}
-					<a
-						href={item.href}
-						class="drawer-link"
-						onclick={() => (mobileMenuOpen = false)}
-					>
-						<span>{item.label}</span>
-						<ArrowUpRight size={16} />
-					</a>
-				{/each}
+
+			<!-- Studios Section -->
+			<div class="drawer-section">
+				<span class="drawer-section-title">CREATIVE STUDIOS</span>
+				<div class="drawer-studios-grid">
+					{#each BRAND.studioTools ?? [] as tool}
+						{@const IconComponent = getStudioIcon(tool.href)}
+						<a
+							href={tool.href}
+							class="drawer-studio-card"
+							onclick={() => (mobileMenuOpen = false)}
+						>
+							<div class="drawer-studio-icon">
+								<IconComponent size={16} />
+							</div>
+							<div class="drawer-studio-content">
+								<span class="drawer-studio-name">{tool.label}</span>
+								<span class="drawer-studio-desc">{tool.desc}</span>
+							</div>
+							<span class="drawer-card-arrow-wrapper">
+								<ArrowUpRight size={14} />
+							</span>
+						</a>
+					{/each}
+				</div>
 			</div>
+
+			<!-- Platform Links -->
+			<div class="drawer-section">
+				<span class="drawer-section-title">PLATFORM</span>
+				<div class="drawer-links">
+					{#each BRAND.navigation as item}
+						<a
+							href={item.href}
+							class="drawer-link"
+							onclick={() => (mobileMenuOpen = false)}
+						>
+							<span>{item.label}</span>
+							<ArrowUpRight size={14} />
+						</a>
+					{/each}
+				</div>
+			</div>
+
 			<div class="drawer-footer">
 				<a
 					href="/editor"
@@ -95,7 +208,7 @@
 					onclick={() => (mobileMenuOpen = false)}
 				>
 					<span>Launch Creative Studio</span>
-					<ArrowUpRight size={18} />
+					<ArrowUpRight size={16} />
 				</a>
 			</div>
 		</div>
@@ -109,9 +222,9 @@
 		left: 0;
 		right: 0;
 		z-index: 1000;
-		background: rgba(5, 5, 7, 0.85);
-		backdrop-filter: blur(12px);
-		-webkit-backdrop-filter: blur(12px);
+		background: rgba(5, 5, 7, 0.92);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
 		border-bottom: 1px solid var(--border-subtle);
 		transition: background-color var(--duration-normal) var(--ease-editorial);
 	}
@@ -119,17 +232,19 @@
 	.nav-inner {
 		max-width: 1440px;
 		margin: 0 auto;
-		height: 64px;
+		height: 60px;
 		padding: 0 1.5rem;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 1.5rem;
 	}
 
 	.brand-zone {
 		display: flex;
 		align-items: center;
-		gap: 1.25rem;
+		gap: 1rem;
+		flex-shrink: 0;
 	}
 
 	.brand-link {
@@ -142,11 +257,12 @@
 	.status-badge {
 		display: flex;
 		align-items: center;
-		gap: 0.4rem;
-		padding: 2px 7px;
+		gap: 0.35rem;
+		padding: 3px 8px;
 		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.02);
+		background: rgba(255, 255, 255, 0.03);
 		border-radius: var(--radius-xs);
+		white-space: nowrap;
 	}
 
 	.pulse-dot {
@@ -167,31 +283,41 @@
 		font-family: var(--font-mono);
 		font-size: 0.625rem;
 		color: var(--text-secondary);
-		letter-spacing: 0.06em;
+		letter-spacing: 0.08em;
 	}
 
 	.timecode-display {
 		font-family: var(--font-mono);
 		font-size: 0.75rem;
 		color: var(--text-muted);
-		letter-spacing: 0.05em;
-		padding-left: 0.5rem;
+		letter-spacing: 0.08em;
+		padding-left: 0.75rem;
 		border-left: 1px solid var(--border-subtle);
+		white-space: nowrap;
 	}
 
-	@media (max-width: 900px) {
-		.timecode-display, .status-badge {
+	@media (max-width: 1080px) {
+		.timecode-display {
 			display: none;
 		}
 	}
 
+	@media (max-width: 900px) {
+		.status-badge {
+			display: none;
+		}
+	}
+
+	/* Desktop Navigation */
 	.desktop-nav {
 		display: flex;
 		align-items: center;
-		gap: 2rem;
+		gap: 1.5rem;
+		flex: 1;
+		justify-content: center;
 	}
 
-	@media (max-width: 840px) {
+	@media (max-width: 860px) {
 		.desktop-nav {
 			display: none;
 		}
@@ -200,52 +326,214 @@
 	.nav-link {
 		position: relative;
 		font-family: var(--font-mono);
-		font-size: 0.8125rem;
+		font-size: 0.78rem;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--text-secondary);
 		text-decoration: none;
-		padding: 0.5rem 0;
+		padding: 0.4rem 0;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		background: none;
+		border: none;
+		cursor: pointer;
+		white-space: nowrap;
 		transition: color var(--duration-fast) var(--ease-editorial);
 	}
 
-	.nav-link:hover {
+	.nav-link:hover,
+	.nav-link.active {
 		color: var(--color-lime);
 	}
 
-	.nav-link::after {
-		content: '';
+	.chevron-icon-wrapper {
+		display: inline-flex;
+		align-items: center;
+		transition: transform 0.2s ease, color 0.15s ease;
+		color: var(--text-muted);
+	}
+
+	.chevron-icon-wrapper.rotated {
+		transform: rotate(180deg);
+		color: var(--color-lime);
+	}
+
+	.studios-btn:hover .chevron-icon-wrapper {
+		color: var(--color-lime);
+	}
+
+	/* Studios Dropdown Popover */
+	.studios-dropdown-wrapper {
+		position: relative;
+		display: inline-block;
+	}
+
+	.studios-popover {
 		position: absolute;
-		bottom: 0;
-		left: 0;
-		width: 0%;
-		height: 1px;
-		background: var(--color-lime);
-		transition: width var(--duration-fast) var(--ease-editorial);
+		top: calc(100% + 12px);
+		left: 50%;
+		transform: translateX(-50%);
+		width: 340px;
+		background: #090a0d;
+		border: 1px solid var(--border-medium);
+		box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 20px rgba(212, 255, 0, 0.04);
+		border-radius: var(--radius-sm);
+		padding: 0.75rem;
+		z-index: 1050;
+		animation: popover-fade 0.15s ease-out;
 	}
 
-	.nav-link:hover::after {
-		width: 100%;
+	@keyframes popover-fade {
+		from {
+			opacity: 0;
+			transform: translateX(-50%) translateY(-6px);
+		}
+		to {
+			opacity: 1;
+			transform: translateX(-50%) translateY(0);
+		}
 	}
 
+	.popover-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.4rem 0.5rem 0.6rem;
+		border-bottom: 1px solid var(--border-subtle);
+		margin-bottom: 0.4rem;
+	}
+
+	.mono-label {
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		letter-spacing: 0.12em;
+		color: var(--text-muted);
+	}
+
+	.badge-count {
+		font-family: var(--font-mono);
+		font-size: 0.58rem;
+		padding: 1px 5px;
+		background: rgba(212, 255, 0, 0.1);
+		color: var(--color-lime);
+		border: 1px solid rgba(212, 255, 0, 0.25);
+		border-radius: 2px;
+	}
+
+	.popover-list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.studio-menu-item {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.75rem;
+		padding: 0.55rem 0.65rem;
+		border-radius: var(--radius-xs);
+		text-decoration: none;
+		border: 1px solid transparent;
+		transition: all 0.15s ease;
+	}
+
+	.studio-menu-item:hover {
+		background: rgba(255, 255, 255, 0.03);
+		border-color: rgba(212, 255, 0, 0.2);
+	}
+
+	.item-icon-box {
+		width: 28px;
+		height: 28px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid var(--border-subtle);
+		border-radius: 4px;
+		color: var(--text-secondary);
+		flex-shrink: 0;
+		margin-top: 2px;
+		transition: all 0.15s ease;
+	}
+
+	.studio-menu-item:hover .item-icon-box {
+		background: rgba(212, 255, 0, 0.1);
+		border-color: var(--color-lime);
+		color: var(--color-lime);
+	}
+
+	.item-text {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.item-header-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.item-title {
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		font-weight: 600;
+		color: var(--text-primary);
+		letter-spacing: 0.04em;
+	}
+
+	.studio-menu-item:hover .item-title {
+		color: var(--color-lime);
+	}
+
+	.item-arrow-wrapper {
+		display: inline-flex;
+		align-items: center;
+		color: var(--text-muted);
+		opacity: 0;
+		transform: translateX(-4px);
+		transition: all 0.15s ease;
+	}
+
+	.studio-menu-item:hover .item-arrow-wrapper {
+		opacity: 1;
+		transform: translateX(0);
+		color: var(--color-lime);
+	}
+
+	.item-desc {
+		font-size: 0.68rem;
+		color: var(--text-muted);
+		line-height: 1.3;
+	}
+
+	/* Nav Actions */
 	.nav-actions {
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
+		flex-shrink: 0;
 	}
 
 	.open-editor-btn {
-		font-size: 0.95rem;
-		padding: 0.5rem 1.15rem;
-		letter-spacing: 0.06em;
+		font-size: 0.82rem;
+		padding: 0.45rem 1rem;
+		letter-spacing: 0.05em;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
 	}
 
 	.mobile-toggle {
 		display: none;
 		align-items: center;
 		justify-content: center;
-		width: 38px;
-		height: 38px;
+		width: 36px;
+		height: 36px;
 		background: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
 		color: var(--text-primary);
@@ -253,7 +541,7 @@
 		cursor: pointer;
 	}
 
-	@media (max-width: 840px) {
+	@media (max-width: 860px) {
 		.mobile-toggle {
 			display: flex;
 		}
@@ -265,23 +553,33 @@
 	/* Mobile Drawer */
 	.mobile-drawer {
 		position: absolute;
-		top: 64px;
+		top: 60px;
 		left: 0;
 		right: 0;
-		background: var(--bg-surface);
+		max-height: calc(100vh - 60px);
+		overflow-y: auto;
+		background: #090a0d;
 		border-bottom: 1px solid var(--border-medium);
-		padding: 1.5rem;
+		padding: 1.25rem;
 		display: flex;
 		flex-direction: column;
-		gap: 1.5rem;
+		gap: 1.25rem;
+		box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
 	}
 
 	.drawer-header {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		padding-bottom: 0.75rem;
+		padding-bottom: 0.6rem;
 		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.mono-tag {
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		letter-spacing: 0.1em;
+		color: var(--text-muted);
 	}
 
 	.drawer-timecode {
@@ -290,32 +588,104 @@
 		color: var(--color-lime);
 	}
 
+	.drawer-section {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	.drawer-section-title {
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		letter-spacing: 0.12em;
+		color: var(--color-lime);
+		text-transform: uppercase;
+	}
+
+	.drawer-studios-grid {
+		display: flex;
+		flex-direction: column;
+		gap: 0.4rem;
+	}
+
+	.drawer-studio-card {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.6rem 0.75rem;
+		background: rgba(255, 255, 255, 0.02);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		text-decoration: none;
+		color: var(--text-primary);
+	}
+
+	.drawer-studio-card:active {
+		border-color: var(--color-lime);
+	}
+
+	.drawer-studio-icon {
+		color: var(--color-lime);
+		flex-shrink: 0;
+	}
+
+	.drawer-studio-content {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.drawer-studio-name {
+		font-family: var(--font-mono);
+		font-size: 0.78rem;
+		font-weight: 600;
+	}
+
+	.drawer-studio-desc {
+		font-size: 0.68rem;
+		color: var(--text-muted);
+	}
+
+	.drawer-card-arrow-wrapper {
+		display: inline-flex;
+		align-items: center;
+		color: var(--text-muted);
+	}
+
 	.drawer-links {
 		display: flex;
 		flex-direction: column;
-		gap: 0.75rem;
+		gap: 0.35rem;
 	}
 
 	.drawer-link {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0.75rem 0;
-		font-family: var(--font-display);
-		font-size: 1.35rem;
-		font-weight: 700;
-		color: var(--text-primary);
+		padding: 0.5rem 0.25rem;
+		font-family: var(--font-mono);
+		font-size: 0.85rem;
+		color: var(--text-secondary);
 		text-decoration: none;
-		text-transform: uppercase;
-		border-bottom: 1px solid var(--border-subtle);
+		border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 	}
 
-	.drawer-link:hover {
+	.drawer-link:active {
 		color: var(--color-lime);
+	}
+
+	.drawer-footer {
+		padding-top: 0.5rem;
 	}
 
 	.drawer-editor-btn {
 		width: 100%;
-		padding: 0.85rem;
+		padding: 0.75rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		font-size: 0.85rem;
 	}
 </style>
