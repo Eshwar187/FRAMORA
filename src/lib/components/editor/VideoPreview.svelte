@@ -5,6 +5,8 @@
 		Play, Pause, Volume2, VolumeX, Maximize2, Minimize2, 
 		UploadCloud, Film, Sparkles, Flame, Eye, RefreshCw
 	} from 'lucide-svelte';
+	import AnimatedCaptionOverlay from '$lib/components/captions/AnimatedCaptionOverlay.svelte';
+	import SafeZoneGuides from '$lib/components/captions/SafeZoneGuides.svelte';
 
 	let videoElement = $state<HTMLVideoElement | null>(null);
 	let previewWrapper = $state<HTMLDivElement | null>(null);
@@ -146,57 +148,18 @@
 				</button>
 			{/if}
 
-			<!-- Platform Safe Zone Overlay Guides (Subtle & Non-Obtrusive) -->
-			{#if editor.framing.safeZoneOverlay}
-				<div class="safe-zones-overlay" aria-hidden="true">
-					<div class="guide-top">
-						<span class="safe-badge">Safe Zone (Top 12%)</span>
-					</div>
-					<div class="guide-right">
-						<span class="safe-badge">Action Zone</span>
-					</div>
-					<div class="guide-bottom">
-						<span class="safe-badge">Captions Zone</span>
-					</div>
-				</div>
+			<!-- Platform Safe Zone Overlay Guides -->
+			{#if editor.captionStyle.safeAreaGuides || editor.framing.safeZoneOverlay}
+				<SafeZoneGuides captionPositionY={editor.captionStyle.positionY} />
 			{/if}
 
-			<!-- Synchronized Real-Time Caption Overlay -->
+			<!-- Synchronized Real-Time Dynamic Animated Caption Overlay -->
 			{#if editor.activeCaption}
-				{@const cap = editor.activeCaption}
-				<div
-					class="caption-overlay-container"
-					style="
-						top: {editor.captionStyle.positionY}%;
-						font-family: {editor.captionStyle.fontFamily};
-						font-size: {editor.captionStyle.fontSize}px;
-						font-weight: {editor.captionStyle.fontWeight};
-						letter-spacing: {editor.captionStyle.letterSpacing};
-						text-transform: {editor.captionStyle.textTransform};
-					"
-				>
-					<div
-						class="caption-card preset-{editor.captionStyle.animationPreset}"
-						class:with-shadow={editor.captionStyle.textShadow}
-					>
-						{#if cap.segment.words && cap.segment.words.length > 0}
-							{#each cap.segment.words as w, idx}
-								{@const isActive = idx === cap.activeWordIndex}
-								<span
-									class="word-token"
-									class:word-active={isActive}
-									style="color: {isActive ? editor.captionStyle.highlightColor : editor.captionStyle.color};"
-								>
-									{w.word}
-								</span>
-							{/each}
-						{:else}
-							<span style="color: {editor.captionStyle.highlightColor};">
-								{cap.segment.text}
-							</span>
-						{/if}
-					</div>
-				</div>
+				<AnimatedCaptionOverlay
+					caption={editor.activeCaption}
+					style={editor.captionStyle}
+					currentTime={editor.currentTime}
+				/>
 			{/if}
 
 			<!-- Pan-and-Scan Active Tool Gentle HUD -->
@@ -430,22 +393,6 @@
 		padding-top: 4px;
 	}
 
-	.safe-badge {
-		font-family: var(--font-mono);
-		font-size: 0.55rem;
-		background: rgba(0, 0, 0, 0.7);
-		color: rgba(255, 255, 255, 0.7);
-		border: 1px solid rgba(255, 255, 255, 0.15);
-		padding: 2px 6px;
-		border-radius: 2px;
-		letter-spacing: 0.05em;
-	}
-
-	.guide-bottom .safe-badge {
-		color: var(--color-lime);
-		border-color: rgba(212, 255, 0, 0.3);
-	}
-
 	/* Center Play Prompt */
 	.center-play-button {
 		position: absolute;
@@ -491,51 +438,6 @@
 		font-weight: 700;
 		letter-spacing: 0.08em;
 		color: #fff;
-	}
-
-	/* Dynamic Captions Overlay */
-	.caption-overlay-container {
-		position: absolute;
-		left: 0;
-		right: 0;
-		transform: translateY(-50%);
-		display: flex;
-		justify-content: center;
-		padding: 0 1.25rem;
-		pointer-events: none;
-		z-index: 10;
-	}
-
-	.caption-card {
-		text-align: center;
-		line-height: 1.15;
-		word-break: break-word;
-	}
-
-	.caption-card.with-shadow {
-		text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 0, 0, 0.8);
-	}
-
-	.word-token {
-		display: inline-block;
-		padding: 0 3px;
-		transition: transform 0.12s ease-out, color 0.12s ease-out;
-	}
-
-	.word-active {
-		transform: scale(1.15);
-		text-shadow: 0 0 16px var(--color-lime-glow);
-	}
-
-	/* Preset animation treatments */
-	.preset-box {
-		background: rgba(0, 0, 0, 0.85);
-		padding: 4px 10px;
-		border-radius: var(--radius-xs);
-	}
-
-	.preset-spring .word-active {
-		transform: scale(1.22) rotate(-1deg);
 	}
 
 	/* Crop Re-frame Gentle HUD */

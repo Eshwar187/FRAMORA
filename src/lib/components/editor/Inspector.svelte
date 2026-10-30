@@ -3,38 +3,15 @@
 	import type { AspectRatioType, CaptionAnimationPreset } from '$lib/types/editor';
 	import { 
 		Crop, Type, Sliders, Volume2, Download, 
-		Layers, Sparkles, Check, Flame, Palette, MoveVertical
+		Layers, Sparkles, Check, Flame, Palette, MoveVertical, ExternalLink
 	} from 'lucide-svelte';
+	import CaptionInspectorPanel from '$lib/components/captions/CaptionInspectorPanel.svelte';
 
 	interface Props {
 		onTriggerExport: () => void;
 	}
 
 	let { onTriggerExport }: Props = $props();
-
-	const colorSwatches = [
-		{ hex: '#D4FF00', label: 'Acid Lime' },
-		{ hex: '#00F0FF', label: 'Cyber Cyan' },
-		{ hex: '#FFFFFF', label: 'Pure White' },
-		{ hex: '#FFD600', label: 'Electric Gold' },
-		{ hex: '#FF2A6D', label: 'Hot Coral' }
-	];
-
-	const fontOptions = [
-		{ label: 'Barlow Condensed (Kinetic)', value: 'var(--font-display)' },
-		{ label: 'Plus Jakarta Sans (Modern)', value: 'var(--font-sans)' },
-		{ label: 'JetBrains Mono (Technical)', value: 'var(--font-mono)' },
-		{ label: 'Syne (Experimental Display)', value: 'Syne, sans-serif' },
-		{ label: 'Georgia (Editorial Serif)', value: 'Georgia, serif' }
-	];
-
-	const animationPresets: Array<{ id: CaptionAnimationPreset; label: string; desc: string }> = [
-		{ id: 'karaoke', label: 'KARAOKE ACTIVE', desc: 'Word-by-word lime highlight glow' },
-		{ id: 'spring', label: 'SPRING PHYSICS', desc: 'Dynamic scale jump with tilt damping' },
-		{ id: 'word', label: 'WORD POP', desc: 'Active word pop-in without trailing text' },
-		{ id: 'box', label: 'SUBTITLE BOX', desc: 'Translucent high-contrast background' },
-		{ id: 'fade', label: 'CINEMA FADE', desc: 'Smooth word dissolve' }
-	];
 
 	let selectedSegment = $derived(
 		editor.captionSegments.find(s => s.id === editor.selectedSegmentId) || editor.captionSegments[0]
@@ -184,10 +161,17 @@
 	<!-- Tab 2: Captions & Typography -->
 	{:else if editor.activeInspectorTab === 'captions'}
 		<div class="inspector-content">
+			<!-- Link to Dedicated Caption Studio -->
+			<a href="/captions" class="open-caption-studio-pill">
+				<Sparkles size={14} />
+				<span>Launch Full Caption Studio</span>
+				<ExternalLink size={12} />
+			</a>
+
 			<!-- Editable active segment text -->
 			{#if selectedSegment}
 				<div class="section-group">
-					<span class="group-title">Edit Selected Subtitle</span>
+					<span class="group-title">Edit Active Subtitle Segment</span>
 					<textarea
 						bind:value={selectedSegment.text}
 						class="caption-edit-textarea"
@@ -201,87 +185,8 @@
 				</div>
 			{/if}
 
-			<div class="section-group">
-				<span class="group-title">Font Family</span>
-				<select
-					bind:value={editor.captionStyle.fontFamily}
-					class="tech-select"
-					aria-label="Caption Font Family"
-				>
-					{#each fontOptions as font}
-						<option value={font.value}>{font.label}</option>
-					{/each}
-				</select>
-			</div>
-
-			<div class="section-group">
-				<div class="label-row">
-					<span class="group-title">Font Size</span>
-					<span class="value-readout">{editor.captionStyle.fontSize}px</span>
-				</div>
-				<input
-					type="range"
-					min="18"
-					max="64"
-					step="1"
-					bind:value={editor.captionStyle.fontSize}
-					class="tech-range"
-					aria-label="Font Size"
-				/>
-			</div>
-
-			<div class="section-group">
-				<span class="group-title">Highlight Word Color</span>
-				<div class="color-swatches-grid">
-					{#each colorSwatches as swatch}
-						<button
-							type="button"
-							class="color-chip"
-							class:active={editor.captionStyle.highlightColor === swatch.hex}
-							style="background: {swatch.hex};"
-							onclick={() => (editor.captionStyle.highlightColor = swatch.hex)}
-							title="{swatch.label} ({swatch.hex})"
-						>
-							{#if editor.captionStyle.highlightColor === swatch.hex}
-								<Check size={12} color="#000" />
-							{/if}
-						</button>
-					{/each}
-				</div>
-			</div>
-
-			<div class="section-group">
-				<div class="label-row">
-					<span class="group-title">Vertical Placement on Screen</span>
-					<span class="value-readout">{editor.captionStyle.positionY}% from top</span>
-				</div>
-				<input
-					type="range"
-					min="15"
-					max="90"
-					step="1"
-					bind:value={editor.captionStyle.positionY}
-					class="tech-range"
-					aria-label="Vertical Position"
-				/>
-			</div>
-
-			<div class="section-group">
-				<span class="group-title">Kinetic Animation Style</span>
-				<div class="presets-list">
-					{#each animationPresets as preset}
-						<button
-							type="button"
-							class="preset-item-btn"
-							class:active={editor.captionStyle.animationPreset === preset.id}
-							onclick={() => (editor.captionStyle.animationPreset = preset.id)}
-						>
-							<div class="preset-name">{preset.label}</div>
-							<div class="preset-desc">{preset.desc}</div>
-						</button>
-					{/each}
-				</div>
-			</div>
+			<!-- Unified Caption Controls Inspector -->
+			<CaptionInspectorPanel />
 		</div>
 
 	<!-- Tab 3: Audio Cadence -->
@@ -396,6 +301,31 @@
 </aside>
 
 <style>
+	.open-caption-studio-pill {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
+		background: rgba(212, 255, 0, 0.08);
+		border: 1px solid rgba(212, 255, 0, 0.3);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 800;
+		text-decoration: none;
+		padding: 7px 10px;
+		border-radius: var(--radius-xs);
+		margin-bottom: 0.35rem;
+		transition: all 0.15s ease;
+		letter-spacing: 0.04em;
+	}
+
+	.open-caption-studio-pill:hover {
+		background: var(--color-lime);
+		color: #000;
+		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
+	}
+
 	.inspector-panel {
 		width: 300px;
 		background: #09090d;
@@ -408,7 +338,32 @@
 	}
 
 	@media (max-width: 1080px) {
-		.inspector-panel {
+		.open-caption-studio-pill {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
+		background: rgba(212, 255, 0, 0.08);
+		border: 1px solid rgba(212, 255, 0, 0.3);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 800;
+		text-decoration: none;
+		padding: 7px 10px;
+		border-radius: var(--radius-xs);
+		margin-bottom: 0.35rem;
+		transition: all 0.15s ease;
+		letter-spacing: 0.04em;
+	}
+
+	.open-caption-studio-pill:hover {
+		background: var(--color-lime);
+		color: #000;
+		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
+	}
+
+	.inspector-panel {
 			width: 260px;
 		}
 	}
@@ -612,76 +567,6 @@
 		padding: 0.45rem;
 		border-radius: var(--radius-xs);
 		cursor: pointer;
-	}
-
-	.color-swatches-grid {
-		display: flex;
-		gap: 0.5rem;
-	}
-
-	.color-chip {
-		width: 24px;
-		height: 24px;
-		border-radius: 50%;
-		border: 1px solid rgba(255, 255, 255, 0.2);
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		transition: transform 0.15s ease;
-	}
-
-	.color-chip:hover {
-		transform: scale(1.15);
-	}
-
-	.color-chip.active {
-		border-color: #fff;
-		box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
-	}
-
-	.presets-list {
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-	}
-
-	.preset-item-btn {
-		background: #111118;
-		border: 1px solid var(--border-subtle);
-		padding: 0.5rem;
-		border-radius: var(--radius-xs);
-		text-align: left;
-		cursor: pointer;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		transition: all 0.15s ease;
-	}
-
-	.preset-item-btn:hover {
-		border-color: var(--border-medium);
-	}
-
-	.preset-item-btn.active {
-		border-color: var(--color-lime);
-		background: var(--color-lime-dim);
-	}
-
-	.preset-name {
-		font-family: var(--font-mono);
-		font-size: 0.625rem;
-		font-weight: 700;
-		color: var(--text-primary);
-	}
-
-	.preset-item-btn.active .preset-name {
-		color: var(--color-lime);
-	}
-
-	.preset-desc {
-		font-size: 0.5625rem;
-		color: var(--text-dim);
 	}
 
 	/* Audio & Export summaries */

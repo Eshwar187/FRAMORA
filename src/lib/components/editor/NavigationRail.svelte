@@ -41,6 +41,16 @@
 			<Flame size={17} strokeWidth={2.2} class="flame-icon" />
 			<span class="tool-shortcut-badge">R</span>
 		</a>
+
+		<a
+			href="/captions"
+			class="rail-tool-btn captions-rail-link"
+			title="Animated Caption Design Studio (K)"
+			aria-label="Animated Caption Design Studio"
+		>
+			<Type size={17} strokeWidth={2.2} />
+			<span class="tool-shortcut-badge">K</span>
+		</a>
 	</div>
 
 	<div class="rail-bottom">

@@ -84,6 +84,36 @@ class CandidatesResponse(BaseModel):
     total_found: int
     overlap_count: int
 
+class CaptionStyleModel(BaseModel):
+    fontFamily: str = "'Barlow Condensed', sans-serif"
+    fontSize: int = 38
+    fontWeight: int = 800
+    letterSpacing: str = "0.02em"
+    textTransform: str = "uppercase"
+    color: str = "#FFFFFF"
+    highlightColor: str = "#D4FF00"
+    positionY: int = 78
+    textAlign: str = "center"
+    maxWordsPerGroup: int = 3
+    animationPreset: str = "word-highlight"
+    strokeWidth: int = 2
+    strokeColor: str = "#000000"
+    textShadow: bool = True
+    shadowBlur: int = 12
+    shadowDistance: int = 2
+    shadowColor: str = "#000000"
+    shadowOpacity: float = 0.85
+    safeAreaGuides: bool = False
+
+class RenderExportRequest(BaseModel):
+    clip_id: str
+    resolution: str = "1080x1920"
+    fps: int = 60
+    bitrate: str = "auto"
+    format: str = "mp4"
+    burnCaptions: bool = True
+    captionStyle: Optional[CaptionStyleModel] = None
+
 class VideoClipResult(BaseModel):
     id: str
     name: str
@@ -598,6 +628,20 @@ def generate_sample_candidates(source_duration: float) -> List[CandidateClipMode
                     a.overlapWithIds.append(b.id)
 
     return candidates
+
+@app.post("/api/render/export")
+def submit_render_export(req: RenderExportRequest):
+    return {
+        "status": "queued",
+        "render_id": f"rnd-{uuid.uuid4().hex[:8]}",
+        "clip_id": req.clip_id,
+        "format": req.format,
+        "resolution": req.resolution,
+        "fps": req.fps,
+        "burn_captions": req.burnCaptions,
+        "caption_preset": req.captionStyle.animationPreset if req.captionStyle else "word-highlight",
+        "message": "Render export job submitted with typed caption styles."
+    }
 
 if __name__ == "__main__":
     import uvicorn

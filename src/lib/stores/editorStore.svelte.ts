@@ -2,6 +2,7 @@ import type {
 	VideoClip,
 	CaptionSegment,
 	CaptionStyleSettings,
+	CaptionPresetTemplate,
 	FramingSettings,
 	ExportSettings,
 	EditorTool,
@@ -9,6 +10,7 @@ import type {
 	AspectRatioType
 } from '$lib/types/editor';
 import { SAMPLE_CAPTIONS_KARPATHY, SAMPLE_HIGHLIGHTS_KARPATHY, SAMPLE_LIBRARY_CLIPS } from '$lib/data/sampleClips';
+import { DEFAULT_CAPTION_STYLE } from '$lib/data/captionPresets';
 import { extractRealAudioWaveform } from '$lib/utils/audioWaveform';
 
 class EditorState {
@@ -38,18 +40,7 @@ class EditorState {
 	// Captions
 	captionSegments = $state<CaptionSegment[]>([...SAMPLE_CAPTIONS_KARPATHY]);
 	selectedSegmentId = $state<string | null>('cap-1');
-	captionStyle = $state<CaptionStyleSettings>({
-		fontFamily: 'var(--font-display)',
-		fontSize: 34,
-		fontWeight: 800,
-		letterSpacing: '0.02em',
-		textTransform: 'uppercase',
-		color: '#FFFFFF',
-		highlightColor: '#D4FF00',
-		positionY: 82, // 82% from top (lower third)
-		animationPreset: 'karaoke',
-		textShadow: true
-	});
+	captionStyle = $state<CaptionStyleSettings>({ ...DEFAULT_CAPTION_STYLE });
 
 	// Framing & Crop
 	framing = $state<FramingSettings>({
@@ -184,6 +175,20 @@ class EditorState {
 
 	loadHighlight(hl: HighlightClip) {
 		this.seek(hl.start);
+	}
+
+	applyCaptionPreset(template: CaptionPresetTemplate) {
+		this.captionStyle = {
+			...this.captionStyle,
+			...template.style
+		};
+	}
+
+	updateCaptionStyle(partial: Partial<CaptionStyleSettings>) {
+		this.captionStyle = {
+			...this.captionStyle,
+			...partial
+		};
 	}
 
 	// Time to pixel conversion

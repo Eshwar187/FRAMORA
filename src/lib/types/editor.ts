@@ -31,20 +31,50 @@ export interface CaptionSegment {
 
 export type AspectRatioType = '9:16' | '16:9' | '1:1' | '4:5';
 
-export type CaptionAnimationPreset = 'karaoke' | 'spring' | 'word' | 'fade' | 'box';
+export type CaptionAnimationPreset =
+	| 'word-highlight'
+	| 'kinetic-word'
+	| 'bold-emphasis'
+	| 'clean-subtitles'
+	| 'typewriter'
+	| 'karaoke' // backward compat alias for word-highlight
+	| 'spring'  // backward compat alias for kinetic-word
+	| 'box';    // backward compat alias for bold-emphasis
+
+export type CaptionPlacementAlign = 'left' | 'center' | 'right';
 
 export interface CaptionStyleSettings {
 	fontFamily: string;
-	fontSize: number; // in px
-	fontWeight: number;
-	letterSpacing: string;
+	fontSize: number; // in px (18 to 72)
+	fontWeight: number; // 400 to 900
+	letterSpacing: string; // e.g. '0.02em'
 	textTransform: 'uppercase' | 'none';
-	color: string;
-	highlightColor: string;
-	positionY: number; // 10% to 90%
+	color: string; // primary text color e.g. '#FFFFFF'
+	highlightColor: string; // active-word color e.g. '#D4FF00'
+	positionY: number; // 10% to 90% (vertical placement from top)
+	textAlign: CaptionPlacementAlign; // horizontal alignment: left | center | right
+	maxWordsPerGroup: number; // 1, 2, 3, 4, 6, 0 (0 = full phrase)
 	animationPreset: CaptionAnimationPreset;
-	boxBackground?: string;
+	// Outline / Stroke
+	strokeWidth: number; // 0px to 6px
+	strokeColor: string; // e.g. '#000000'
+	// Shadow
 	textShadow: boolean;
+	shadowBlur: number; // in px
+	shadowDistance: number; // in px
+	shadowColor: string; // e.g. '#000000'
+	shadowOpacity: number; // 0 to 1
+	// Box / Background
+	boxBackground?: string;
+	safeAreaGuides: boolean; // overlay for vertical 9:16 safe zones
+}
+
+export interface CaptionPresetTemplate {
+	id: string;
+	name: string;
+	category: string;
+	description: string;
+	style: Partial<CaptionStyleSettings>;
 }
 
 export interface FramingSettings {

@@ -4,7 +4,7 @@
 	import { ingest } from '$lib/stores/ingestStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
-	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame } from 'lucide-svelte';
+	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame, Type } from 'lucide-svelte';
 
 	interface Props {
 		onExportClick: () => void;
@@ -112,6 +112,15 @@
 		>
 			<Flame size={14} class="flame-icon" />
 			<span>REVIEW ({editor.highlights.length})</span>
+		</a>
+
+		<a
+			href="/captions"
+			class="caption-nav-btn"
+			title="Open Animated Caption Design Studio"
+		>
+			<Type size={14} />
+			<span>CAPTIONS</span>
 		</a>
 
 		<button
@@ -370,6 +379,29 @@
 		background: var(--color-lime);
 		color: #000;
 		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
+	}
+
+	.caption-nav-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		color: var(--text-primary);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 4px 9px;
+		border-radius: var(--radius-xs);
+		text-decoration: none;
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.caption-nav-btn:hover {
+		border-color: var(--color-lime);
+		color: var(--color-lime);
+		background: rgba(212, 255, 0, 0.08);
 	}
 
 	.bin-toggle-btn {
