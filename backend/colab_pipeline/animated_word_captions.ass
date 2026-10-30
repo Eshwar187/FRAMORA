@@ -1,0 +1,137 @@
+﻿[Script Info]
+Title: AI Video Editor - Word Highlight Captions
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: WordCaption,Arial,68,&H0000FFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,1,4,2,2,70,70,250,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:01.02,WordCaption,,0,0,0,,{\kf20} If{\kf10} I{\kf24} only{\kf18} had{\kf30} three
+Dialogue: 0,0:00:01.02,0:00:02.16,WordCaption,,0,0,0,,{\kf26} minutes{\kf28} to{\kf16} change{\kf14} your{\kf30} life,
+Dialogue: 0,0:00:02.34,0:00:03.60,WordCaption,,0,0,0,,{\kf10} this{\kf18} is{\kf62} exactly{\kf26} what{\kf10} I
+Dialogue: 0,0:00:03.60,0:00:03.90,WordCaption,,0,0,0,,{\kf10} would{\kf20} say.
+Dialogue: 0,0:00:04.10,0:00:05.42,WordCaption,,0,0,0,,{\kf12} Your{\kf22} whole{\kf24} life{\kf34} changes{\kf40} the
+Dialogue: 0,0:00:05.42,0:00:06.60,WordCaption,,0,0,0,,{\kf24} minute{\kf16} you{\kf38} decide{\kf22} that{\kf18} there
+Dialogue: 0,0:00:06.60,0:00:08.08,WordCaption,,0,0,0,,{\kf16} is{\kf54} nothing{\kf40} in{\kf12} your{\kf26} way.
+Dialogue: 0,0:00:08.22,0:00:09.60,WordCaption,,0,0,0,,{\kf6} Your{\kf24} skin{\kf34} color,{\kf8} your{\kf50} identity,
+Dialogue: 0,0:00:09.88,0:00:11.20,WordCaption,,0,0,0,,{\kf6} your{\kf34} family{\kf28} ties,{\kf22} none{\kf12} of
+Dialogue: 0,0:00:11.20,0:00:11.58,WordCaption,,0,0,0,,{\kf8} it{\kf30} matters.
+Dialogue: 0,0:00:11.86,0:00:13.34,WordCaption,,0,0,0,,{\kf24} Because{\kf60} that's{\kf24} not{\kf26} what's{\kf14} holding
+Dialogue: 0,0:00:13.34,0:00:13.72,WordCaption,,0,0,0,,{\kf14} you{\kf24} back.
+Dialogue: 0,0:00:14.00,0:00:14.80,WordCaption,,0,0,0,,{\kf6} To{\kf8} be{\kf10} the{\kf30} person{\kf26} that
+Dialogue: 0,0:00:14.80,0:00:15.68,WordCaption,,0,0,0,,{\kf16} you{\kf24} want{\kf20} to{\kf12} be{\kf16} and
+Dialogue: 0,0:00:15.68,0:00:16.88,WordCaption,,0,0,0,,{\kf10} to{\kf10} make{\kf12} the{\kf50} impact{\kf38} that
+Dialogue: 0,0:00:16.88,0:00:17.58,WordCaption,,0,0,0,,{\kf16} you{\kf16} want{\kf18} to{\kf20} make,
+Dialogue: 0,0:00:17.86,0:00:18.90,WordCaption,,0,0,0,,{\kf14} you{\kf24} have{\kf16} to{\kf16} stop{\kf34} listening
+Dialogue: 0,0:00:18.90,0:00:20.08,WordCaption,,0,0,0,,{\kf42} to{\kf18} your{\kf24} own{\kf34} excuses.
+Dialogue: 0,0:00:20.52,0:00:21.30,WordCaption,,0,0,0,,{\kf8} You{\kf6} have{\kf10} to{\kf18} stop{\kf36} holding
+Dialogue: 0,0:00:21.30,0:00:22.62,WordCaption,,0,0,0,,{\kf34} yourself{\kf40} back{\kf30} in{\kf14} order{\kf14} to
+Dialogue: 0,0:00:22.62,0:00:23.50,WordCaption,,0,0,0,,{\kf20} get{\kf20} to{\kf20} where{\kf14} you're{\kf14} trying
+Dialogue: 0,0:00:23.50,0:00:23.82,WordCaption,,0,0,0,,{\kf12} to{\kf20} go.
+Dialogue: 0,0:00:24.02,0:00:25.32,WordCaption,,0,0,0,,{\kf12} And{\kf14} the{\kf38} fastest{\kf34} way{\kf32} to
+Dialogue: 0,0:00:25.32,0:00:26.30,WordCaption,,0,0,0,,{\kf14} get{\kf14} to{\kf24} where{\kf18} you{\kf28} want
+Dialogue: 0,0:00:26.30,0:00:27.26,WordCaption,,0,0,0,,{\kf18} to{\kf16} go{\kf12} in{\kf24} life{\kf26} is
+Dialogue: 0,0:00:27.26,0:00:28.72,WordCaption,,0,0,0,,{\kf16} to{\kf48} change{\kf38} your{\kf44} environment.
+Dialogue: 0,0:00:28.72,0:00:30.56,WordCaption,,0,0,0,,{\kf54} Your{\kf36} environment{\kf52} is{\kf12} your{\kf30} number
+Dialogue: 0,0:00:30.56,0:00:31.26,WordCaption,,0,0,0,,{\kf26} one{\kf44} distraction.
+Dialogue: 0,0:00:31.56,0:00:33.04,WordCaption,,0,0,0,,{\kf34} This{\kf34} is{\kf22} what's{\kf24} likely{\kf34} holding
+Dialogue: 0,0:00:33.04,0:00:34.26,WordCaption,,0,0,0,,{\kf16} you{\kf30} back,{\kf20} keeping{\kf16} you{\kf16} feeling
+Dialogue: 0,0:00:34.26,0:00:35.68,WordCaption,,0,0,0,,{\kf50} stuck{\kf44} and{\kf48} comfortable
+Dialogue: 0,0:00:35.68,0:00:37.18,WordCaption,,0,0,0,,{\kf38} and{\kf24} not{\kf34} pursuing{\kf24} your{\kf30} goals.
+Dialogue: 0,0:00:37.42,0:00:39.26,WordCaption,,0,0,0,,{\kf10} Your{\kf46} friends,{\kf2} your{\kf62} relationships,{\kf10} the
+Dialogue: 0,0:00:39.26,0:00:40.66,WordCaption,,0,0,0,,{\kf34} physical{\kf48} location{\kf22} where{\kf14} you{\kf22} live,
+Dialogue: 0,0:00:40.88,0:00:42.16,WordCaption,,0,0,0,,{\kf28} all{\kf16} of{\kf20} it{\kf42} probably{\kf22} needs
+Dialogue: 0,0:00:42.16,0:00:43.14,WordCaption,,0,0,0,,{\kf14} to{\kf26} change{\kf34} if{\kf10} you{\kf14} want
+Dialogue: 0,0:00:43.14,0:00:43.88,WordCaption,,0,0,0,,{\kf8} to{\kf12} build{\kf14} your{\kf16} dream{\kf24} life.
+Dialogue: 0,0:00:44.04,0:00:45.46,WordCaption,,0,0,0,,{\kf12} In{\kf28} order{\kf24} to{\kf48} truly{\kf30} level
+Dialogue: 0,0:00:45.46,0:00:46.70,WordCaption,,0,0,0,,{\kf22} up{\kf22} the{\kf24} hard{\kf30} truth{\kf26} is
+Dialogue: 0,0:00:46.70,0:00:47.34,WordCaption,,0,0,0,,{\kf14} that{\kf24} you're{\kf10} going{\kf2} to{\kf14} have
+Dialogue: 0,0:00:47.34,0:00:48.48,WordCaption,,0,0,0,,{\kf12} to{\kf22} change{\kf30} your{\kf50} entire
+Dialogue: 0,0:00:48.48,0:00:50.20,WordCaption,,0,0,0,,{\kf54} environment.{\kf22} Once{\kf20} you{\kf34} change{\kf18} your
+Dialogue: 0,0:00:50.20,0:00:51.78,WordCaption,,0,0,0,,{\kf46} environment,{\kf12} you{\kf32} have{\kf14} to{\kf44} understand
+Dialogue: 0,0:00:51.78,0:00:52.86,WordCaption,,0,0,0,,{\kf26} that{\kf26} you{\kf32} already{\kf24} have
+Dialogue: 0,0:00:52.86,0:00:54.92,WordCaption,,0,0,0,,{\kf60} everything{\kf42} inside{\kf44} you{\kf42} that{\kf18} you
+Dialogue: 0,0:00:54.92,0:00:55.52,WordCaption,,0,0,0,,{\kf20} need{\kf12} in{\kf12} order{\kf10} to{\kf6} be
+Dialogue: 0,0:00:55.52,0:00:55.98,WordCaption,,0,0,0,,{\kf46} successful.
+Dialogue: 0,0:00:55.98,0:00:56.90,WordCaption,,0,0,0,,{\kf38} But{\kf12} you{\kf16} want{\kf6} to{\kf20} know
+Dialogue: 0,0:00:56.90,0:00:57.68,WordCaption,,0,0,0,,{\kf24} what{\kf16} is{\kf22} not{\kf14} going{\kf2} to
+Dialogue: 0,0:00:57.68,0:00:58.52,WordCaption,,0,0,0,,{\kf16} help{\kf10} you{\kf14} be{\kf44} successful?
+Dialogue: 0,0:00:58.90,0:01:00.42,WordCaption,,0,0,0,,{\kf32} Prescription{\kf42} medication{\kf48} is{\kf16} not{\kf14} going
+Dialogue: 0,0:01:00.42,0:01:01.22,WordCaption,,0,0,0,,{\kf4} to{\kf18} solve{\kf14} your{\kf44} problems.
+Dialogue: 0,0:01:01.58,0:01:04.90,WordCaption,,0,0,0,,{\kf42} ADHD,{\kf38} learning{\kf62} disabilities,{\kf26} these{\kf30} are
+Dialogue: 0,0:01:04.90,0:01:06.50,WordCaption,,0,0,0,,{\kf34} excuses{\kf48} that{\kf20} you're{\kf36} using{\kf22} to
+Dialogue: 0,0:01:06.50,0:01:07.86,WordCaption,,0,0,0,,{\kf22} not{\kf20} be{\kf24} winning{\kf34} at{\kf36} life.
+Dialogue: 0,0:01:08.28,0:01:09.80,WordCaption,,0,0,0,,{\kf14} And{\kf48} medicating{\kf22} these{\kf36} things{\kf32} will
+Dialogue: 0,0:01:09.80,0:01:11.06,WordCaption,,0,0,0,,{\kf28} not{\kf32} solve{\kf18} your{\kf48} problems.
+Dialogue: 0,0:01:11.34,0:01:12.52,WordCaption,,0,0,0,,{\kf16} You{\kf10} are{\kf10} the{\kf40} only{\kf42} person
+Dialogue: 0,0:01:12.52,0:01:13.48,WordCaption,,0,0,0,,{\kf36} who{\kf10} is{\kf20} able{\kf14} to{\kf16} solve
+Dialogue: 0,0:01:13.48,0:01:14.08,WordCaption,,0,0,0,,{\kf16} your{\kf44} problems.
+Dialogue: 0,0:01:14.36,0:01:15.70,WordCaption,,0,0,0,,{\kf34} No{\kf26} one{\kf38} is{\kf20} coming{\kf16} to
+Dialogue: 0,0:01:15.70,0:01:16.14,WordCaption,,0,0,0,,{\kf20} save{\kf24} you.
+Dialogue: 0,0:01:16.30,0:01:17.44,WordCaption,,0,0,0,,{\kf12} No{\kf34} pill{\kf34} is{\kf20} coming{\kf14} to
+Dialogue: 0,0:01:17.44,0:01:17.90,WordCaption,,0,0,0,,{\kf20} save{\kf26} you.
+Dialogue: 0,0:01:17.94,0:01:19.24,WordCaption,,0,0,0,,{\kf38} Remember{\kf46} that{\kf12} if{\kf12} you{\kf22} want
+Dialogue: 0,0:01:19.24,0:01:20.36,WordCaption,,0,0,0,,{\kf14} to{\kf12} make{\kf16} an{\kf36} impact{\kf34} on
+Dialogue: 0,0:01:20.36,0:01:21.52,WordCaption,,0,0,0,,{\kf16} the{\kf32} world{\kf42} and{\kf14} have{\kf12} a
+Dialogue: 0,0:01:21.52,0:01:22.34,WordCaption,,0,0,0,,{\kf28} great{\kf54} life,
+Dialogue: 0,0:01:22.34,0:01:24.08,WordCaption,,0,0,0,,{\kf46} it{\kf26} starts{\kf46} with{\kf24} you{\kf32} and
+Dialogue: 0,0:01:24.08,0:01:25.70,WordCaption,,0,0,0,,{\kf14} you{\kf40} already{\kf36} have{\kf50} everything{\kf22} that
+Dialogue: 0,0:01:25.70,0:01:26.10,WordCaption,,0,0,0,,{\kf10} it{\kf30} takes.
+Dialogue: 0,0:01:26.36,0:01:27.94,WordCaption,,0,0,0,,{\kf22} But{\kf14} this{\kf24} great{\kf44} life{\kf54} won't
+Dialogue: 0,0:01:27.94,0:01:29.60,WordCaption,,0,0,0,,{\kf34} actually{\kf40} start{\kf56} until{\kf14} you{\kf22} figure
+Dialogue: 0,0:01:29.60,0:01:31.28,WordCaption,,0,0,0,,{\kf24} out{\kf34} what{\kf38} is{\kf42} stopping{\kf30} you.
+Dialogue: 0,0:01:31.42,0:01:32.30,WordCaption,,0,0,0,,{\kf12} And{\kf10} the{\kf22} number{\kf22} one{\kf22} thing
+Dialogue: 0,0:01:32.30,0:01:33.80,WordCaption,,0,0,0,,{\kf22} that{\kf22} held{\kf28} me{\kf44} back{\kf34} was
+Dialogue: 0,0:01:33.80,0:01:34.22,WordCaption,,0,0,0,,{\kf42} control.
+Dialogue: 0,0:01:34.48,0:01:35.10,WordCaption,,0,0,0,,{\kf10} You{\kf8} see,{\kf12} as{\kf8} a{\kf20} young
+Dialogue: 0,0:01:35.10,0:01:35.80,WordCaption,,0,0,0,,{\kf20} girl,{\kf14} I{\kf14} used{\kf10} to{\kf12} have
+Dialogue: 0,0:01:35.80,0:01:36.90,WordCaption,,0,0,0,,{\kf16} this{\kf28} quote{\kf22} on{\kf12} my{\kf32} desk
+Dialogue: 0,0:01:36.90,0:01:38.02,WordCaption,,0,0,0,,{\kf22} from{\kf36} Gandhi{\kf20} and{\kf10} it{\kf24} said,
+Dialogue: 0,0:01:38.24,0:01:39.60,WordCaption,,0,0,0,,{\kf30} Be{\kf28} the{\kf32} change{\kf24} you{\kf22} want
+Dialogue: 0,0:01:39.60,0:01:40.54,WordCaption,,0,0,0,,{\kf20} to{\kf22} see{\kf12} in{\kf10} the{\kf30} world.
+Dialogue: 0,0:01:40.72,0:01:41.84,WordCaption,,0,0,0,,{\kf24} And{\kf12} I{\kf28} really{\kf32} wanted{\kf16} to
+Dialogue: 0,0:01:41.84,0:01:43.22,WordCaption,,0,0,0,,{\kf18} help{\kf32} people{\kf36} and{\kf10} I{\kf42} really
+Dialogue: 0,0:01:43.22,0:01:44.98,WordCaption,,0,0,0,,{\kf78} desired{\kf46} to{\kf12} make{\kf12} a{\kf28} difference
+Dialogue: 0,0:01:44.98,0:01:45.58,WordCaption,,0,0,0,,{\kf22} in{\kf10} the{\kf28} world.
+Dialogue: 0,0:01:45.72,0:01:46.44,WordCaption,,0,0,0,,{\kf20} But{\kf16} how{\kf16} could{\kf12} I{\kf8} have
+Dialogue: 0,0:01:46.44,0:01:47.58,WordCaption,,0,0,0,,{\kf20} done{\kf24} that{\kf32} if{\kf16} I{\kf22} couldn't
+Dialogue: 0,0:01:47.58,0:01:49.52,WordCaption,,0,0,0,,{\kf16} even{\kf42} control{\kf44} my{\kf40} choices{\kf52} and
+Dialogue: 0,0:01:49.52,0:01:51.00,WordCaption,,0,0,0,,{\kf16} how{\kf12} I{\kf22} spent{\kf54} my{\kf44} time?
+Dialogue: 0,0:01:51.00,0:01:52.32,WordCaption,,0,0,0,,{\kf38} How{\kf14} am{\kf22} I{\kf32} controlling{\kf26} the
+Dialogue: 0,0:01:52.32,0:01:53.36,WordCaption,,0,0,0,,{\kf18} amount{\kf14} of{\kf32} studying{\kf22} that{\kf18} I'm
+Dialogue: 0,0:01:53.36,0:01:53.58,WordCaption,,0,0,0,,{\kf22} doing?
+Dialogue: 0,0:01:53.80,0:01:54.82,WordCaption,,0,0,0,,{\kf20} How{\kf10} am{\kf6} I{\kf42} controlling{\kf24} what
+Dialogue: 0,0:01:54.82,0:01:55.68,WordCaption,,0,0,0,,{\kf8} I{\kf14} put{\kf18} into{\kf14} my{\kf32} body?
+Dialogue: 0,0:01:55.92,0:01:57.08,WordCaption,,0,0,0,,{\kf8} If{\kf18} I{\kf30} can't{\kf32} control{\kf28} what
+Dialogue: 0,0:01:57.08,0:01:57.96,WordCaption,,0,0,0,,{\kf24} time{\kf16} I{\kf14} go{\kf12} to{\kf22} bed
+Dialogue: 0,0:01:57.96,0:01:59.14,WordCaption,,0,0,0,,{\kf12} at{\kf24} night{\kf48} and{\kf12} what{\kf22} time
+Dialogue: 0,0:01:59.14,0:01:59.82,WordCaption,,0,0,0,,{\kf12} I{\kf18} wake{\kf18} up{\kf14} in{\kf6} the
+Dialogue: 0,0:01:59.82,0:02:00.08,WordCaption,,0,0,0,,{\kf26} morning,
+Dialogue: 0,0:02:00.24,0:02:01.70,WordCaption,,0,0,0,,{\kf26} what{\kf12} are{\kf12} the{\kf40} chances{\kf56} that
+Dialogue: 0,0:02:01.70,0:02:02.46,WordCaption,,0,0,0,,{\kf26} I'm{\kf26} actually{\kf12} going{\kf4} to{\kf8} be
+Dialogue: 0,0:02:02.46,0:02:03.70,WordCaption,,0,0,0,,{\kf12} able{\kf14} to{\kf34} control{\kf30} my{\kf34} life
+Dialogue: 0,0:02:03.70,0:02:04.44,WordCaption,,0,0,0,,{\kf20} enough{\kf28} in{\kf14} order{\kf12} to
+Dialogue: 0,0:02:04.44,0:02:06.38,WordCaption,,0,0,0,,{\kf18} make{\kf12} an{\kf52} impact{\kf82} on{\kf30} somebody
+Dialogue: 0,0:02:06.38,0:02:06.92,WordCaption,,0,0,0,,{\kf54} else's?
+Dialogue: 0,0:02:07.20,0:02:08.20,WordCaption,,0,0,0,,{\kf14} So{\kf38} figure{\kf26} this{\kf22} out.
+Dialogue: 0,0:02:08.44,0:02:09.62,WordCaption,,0,0,0,,{\kf8} What{\kf12} is{\kf30} stopping{\kf28} you{\kf40} and
+Dialogue: 0,0:02:09.62,0:02:11.56,WordCaption,,0,0,0,,{\kf32} take{\kf26} the{\kf34} steps{\kf44} required{\kf58} to
+Dialogue: 0,0:02:11.56,0:02:13.42,WordCaption,,0,0,0,,{\kf36} change{\kf24} it{\kf54} starting{\kf72} today?
+Dialogue: 0,0:02:13.64,0:02:15.28,WordCaption,,0,0,0,,{\kf14} You{\kf26} already{\kf30} have{\kf60} every{\kf34} single
+Dialogue: 0,0:02:15.28,0:02:16.30,WordCaption,,0,0,0,,{\kf26} thing{\kf18} that{\kf16} you{\kf26} need{\kf16} in
+Dialogue: 0,0:02:16.30,0:02:17.18,WordCaption,,0,0,0,,{\kf16} order{\kf12} to{\kf12} be{\kf48} successful.
+Dialogue: 0,0:02:17.18,0:02:18.90,WordCaption,,0,0,0,,{\kf36} And{\kf16} if{\kf12} you{\kf50} change{\kf58} and
+Dialogue: 0,0:02:18.90,0:02:20.42,WordCaption,,0,0,0,,{\kf14} you{\kf44} improve{\kf54} just{\kf24} a{\kf16} little
+Dialogue: 0,0:02:20.42,0:02:22.00,WordCaption,,0,0,0,,{\kf26} bit{\kf74} every{\kf26} single{\kf32} day,
+Dialogue: 0,0:02:22.14,0:02:23.24,WordCaption,,0,0,0,,{\kf32} success{\kf30} is{\kf16} right{\kf18} around{\kf14} the
+Dialogue: 0,0:02:23.24,0:02:24.20,WordCaption,,0,0,0,,{\kf26} corner{\kf24} if{\kf12} you{\kf12} do{\kf22} not
+Dialogue: 0,0:02:24.20,0:02:24.72,WordCaption,,0,0,0,,{\kf52} quit.
+Dialogue: 0,0:02:25.08,0:02:26.14,WordCaption,,0,0,0,,{\kf30} Subscribe{\kf22} to{\kf12} my{\kf26} channel{\kf16} for
+Dialogue: 0,0:02:26.14,0:02:27.50,WordCaption,,0,0,0,,{\kf16} more{\kf26} videos{\kf20} like{\kf32} this{\kf42} and
+Dialogue: 0,0:02:27.50,0:02:28.42,WordCaption,,0,0,0,,{\kf16} check{\kf18} out{\kf14} my{\kf16} next{\kf28} video.

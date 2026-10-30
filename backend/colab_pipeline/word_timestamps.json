@@ -1,0 +1,4593 @@
+{
+  "text": " If I only had three minutes to change your life, this is exactly what I would say. Your whole life changes the minute you decide that there is nothing in your way. Your skin color, your identity, your family ties, none of it matters. Because that's not what's holding you back. To be the person that you want to be and to make the impact that you want to make, you have to stop listening to your own excuses. You have to stop holding yourself back in order to get to where you're trying to go. And the fastest way to get to where you want to go in life is to change your environment. Your environment is your number one distraction. This is what's likely holding you back, keeping you feeling stuck and comfortable and not pursuing your goals. Your friends, your relationships, the physical location where you live, all of it probably needs to change if you want to build your dream life. In order to truly level up the hard truth is that you're going to have to change your entire environment. Once you change your environment, you have to understand that you already have everything inside you that you need in order to be successful. But you want to know what is not going to help you be successful? Prescription medication is not going to solve your problems. ADHD, learning disabilities, these are excuses that you're using to not be winning at life. And medicating these things will not solve your problems. You are the only person who is able to solve your problems. No one is coming to save you. No pill is coming to save you. Remember that if you want to make an impact on the world and have a great life, it starts with you and you already have everything that it takes. But this great life won't actually start until you figure out what is stopping you. And the number one thing that held me back was control. You see, as a young girl, I used to have this quote on my desk from Gandhi and it said, Be the change you want to see in the world. And I really wanted to help people and I really desired to make a difference in the world. But how could I have done that if I couldn't even control my choices and how I spent my time? How am I controlling the amount of studying that I'm doing? How am I controlling what I put into my body? If I can't control what time I go to bed at night and what time I wake up in the morning, what are the chances that I'm actually going to be able to control my life enough in order to make an impact on somebody else's? So figure this out. What is stopping you and take the steps required to change it starting today? You already have every single thing that you need in order to be successful. And if you change and you improve just a little bit every single day, success is right around the corner if you do not quit. Subscribe to my channel for more videos like this and check out my next video.",
+  "segments": [
+    {
+      "id": 0,
+      "seek": 0,
+      "start": 0.0,
+      "end": 3.9,
+      "text": " If I only had three minutes to change your life, this is exactly what I would say.",
+      "tokens": [
+        50364,
+        759,
+        286,
+        787,
+        632,
+        1045,
+        2077,
+        281,
+        1319,
+        428,
+        993,
+        11,
+        341,
+        307,
+        2293,
+        437,
+        286,
+        576,
+        584,
+        13,
+        50564
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " If",
+          "start": 0.0,
+          "end": 0.2,
+          "probability": 0.7917361259460449
+        },
+        {
+          "word": " I",
+          "start": 0.2,
+          "end": 0.3,
+          "probability": 0.9682782292366028
+        },
+        {
+          "word": " only",
+          "start": 0.3,
+          "end": 0.54,
+          "probability": 0.9770383238792419
+        },
+        {
+          "word": " had",
+          "start": 0.54,
+          "end": 0.72,
+          "probability": 0.9879686832427979
+        },
+        {
+          "word": " three",
+          "start": 0.72,
+          "end": 1.02,
+          "probability": 0.7443996071815491
+        },
+        {
+          "word": " minutes",
+          "start": 1.02,
+          "end": 1.28,
+          "probability": 0.9955398440361023
+        },
+        {
+          "word": " to",
+          "start": 1.28,
+          "end": 1.56,
+          "probability": 0.9805470108985901
+        },
+        {
+          "word": " change",
+          "start": 1.56,
+          "end": 1.72,
+          "probability": 0.9976131916046143
+        },
+        {
+          "word": " your",
+          "start": 1.72,
+          "end": 1.86,
+          "probability": 0.9793601036071777
+        },
+        {
+          "word": " life,",
+          "start": 1.86,
+          "end": 2.16,
+          "probability": 0.9964110255241394
+        },
+        {
+          "word": " this",
+          "start": 2.34,
+          "end": 2.44,
+          "probability": 0.9560577869415283
+        },
+        {
+          "word": " is",
+          "start": 2.44,
+          "end": 2.62,
+          "probability": 0.99755859375
+        },
+        {
+          "word": " exactly",
+          "start": 2.62,
+          "end": 3.24,
+          "probability": 0.9832732677459717
+        },
+        {
+          "word": " what",
+          "start": 3.24,
+          "end": 3.5,
+          "probability": 0.9975206255912781
+        },
+        {
+          "word": " I",
+          "start": 3.5,
+          "end": 3.6,
+          "probability": 0.9906356930732727
+        },
+        {
+          "word": " would",
+          "start": 3.6,
+          "end": 3.7,
+          "probability": 0.9947059750556946
+        },
+        {
+          "word": " say.",
+          "start": 3.7,
+          "end": 3.9,
+          "probability": 0.9984802603721619
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "seek": 0,
+      "start": 4.1,
+      "end": 8.08,
+      "text": " Your whole life changes the minute you decide that there is nothing in your way.",
+      "tokens": [
+        50564,
+        2260,
+        1379,
+        993,
+        2962,
+        264,
+        3456,
+        291,
+        4536,
+        300,
+        456,
+        307,
+        1825,
+        294,
+        428,
+        636,
+        13,
+        50768
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " Your",
+          "start": 4.1,
+          "end": 4.22,
+          "probability": 0.9682440757751465
+        },
+        {
+          "word": " whole",
+          "start": 4.22,
+          "end": 4.44,
+          "probability": 0.9963752627372742
+        },
+        {
+          "word": " life",
+          "start": 4.44,
+          "end": 4.68,
+          "probability": 0.9990546107292175
+        },
+        {
+          "word": " changes",
+          "start": 4.68,
+          "end": 5.02,
+          "probability": 0.9960821270942688
+        },
+        {
+          "word": " the",
+          "start": 5.02,
+          "end": 5.42,
+          "probability": 0.7962160110473633
+        },
+        {
+          "word": " minute",
+          "start": 5.42,
+          "end": 5.66,
+          "probability": 0.9980642199516296
+        },
+        {
+          "word": " you",
+          "start": 5.66,
+          "end": 5.82,
+          "probability": 0.9925236105918884
+        },
+        {
+          "word": " decide",
+          "start": 5.82,
+          "end": 6.2,
+          "probability": 0.9803174734115601
+        },
+        {
+          "word": " that",
+          "start": 6.2,
+          "end": 6.42,
+          "probability": 0.8517887592315674
+        },
+        {
+          "word": " there",
+          "start": 6.42,
+          "end": 6.6,
+          "probability": 0.9968018531799316
+        },
+        {
+          "word": " is",
+          "start": 6.6,
+          "end": 6.76,
+          "probability": 0.7920100092887878
+        },
+        {
+          "word": " nothing",
+          "start": 6.76,
+          "end": 7.3,
+          "probability": 0.9905266761779785
+        },
+        {
+          "word": " in",
+          "start": 7.3,
+          "end": 7.7,
+          "probability": 0.9965947270393372
+        },
+        {
+          "word": " your",
+          "start": 7.7,
+          "end": 7.82,
+          "probability": 0.9986768364906311
+        },
+        {
+          "word": " way.",
+          "start": 7.82,
+          "end": 8.08,
+          "probability": 0.9822032451629639
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "seek": 0,
+      "start": 8.22,
+      "end": 11.58,
+      "text": " Your skin color, your identity, your family ties, none of it matters.",
+      "tokens": [
+        50768,
+        2260,
+        3178,
+        2017,
+        11,
+        428,
+        6575,
+        11,
+        428,
+        1605,
+        14039,
+        11,
+        6022,
+        295,
+        309,
+        7001,
+        13,
+        50956
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " Your",
+          "start": 8.22,
+          "end": 8.28,
+          "probability": 0.9792230129241943
+        },
+        {
+          "word": " skin",
+          "start": 8.28,
+          "end": 8.52,
+          "probability": 0.9957360029220581
+        },
+        {
+          "word": " color,",
+          "start": 8.52,
+          "end": 8.86,
+          "probability": 0.9699703454971313
+        },
+        {
+          "word": " your",
+          "start": 9.02,
+          "end": 9.1,
+          "probability": 0.9933046698570251
+        },
+        {
+          "word": " identity,",
+          "start": 9.1,
+          "end": 9.6,
+          "probability": 0.9972900152206421
+        },
+        {
+          "word": " your",
+          "start": 9.88,
+          "end": 9.94,
+          "probability": 0.9933526515960693
+        },
+        {
+          "word": " family",
+          "start": 9.94,
+          "end": 10.28,
+          "probability": 0.9985945820808411
+        },
+        {
+          "word": " ties,",
+          "start": 10.28,
+          "end": 10.56,
+          "probability": 0.9957810640335083
+        },
+        {
+          "word": " none",
+          "start": 10.86,
+          "end": 11.08,
+          "probability": 0.9916468262672424
+        },
+        {
+          "word": " of",
+          "start": 11.08,
+          "end": 11.2,
+          "probability": 0.9993614554405212
+        },
+        {
+          "word": " it",
+          "start": 11.2,
+          "end": 11.28,
+          "probability": 0.983394980430603
+        },
+        {
+          "word": " matters.",
+          "start": 11.28,
+          "end": 11.58,
+          "probability": 0.998254120349884
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "seek": 0,
+      "start": 11.86,
+      "end": 13.72,
+      "text": " Because that's not what's holding you back.",
+      "tokens": [
+        50956,
+        1436,
+        300,
+        311,
+        406,
+        437,
+        311,
+        5061,
+        291,
+        646,
+        13,
+        51056
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " Because",
+          "start": 11.86,
+          "end": 12.1,
+          "probability": 0.9857063889503479
+        },
+        {
+          "word": " that's",
+          "start": 12.1,
+          "end": 12.7,
+          "probability": 0.9868760406970978
+        },
+        {
+          "word": " not",
+          "start": 12.7,
+          "end": 12.94,
+          "probability": 0.9980863332748413
+        },
+        {
+          "word": " what's",
+          "start": 12.94,
+          "end": 13.2,
+          "probability": 0.9901379942893982
+        },
+        {
+          "word": " holding",
+          "start": 13.2,
+          "end": 13.34,
+          "probability": 0.9616683721542358
+        },
+        {
+          "word": " you",
+          "start": 13.34,
+          "end": 13.48,
+          "probability": 0.9972578883171082
+        },
+        {
+          "word": " back.",
+          "start": 13.48,
+          "end": 13.72,
+          "probability": 0.9992133378982544
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "seek": 0,
+      "start": 14.0,
+      "end": 17.58,
+      "text": " To be the person that you want to be and to make the impact that you want to make,",
+      "tokens": [
+        51056,
+        1407,
+        312,
+        264,
+        954,
+        300,
+        291,
+        528,
+        281,
+        312,
+        293,
+        281,
+        652,
+        264,
+        2712,
+        300,
+        291,
+        528,
+        281,
+        652,
+        11,
+        51252
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " To",
+          "start": 14.0,
+          "end": 14.06,
+          "probability": 0.9930678606033325
+        },
+        {
+          "word": " be",
+          "start": 14.06,
+          "end": 14.14,
+          "probability": 0.9983680844306946
+        },
+        {
+          "word": " the",
+          "start": 14.14,
+          "end": 14.24,
+          "probability": 0.9988498687744141
+        },
+        {
+          "word": " person",
+          "start": 14.24,
+          "end": 14.54,
+          "probability": 0.9992294311523438
+        },
+        {
+          "word": " that",
+          "start": 14.54,
+          "end": 14.8,
+          "probability": 0.9826504588127136
+        },
+        {
+          "word": " you",
+          "start": 14.8,
+          "end": 14.96,
+          "probability": 0.9995706677436829
+        },
+        {
+          "word": " want",
+          "start": 14.96,
+          "end": 15.2,
+          "probability": 0.997818112373352
+        },
+        {
+          "word": " to",
+          "start": 15.2,
+          "end": 15.4,
+          "probability": 0.9987932443618774
+        },
+        {
+          "word": " be",
+          "start": 15.4,
+          "end": 15.52,
+          "probability": 0.999017596244812
+        },
+        {
+          "word": " and",
+          "start": 15.52,
+          "end": 15.68,
+          "probability": 0.8288416266441345
+        },
+        {
+          "word": " to",
+          "start": 15.68,
+          "end": 15.78,
+          "probability": 0.9773339629173279
+        },
+        {
+          "word": " make",
+          "start": 15.78,
+          "end": 15.88,
+          "probability": 0.9993994235992432
+        },
+        {
+          "word": " the",
+          "start": 15.88,
+          "end": 16.0,
+          "probability": 0.9937641024589539
+        },
+        {
+          "word": " impact",
+          "start": 16.0,
+          "end": 16.5,
+          "probability": 0.9991328120231628
+        },
+        {
+          "word": " that",
+          "start": 16.5,
+          "end": 16.88,
+          "probability": 0.9620097875595093
+        },
+        {
+          "word": " you",
+          "start": 16.88,
+          "end": 17.04,
+          "probability": 0.9993670582771301
+        },
+        {
+          "word": " want",
+          "start": 17.04,
+          "end": 17.2,
+          "probability": 0.9990171194076538
+        },
+        {
+          "word": " to",
+          "start": 17.2,
+          "end": 17.38,
+          "probability": 0.9983611702919006
+        },
+        {
+          "word": " make,",
+          "start": 17.38,
+          "end": 17.58,
+          "probability": 0.9992289543151855
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "seek": 0,
+      "start": 17.86,
+      "end": 20.08,
+      "text": " you have to stop listening to your own excuses.",
+      "tokens": [
+        51252,
+        291,
+        362,
+        281,
+        1590,
+        4764,
+        281,
+        428,
+        1065,
+        24666,
+        13,
+        51384
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " you",
+          "start": 17.86,
+          "end": 18.0,
+          "probability": 0.9931091070175171
+        },
+        {
+          "word": " have",
+          "start": 18.0,
+          "end": 18.24,
+          "probability": 0.9991459846496582
+        },
+        {
+          "word": " to",
+          "start": 18.24,
+          "end": 18.4,
+          "probability": 0.9994173049926758
+        },
+        {
+          "word": " stop",
+          "start": 18.4,
+          "end": 18.56,
+          "probability": 0.9988396763801575
+        },
+        {
+          "word": " listening",
+          "start": 18.56,
+          "end": 18.9,
+          "probability": 0.998875081539154
+        },
+        {
+          "word": " to",
+          "start": 18.9,
+          "end": 19.32,
+          "probability": 0.9984299540519714
+        },
+        {
+          "word": " your",
+          "start": 19.32,
+          "end": 19.5,
+          "probability": 0.9992555975914001
+        },
+        {
+          "word": " own",
+          "start": 19.5,
+          "end": 19.74,
+          "probability": 0.9991605281829834
+        },
+        {
+          "word": " excuses.",
+          "start": 19.74,
+          "end": 20.08,
+          "probability": 0.9987908005714417
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "seek": 0,
+      "start": 20.52,
+      "end": 23.82,
+      "text": " You have to stop holding yourself back in order to get to where you're trying to go.",
+      "tokens": [
+        51384,
+        509,
+        362,
+        281,
+        1590,
+        5061,
+        1803,
+        646,
+        294,
+        1668,
+        281,
+        483,
+        281,
+        689,
+        291,
+        434,
+        1382,
+        281,
+        352,
+        13,
+        51560
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " You",
+          "start": 20.52,
+          "end": 20.6,
+          "probability": 0.9951562881469727
+        },
+        {
+          "word": " have",
+          "start": 20.6,
+          "end": 20.66,
+          "probability": 0.9963446259498596
+        },
+        {
+          "word": " to",
+          "start": 20.66,
+          "end": 20.76,
+          "probability": 0.9940124154090881
+        },
+        {
+          "word": " stop",
+          "start": 20.76,
+          "end": 20.94,
+          "probability": 0.9990888833999634
+        },
+        {
+          "word": " holding",
+          "start": 20.94,
+          "end": 21.3,
+          "probability": 0.99802565574646
+        },
+        {
+          "word": " yourself",
+          "start": 21.3,
+          "end": 21.64,
+          "probability": 0.9990291595458984
+        },
+        {
+          "word": " back",
+          "start": 21.64,
+          "end": 22.04,
+          "probability": 0.9989339709281921
+        },
+        {
+          "word": " in",
+          "start": 22.04,
+          "end": 22.34,
+          "probability": 0.9517660737037659
+        },
+        {
+          "word": " order",
+          "start": 22.34,
+          "end": 22.48,
+          "probability": 0.9997133612632751
+        },
+        {
+          "word": " to",
+          "start": 22.48,
+          "end": 22.62,
+          "probability": 0.9994385838508606
+        },
+        {
+          "word": " get",
+          "start": 22.62,
+          "end": 22.82,
+          "probability": 0.9993777275085449
+        },
+        {
+          "word": " to",
+          "start": 22.82,
+          "end": 23.02,
+          "probability": 0.9974467754364014
+        },
+        {
+          "word": " where",
+          "start": 23.02,
+          "end": 23.22,
+          "probability": 0.9966802597045898
+        },
+        {
+          "word": " you're",
+          "start": 23.22,
+          "end": 23.36,
+          "probability": 0.9909575581550598
+        },
+        {
+          "word": " trying",
+          "start": 23.36,
+          "end": 23.5,
+          "probability": 0.9988552331924438
+        },
+        {
+          "word": " to",
+          "start": 23.5,
+          "end": 23.62,
+          "probability": 0.9993509650230408
+        },
+        {
+          "word": " go.",
+          "start": 23.62,
+          "end": 23.82,
+          "probability": 0.9981826543807983
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "seek": 0,
+      "start": 24.02,
+      "end": 28.72,
+      "text": " And the fastest way to get to where you want to go in life is to change your environment.",
+      "tokens": [
+        51560,
+        400,
+        264,
+        14573,
+        636,
+        281,
+        483,
+        281,
+        689,
+        291,
+        528,
+        281,
+        352,
+        294,
+        993,
+        307,
+        281,
+        1319,
+        428,
+        2823,
+        13,
+        51816
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06440248360504976,
+      "compression_ratio": 1.917763157894737,
+      "no_speech_prob": 0.0020825639367103577,
+      "words": [
+        {
+          "word": " And",
+          "start": 24.02,
+          "end": 24.14,
+          "probability": 0.9853324294090271
+        },
+        {
+          "word": " the",
+          "start": 24.14,
+          "end": 24.28,
+          "probability": 0.9975382089614868
+        },
+        {
+          "word": " fastest",
+          "start": 24.28,
+          "end": 24.66,
+          "probability": 0.9972262978553772
+        },
+        {
+          "word": " way",
+          "start": 24.66,
+          "end": 25.0,
+          "probability": 0.9995598196983337
+        },
+        {
+          "word": " to",
+          "start": 25.0,
+          "end": 25.32,
+          "probability": 0.9967188239097595
+        },
+        {
+          "word": " get",
+          "start": 25.32,
+          "end": 25.46,
+          "probability": 0.9996108412742615
+        },
+        {
+          "word": " to",
+          "start": 25.46,
+          "end": 25.6,
+          "probability": 0.9978947043418884
+        },
+        {
+          "word": " where",
+          "start": 25.6,
+          "end": 25.84,
+          "probability": 0.9974486231803894
+        },
+        {
+          "word": " you",
+          "start": 25.84,
+          "end": 26.02,
+          "probability": 0.9996125102043152
+        },
+        {
+          "word": " want",
+          "start": 26.02,
+          "end": 26.3,
+          "probability": 0.9986727237701416
+        },
+        {
+          "word": " to",
+          "start": 26.3,
+          "end": 26.48,
+          "probability": 0.9991232752799988
+        },
+        {
+          "word": " go",
+          "start": 26.48,
+          "end": 26.64,
+          "probability": 0.9994556307792664
+        },
+        {
+          "word": " in",
+          "start": 26.64,
+          "end": 26.76,
+          "probability": 0.996300458908081
+        },
+        {
+          "word": " life",
+          "start": 26.76,
+          "end": 27.0,
+          "probability": 0.9992154836654663
+        },
+        {
+          "word": " is",
+          "start": 27.0,
+          "end": 27.26,
+          "probability": 0.9348693490028381
+        },
+        {
+          "word": " to",
+          "start": 27.26,
+          "end": 27.42,
+          "probability": 0.9986887574195862
+        },
+        {
+          "word": " change",
+          "start": 27.42,
+          "end": 27.9,
+          "probability": 0.9982438087463379
+        },
+        {
+          "word": " your",
+          "start": 27.9,
+          "end": 28.28,
+          "probability": 0.9972892999649048
+        },
+        {
+          "word": " environment.",
+          "start": 28.28,
+          "end": 28.72,
+          "probability": 0.8270910382270813
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "seek": 2872,
+      "start": 28.72,
+      "end": 31.26,
+      "text": " Your environment is your number one distraction.",
+      "tokens": [
+        50376,
+        2260,
+        2823,
+        307,
+        428,
+        1230,
+        472,
+        30217,
+        13,
+        50504
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " Your",
+          "start": 28.72,
+          "end": 29.26,
+          "probability": 0.362501859664917
+        },
+        {
+          "word": " environment",
+          "start": 29.26,
+          "end": 29.62,
+          "probability": 0.8817060589790344
+        },
+        {
+          "word": " is",
+          "start": 29.62,
+          "end": 30.14,
+          "probability": 0.9770106077194214
+        },
+        {
+          "word": " your",
+          "start": 30.14,
+          "end": 30.26,
+          "probability": 0.9925813674926758
+        },
+        {
+          "word": " number",
+          "start": 30.26,
+          "end": 30.56,
+          "probability": 0.9258116483688354
+        },
+        {
+          "word": " one",
+          "start": 30.56,
+          "end": 30.82,
+          "probability": 0.9363624453544617
+        },
+        {
+          "word": " distraction.",
+          "start": 30.82,
+          "end": 31.26,
+          "probability": 0.9930508136749268
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "seek": 2872,
+      "start": 31.56,
+      "end": 35.68,
+      "text": " This is what's likely holding you back, keeping you feeling stuck and comfortable",
+      "tokens": [
+        50504,
+        639,
+        307,
+        437,
+        311,
+        3700,
+        5061,
+        291,
+        646,
+        11,
+        5145,
+        291,
+        2633,
+        5541,
+        293,
+        4619,
+        50720
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " This",
+          "start": 31.56,
+          "end": 31.9,
+          "probability": 0.9919008612632751
+        },
+        {
+          "word": " is",
+          "start": 31.9,
+          "end": 32.24,
+          "probability": 0.9918437600135803
+        },
+        {
+          "word": " what's",
+          "start": 32.24,
+          "end": 32.46,
+          "probability": 0.9886720776557922
+        },
+        {
+          "word": " likely",
+          "start": 32.46,
+          "end": 32.7,
+          "probability": 0.9742034673690796
+        },
+        {
+          "word": " holding",
+          "start": 32.7,
+          "end": 33.04,
+          "probability": 0.9370050430297852
+        },
+        {
+          "word": " you",
+          "start": 33.04,
+          "end": 33.2,
+          "probability": 0.9975460171699524
+        },
+        {
+          "word": " back,",
+          "start": 33.2,
+          "end": 33.5,
+          "probability": 0.9985925555229187
+        },
+        {
+          "word": " keeping",
+          "start": 33.74,
+          "end": 33.94,
+          "probability": 0.9923036098480225
+        },
+        {
+          "word": " you",
+          "start": 33.94,
+          "end": 34.1,
+          "probability": 0.9923162460327148
+        },
+        {
+          "word": " feeling",
+          "start": 34.1,
+          "end": 34.26,
+          "probability": 0.9939382076263428
+        },
+        {
+          "word": " stuck",
+          "start": 34.26,
+          "end": 34.76,
+          "probability": 0.9966543912887573
+        },
+        {
+          "word": " and",
+          "start": 34.76,
+          "end": 35.2,
+          "probability": 0.8948972821235657
+        },
+        {
+          "word": " comfortable",
+          "start": 35.2,
+          "end": 35.68,
+          "probability": 0.9937107563018799
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "seek": 2872,
+      "start": 35.68,
+      "end": 37.18,
+      "text": " and not pursuing your goals.",
+      "tokens": [
+        50720,
+        293,
+        406,
+        20222,
+        428,
+        5493,
+        13,
+        50792
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " and",
+          "start": 35.68,
+          "end": 36.06,
+          "probability": 0.8563889265060425
+        },
+        {
+          "word": " not",
+          "start": 36.06,
+          "end": 36.3,
+          "probability": 0.997780978679657
+        },
+        {
+          "word": " pursuing",
+          "start": 36.3,
+          "end": 36.64,
+          "probability": 0.9922659993171692
+        },
+        {
+          "word": " your",
+          "start": 36.64,
+          "end": 36.88,
+          "probability": 0.9979645013809204
+        },
+        {
+          "word": " goals.",
+          "start": 36.88,
+          "end": 37.18,
+          "probability": 0.9987441301345825
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "seek": 2872,
+      "start": 37.42,
+      "end": 40.66,
+      "text": " Your friends, your relationships, the physical location where you live,",
+      "tokens": [
+        50792,
+        2260,
+        1855,
+        11,
+        428,
+        6159,
+        11,
+        264,
+        4001,
+        4914,
+        689,
+        291,
+        1621,
+        11,
+        50972
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " Your",
+          "start": 37.42,
+          "end": 37.52,
+          "probability": 0.9815482497215271
+        },
+        {
+          "word": " friends,",
+          "start": 37.52,
+          "end": 37.98,
+          "probability": 0.9955129027366638
+        },
+        {
+          "word": " your",
+          "start": 38.2,
+          "end": 38.22,
+          "probability": 0.9914530515670776
+        },
+        {
+          "word": " relationships,",
+          "start": 38.22,
+          "end": 38.84,
+          "probability": 0.9963241815567017
+        },
+        {
+          "word": " the",
+          "start": 39.16,
+          "end": 39.26,
+          "probability": 0.9955085515975952
+        },
+        {
+          "word": " physical",
+          "start": 39.26,
+          "end": 39.6,
+          "probability": 0.9995792508125305
+        },
+        {
+          "word": " location",
+          "start": 39.6,
+          "end": 40.08,
+          "probability": 0.9919710159301758
+        },
+        {
+          "word": " where",
+          "start": 40.08,
+          "end": 40.3,
+          "probability": 0.9821357727050781
+        },
+        {
+          "word": " you",
+          "start": 40.3,
+          "end": 40.44,
+          "probability": 0.9995800852775574
+        },
+        {
+          "word": " live,",
+          "start": 40.44,
+          "end": 40.66,
+          "probability": 0.9986019730567932
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "seek": 2872,
+      "start": 40.88,
+      "end": 43.88,
+      "text": " all of it probably needs to change if you want to build your dream life.",
+      "tokens": [
+        50972,
+        439,
+        295,
+        309,
+        1391,
+        2203,
+        281,
+        1319,
+        498,
+        291,
+        528,
+        281,
+        1322,
+        428,
+        3055,
+        993,
+        13,
+        51124
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " all",
+          "start": 40.88,
+          "end": 41.16,
+          "probability": 0.9955102205276489
+        },
+        {
+          "word": " of",
+          "start": 41.16,
+          "end": 41.32,
+          "probability": 0.9993882179260254
+        },
+        {
+          "word": " it",
+          "start": 41.32,
+          "end": 41.52,
+          "probability": 0.9981391429901123
+        },
+        {
+          "word": " probably",
+          "start": 41.52,
+          "end": 41.94,
+          "probability": 0.7397527098655701
+        },
+        {
+          "word": " needs",
+          "start": 41.94,
+          "end": 42.16,
+          "probability": 0.9966565370559692
+        },
+        {
+          "word": " to",
+          "start": 42.16,
+          "end": 42.3,
+          "probability": 0.9853543043136597
+        },
+        {
+          "word": " change",
+          "start": 42.3,
+          "end": 42.56,
+          "probability": 0.9990261793136597
+        },
+        {
+          "word": " if",
+          "start": 42.56,
+          "end": 42.9,
+          "probability": 0.8882596492767334
+        },
+        {
+          "word": " you",
+          "start": 42.9,
+          "end": 43.0,
+          "probability": 0.9993951320648193
+        },
+        {
+          "word": " want",
+          "start": 43.0,
+          "end": 43.14,
+          "probability": 0.7589119076728821
+        },
+        {
+          "word": " to",
+          "start": 43.14,
+          "end": 43.22,
+          "probability": 0.9986230134963989
+        },
+        {
+          "word": " build",
+          "start": 43.22,
+          "end": 43.34,
+          "probability": 0.9988023042678833
+        },
+        {
+          "word": " your",
+          "start": 43.34,
+          "end": 43.48,
+          "probability": 0.9959452748298645
+        },
+        {
+          "word": " dream",
+          "start": 43.48,
+          "end": 43.64,
+          "probability": 0.9957271814346313
+        },
+        {
+          "word": " life.",
+          "start": 43.64,
+          "end": 43.88,
+          "probability": 0.9957455992698669
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "seek": 2872,
+      "start": 44.04,
+      "end": 48.48,
+      "text": " In order to truly level up the hard truth is that you're going to have to change your entire",
+      "tokens": [
+        51124,
+        682,
+        1668,
+        281,
+        4908,
+        1496,
+        493,
+        264,
+        1152,
+        3494,
+        307,
+        300,
+        291,
+        434,
+        516,
+        281,
+        362,
+        281,
+        1319,
+        428,
+        2302,
+        51352
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " In",
+          "start": 44.04,
+          "end": 44.16,
+          "probability": 0.9937559366226196
+        },
+        {
+          "word": " order",
+          "start": 44.16,
+          "end": 44.44,
+          "probability": 0.9998034834861755
+        },
+        {
+          "word": " to",
+          "start": 44.44,
+          "end": 44.68,
+          "probability": 0.998941957950592
+        },
+        {
+          "word": " truly",
+          "start": 44.68,
+          "end": 45.16,
+          "probability": 0.9965282082557678
+        },
+        {
+          "word": " level",
+          "start": 45.16,
+          "end": 45.46,
+          "probability": 0.9982179999351501
+        },
+        {
+          "word": " up",
+          "start": 45.46,
+          "end": 45.68,
+          "probability": 0.9832047820091248
+        },
+        {
+          "word": " the",
+          "start": 45.68,
+          "end": 45.9,
+          "probability": 0.7772315740585327
+        },
+        {
+          "word": " hard",
+          "start": 45.9,
+          "end": 46.14,
+          "probability": 0.9924454092979431
+        },
+        {
+          "word": " truth",
+          "start": 46.14,
+          "end": 46.44,
+          "probability": 0.9967284202575684
+        },
+        {
+          "word": " is",
+          "start": 46.44,
+          "end": 46.7,
+          "probability": 0.7752684950828552
+        },
+        {
+          "word": " that",
+          "start": 46.7,
+          "end": 46.84,
+          "probability": 0.9949831962585449
+        },
+        {
+          "word": " you're",
+          "start": 46.84,
+          "end": 47.08,
+          "probability": 0.9866572618484497
+        },
+        {
+          "word": " going",
+          "start": 47.08,
+          "end": 47.18,
+          "probability": 0.9297599196434021
+        },
+        {
+          "word": " to",
+          "start": 47.18,
+          "end": 47.2,
+          "probability": 0.9804210662841797
+        },
+        {
+          "word": " have",
+          "start": 47.2,
+          "end": 47.34,
+          "probability": 0.9775834083557129
+        },
+        {
+          "word": " to",
+          "start": 47.34,
+          "end": 47.46,
+          "probability": 0.9902522563934326
+        },
+        {
+          "word": " change",
+          "start": 47.46,
+          "end": 47.68,
+          "probability": 0.9992129802703857
+        },
+        {
+          "word": " your",
+          "start": 47.68,
+          "end": 47.98,
+          "probability": 0.9963997602462769
+        },
+        {
+          "word": " entire",
+          "start": 47.98,
+          "end": 48.48,
+          "probability": 0.9984796643257141
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "seek": 2872,
+      "start": 48.48,
+      "end": 52.86,
+      "text": " environment. Once you change your environment, you have to understand that you already have",
+      "tokens": [
+        51352,
+        2823,
+        13,
+        3443,
+        291,
+        1319,
+        428,
+        2823,
+        11,
+        291,
+        362,
+        281,
+        1223,
+        300,
+        291,
+        1217,
+        362,
+        51576
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " environment.",
+          "start": 48.48,
+          "end": 49.02,
+          "probability": 0.9938509464263916
+        },
+        {
+          "word": " Once",
+          "start": 49.26,
+          "end": 49.48,
+          "probability": 0.9963563680648804
+        },
+        {
+          "word": " you",
+          "start": 49.48,
+          "end": 49.68,
+          "probability": 0.9986107349395752
+        },
+        {
+          "word": " change",
+          "start": 49.68,
+          "end": 50.02,
+          "probability": 0.9862603545188904
+        },
+        {
+          "word": " your",
+          "start": 50.02,
+          "end": 50.2,
+          "probability": 0.9901240468025208
+        },
+        {
+          "word": " environment,",
+          "start": 50.2,
+          "end": 50.66,
+          "probability": 0.9984408020973206
+        },
+        {
+          "word": " you",
+          "start": 50.76,
+          "end": 50.88,
+          "probability": 0.9946084022521973
+        },
+        {
+          "word": " have",
+          "start": 50.88,
+          "end": 51.2,
+          "probability": 0.9989399313926697
+        },
+        {
+          "word": " to",
+          "start": 51.2,
+          "end": 51.34,
+          "probability": 0.9997343420982361
+        },
+        {
+          "word": " understand",
+          "start": 51.34,
+          "end": 51.78,
+          "probability": 0.9994145631790161
+        },
+        {
+          "word": " that",
+          "start": 51.78,
+          "end": 52.04,
+          "probability": 0.9981812238693237
+        },
+        {
+          "word": " you",
+          "start": 52.04,
+          "end": 52.3,
+          "probability": 0.9976156949996948
+        },
+        {
+          "word": " already",
+          "start": 52.3,
+          "end": 52.62,
+          "probability": 0.9978111386299133
+        },
+        {
+          "word": " have",
+          "start": 52.62,
+          "end": 52.86,
+          "probability": 0.9993860721588135
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "seek": 2872,
+      "start": 52.86,
+      "end": 55.98,
+      "text": " everything inside you that you need in order to be successful.",
+      "tokens": [
+        51576,
+        1203,
+        1854,
+        291,
+        300,
+        291,
+        643,
+        294,
+        1668,
+        281,
+        312,
+        4406,
+        13,
+        51732
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06148820538674631,
+      "compression_ratio": 1.7922077922077921,
+      "no_speech_prob": 0.00419818889349699,
+      "words": [
+        {
+          "word": " everything",
+          "start": 52.86,
+          "end": 53.46,
+          "probability": 0.9987585544586182
+        },
+        {
+          "word": " inside",
+          "start": 53.46,
+          "end": 53.88,
+          "probability": 0.9978748559951782
+        },
+        {
+          "word": " you",
+          "start": 53.88,
+          "end": 54.32,
+          "probability": 0.9906170964241028
+        },
+        {
+          "word": " that",
+          "start": 54.32,
+          "end": 54.74,
+          "probability": 0.8300774097442627
+        },
+        {
+          "word": " you",
+          "start": 54.74,
+          "end": 54.92,
+          "probability": 0.998846173286438
+        },
+        {
+          "word": " need",
+          "start": 54.92,
+          "end": 55.12,
+          "probability": 0.9982618689537048
+        },
+        {
+          "word": " in",
+          "start": 55.12,
+          "end": 55.24,
+          "probability": 0.9757619500160217
+        },
+        {
+          "word": " order",
+          "start": 55.24,
+          "end": 55.36,
+          "probability": 0.999916672706604
+        },
+        {
+          "word": " to",
+          "start": 55.36,
+          "end": 55.46,
+          "probability": 0.9945059418678284
+        },
+        {
+          "word": " be",
+          "start": 55.46,
+          "end": 55.52,
+          "probability": 0.9987199306488037
+        },
+        {
+          "word": " successful.",
+          "start": 55.52,
+          "end": 55.98,
+          "probability": 0.9994454979896545
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "seek": 5598,
+      "start": 55.98,
+      "end": 58.52,
+      "text": " But you want to know what is not going to help you be successful?",
+      "tokens": [
+        50368,
+        583,
+        291,
+        528,
+        281,
+        458,
+        437,
+        307,
+        406,
+        516,
+        281,
+        854,
+        291,
+        312,
+        4406,
+        30,
+        50504
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " But",
+          "start": 55.98,
+          "end": 56.36,
+          "probability": 0.5527521371841431
+        },
+        {
+          "word": " you",
+          "start": 56.36,
+          "end": 56.48,
+          "probability": 0.7365347743034363
+        },
+        {
+          "word": " want",
+          "start": 56.48,
+          "end": 56.64,
+          "probability": 0.80472731590271
+        },
+        {
+          "word": " to",
+          "start": 56.64,
+          "end": 56.7,
+          "probability": 0.9968388080596924
+        },
+        {
+          "word": " know",
+          "start": 56.7,
+          "end": 56.9,
+          "probability": 0.9987064599990845
+        },
+        {
+          "word": " what",
+          "start": 56.9,
+          "end": 57.14,
+          "probability": 0.9492046236991882
+        },
+        {
+          "word": " is",
+          "start": 57.14,
+          "end": 57.3,
+          "probability": 0.9496594667434692
+        },
+        {
+          "word": " not",
+          "start": 57.3,
+          "end": 57.52,
+          "probability": 0.9809906482696533
+        },
+        {
+          "word": " going",
+          "start": 57.52,
+          "end": 57.66,
+          "probability": 0.7616381049156189
+        },
+        {
+          "word": " to",
+          "start": 57.66,
+          "end": 57.68,
+          "probability": 0.9916046857833862
+        },
+        {
+          "word": " help",
+          "start": 57.68,
+          "end": 57.84,
+          "probability": 0.9897980690002441
+        },
+        {
+          "word": " you",
+          "start": 57.84,
+          "end": 57.94,
+          "probability": 0.9941384792327881
+        },
+        {
+          "word": " be",
+          "start": 57.94,
+          "end": 58.08,
+          "probability": 0.983744204044342
+        },
+        {
+          "word": " successful?",
+          "start": 58.08,
+          "end": 58.52,
+          "probability": 0.9957072138786316
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "seek": 5598,
+      "start": 58.9,
+      "end": 61.22,
+      "text": " Prescription medication is not going to solve your problems.",
+      "tokens": [
+        50504,
+        2718,
+        12432,
+        13851,
+        307,
+        406,
+        516,
+        281,
+        5039,
+        428,
+        2740,
+        13,
+        50636
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " Prescription",
+          "start": 58.9,
+          "end": 59.22,
+          "probability": 0.761499673128128
+        },
+        {
+          "word": " medication",
+          "start": 59.22,
+          "end": 59.64,
+          "probability": 0.8178634643554688
+        },
+        {
+          "word": " is",
+          "start": 59.64,
+          "end": 60.12,
+          "probability": 0.9547721147537231
+        },
+        {
+          "word": " not",
+          "start": 60.12,
+          "end": 60.28,
+          "probability": 0.995153546333313
+        },
+        {
+          "word": " going",
+          "start": 60.28,
+          "end": 60.42,
+          "probability": 0.8810203671455383
+        },
+        {
+          "word": " to",
+          "start": 60.42,
+          "end": 60.46,
+          "probability": 0.9942082166671753
+        },
+        {
+          "word": " solve",
+          "start": 60.46,
+          "end": 60.64,
+          "probability": 0.9944033622741699
+        },
+        {
+          "word": " your",
+          "start": 60.64,
+          "end": 60.78,
+          "probability": 0.9826235175132751
+        },
+        {
+          "word": " problems.",
+          "start": 60.78,
+          "end": 61.22,
+          "probability": 0.9944645762443542
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "seek": 5598,
+      "start": 61.58,
+      "end": 67.86,
+      "text": " ADHD, learning disabilities, these are excuses that you're using to not be winning at life.",
+      "tokens": [
+        50636,
+        38680,
+        11,
+        2539,
+        13367,
+        11,
+        613,
+        366,
+        24666,
+        300,
+        291,
+        434,
+        1228,
+        281,
+        406,
+        312,
+        8224,
+        412,
+        993,
+        13,
+        50972
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " ADHD,",
+          "start": 61.58,
+          "end": 62.0,
+          "probability": 0.9635432958602905
+        },
+        {
+          "word": " learning",
+          "start": 62.94,
+          "end": 63.32,
+          "probability": 0.9698926210403442
+        },
+        {
+          "word": " disabilities,",
+          "start": 63.32,
+          "end": 63.94,
+          "probability": 0.9837548136711121
+        },
+        {
+          "word": " these",
+          "start": 64.34,
+          "end": 64.6,
+          "probability": 0.9656080603599548
+        },
+        {
+          "word": " are",
+          "start": 64.6,
+          "end": 64.9,
+          "probability": 0.9976930022239685
+        },
+        {
+          "word": " excuses",
+          "start": 64.9,
+          "end": 65.24,
+          "probability": 0.9915848970413208
+        },
+        {
+          "word": " that",
+          "start": 65.24,
+          "end": 65.72,
+          "probability": 0.9868264198303223
+        },
+        {
+          "word": " you're",
+          "start": 65.72,
+          "end": 65.92,
+          "probability": 0.9578421115875244
+        },
+        {
+          "word": " using",
+          "start": 65.92,
+          "end": 66.28,
+          "probability": 0.994445264339447
+        },
+        {
+          "word": " to",
+          "start": 66.28,
+          "end": 66.5,
+          "probability": 0.9953330159187317
+        },
+        {
+          "word": " not",
+          "start": 66.5,
+          "end": 66.72,
+          "probability": 0.9970244765281677
+        },
+        {
+          "word": " be",
+          "start": 66.72,
+          "end": 66.92,
+          "probability": 0.9967742562294006
+        },
+        {
+          "word": " winning",
+          "start": 66.92,
+          "end": 67.16,
+          "probability": 0.9891932606697083
+        },
+        {
+          "word": " at",
+          "start": 67.16,
+          "end": 67.5,
+          "probability": 0.9966476559638977
+        },
+        {
+          "word": " life.",
+          "start": 67.5,
+          "end": 67.86,
+          "probability": 0.9978563189506531
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "seek": 5598,
+      "start": 68.28,
+      "end": 71.06,
+      "text": " And medicating these things will not solve your problems.",
+      "tokens": [
+        50972,
+        400,
+        4355,
+        990,
+        613,
+        721,
+        486,
+        406,
+        5039,
+        428,
+        2740,
+        13,
+        51124
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " And",
+          "start": 68.28,
+          "end": 68.42,
+          "probability": 0.9745091795921326
+        },
+        {
+          "word": " medicating",
+          "start": 68.42,
+          "end": 68.9,
+          "probability": 0.8802215456962585
+        },
+        {
+          "word": " these",
+          "start": 68.9,
+          "end": 69.12,
+          "probability": 0.9975634813308716
+        },
+        {
+          "word": " things",
+          "start": 69.12,
+          "end": 69.48,
+          "probability": 0.998518168926239
+        },
+        {
+          "word": " will",
+          "start": 69.48,
+          "end": 69.8,
+          "probability": 0.986835241317749
+        },
+        {
+          "word": " not",
+          "start": 69.8,
+          "end": 70.08,
+          "probability": 0.9983429908752441
+        },
+        {
+          "word": " solve",
+          "start": 70.08,
+          "end": 70.4,
+          "probability": 0.9959774613380432
+        },
+        {
+          "word": " your",
+          "start": 70.4,
+          "end": 70.58,
+          "probability": 0.9975194334983826
+        },
+        {
+          "word": " problems.",
+          "start": 70.58,
+          "end": 71.06,
+          "probability": 0.9959023594856262
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "seek": 5598,
+      "start": 71.34,
+      "end": 74.08,
+      "text": " You are the only person who is able to solve your problems.",
+      "tokens": [
+        51124,
+        509,
+        366,
+        264,
+        787,
+        954,
+        567,
+        307,
+        1075,
+        281,
+        5039,
+        428,
+        2740,
+        13,
+        51284
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " You",
+          "start": 71.34,
+          "end": 71.5,
+          "probability": 0.9958836436271667
+        },
+        {
+          "word": " are",
+          "start": 71.5,
+          "end": 71.6,
+          "probability": 0.6713257431983948
+        },
+        {
+          "word": " the",
+          "start": 71.6,
+          "end": 71.7,
+          "probability": 0.9989537000656128
+        },
+        {
+          "word": " only",
+          "start": 71.7,
+          "end": 72.1,
+          "probability": 0.998117208480835
+        },
+        {
+          "word": " person",
+          "start": 72.1,
+          "end": 72.52,
+          "probability": 0.9973315000534058
+        },
+        {
+          "word": " who",
+          "start": 72.52,
+          "end": 72.88,
+          "probability": 0.9902847409248352
+        },
+        {
+          "word": " is",
+          "start": 72.88,
+          "end": 72.98,
+          "probability": 0.9227926731109619
+        },
+        {
+          "word": " able",
+          "start": 72.98,
+          "end": 73.18,
+          "probability": 0.9986796975135803
+        },
+        {
+          "word": " to",
+          "start": 73.18,
+          "end": 73.32,
+          "probability": 0.9991305470466614
+        },
+        {
+          "word": " solve",
+          "start": 73.32,
+          "end": 73.48,
+          "probability": 0.9970730543136597
+        },
+        {
+          "word": " your",
+          "start": 73.48,
+          "end": 73.64,
+          "probability": 0.995840847492218
+        },
+        {
+          "word": " problems.",
+          "start": 73.64,
+          "end": 74.08,
+          "probability": 0.9970535039901733
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "seek": 5598,
+      "start": 74.36,
+      "end": 76.14,
+      "text": " No one is coming to save you.",
+      "tokens": [
+        51284,
+        883,
+        472,
+        307,
+        1348,
+        281,
+        3155,
+        291,
+        13,
+        51372
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " No",
+          "start": 74.36,
+          "end": 74.7,
+          "probability": 0.9954773783683777
+        },
+        {
+          "word": " one",
+          "start": 74.7,
+          "end": 74.96,
+          "probability": 0.993572473526001
+        },
+        {
+          "word": " is",
+          "start": 74.96,
+          "end": 75.34,
+          "probability": 0.9969496130943298
+        },
+        {
+          "word": " coming",
+          "start": 75.34,
+          "end": 75.54,
+          "probability": 0.996604323387146
+        },
+        {
+          "word": " to",
+          "start": 75.54,
+          "end": 75.7,
+          "probability": 0.9995707869529724
+        },
+        {
+          "word": " save",
+          "start": 75.7,
+          "end": 75.9,
+          "probability": 0.9982306361198425
+        },
+        {
+          "word": " you.",
+          "start": 75.9,
+          "end": 76.14,
+          "probability": 0.9991913437843323
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "seek": 5598,
+      "start": 76.3,
+      "end": 77.9,
+      "text": " No pill is coming to save you.",
+      "tokens": [
+        51372,
+        883,
+        8100,
+        307,
+        1348,
+        281,
+        3155,
+        291,
+        13,
+        51460
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " No",
+          "start": 76.3,
+          "end": 76.42,
+          "probability": 0.9957899451255798
+        },
+        {
+          "word": " pill",
+          "start": 76.42,
+          "end": 76.76,
+          "probability": 0.974790096282959
+        },
+        {
+          "word": " is",
+          "start": 76.76,
+          "end": 77.1,
+          "probability": 0.9981192946434021
+        },
+        {
+          "word": " coming",
+          "start": 77.1,
+          "end": 77.3,
+          "probability": 0.9986916184425354
+        },
+        {
+          "word": " to",
+          "start": 77.3,
+          "end": 77.44,
+          "probability": 0.9992002844810486
+        },
+        {
+          "word": " save",
+          "start": 77.44,
+          "end": 77.64,
+          "probability": 0.9938516616821289
+        },
+        {
+          "word": " you.",
+          "start": 77.64,
+          "end": 77.9,
+          "probability": 0.9984939098358154
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "seek": 5598,
+      "start": 77.94,
+      "end": 82.34,
+      "text": " Remember that if you want to make an impact on the world and have a great life,",
+      "tokens": [
+        51460,
+        5459,
+        300,
+        498,
+        291,
+        528,
+        281,
+        652,
+        364,
+        2712,
+        322,
+        264,
+        1002,
+        293,
+        362,
+        257,
+        869,
+        993,
+        11,
+        51692
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.0665790778546294,
+      "compression_ratio": 1.900398406374502,
+      "no_speech_prob": 0.047416966408491135,
+      "words": [
+        {
+          "word": " Remember",
+          "start": 77.94,
+          "end": 78.32,
+          "probability": 0.9960005879402161
+        },
+        {
+          "word": " that",
+          "start": 78.32,
+          "end": 78.78,
+          "probability": 0.8847176432609558
+        },
+        {
+          "word": " if",
+          "start": 78.78,
+          "end": 78.9,
+          "probability": 0.9895742535591125
+        },
+        {
+          "word": " you",
+          "start": 78.9,
+          "end": 79.02,
+          "probability": 0.999313473701477
+        },
+        {
+          "word": " want",
+          "start": 79.02,
+          "end": 79.24,
+          "probability": 0.9989926218986511
+        },
+        {
+          "word": " to",
+          "start": 79.24,
+          "end": 79.38,
+          "probability": 0.9985151886940002
+        },
+        {
+          "word": " make",
+          "start": 79.38,
+          "end": 79.5,
+          "probability": 0.9993607401847839
+        },
+        {
+          "word": " an",
+          "start": 79.5,
+          "end": 79.66,
+          "probability": 0.9962202906608582
+        },
+        {
+          "word": " impact",
+          "start": 79.66,
+          "end": 80.02,
+          "probability": 0.9995075464248657
+        },
+        {
+          "word": " on",
+          "start": 80.02,
+          "end": 80.36,
+          "probability": 0.9990014433860779
+        },
+        {
+          "word": " the",
+          "start": 80.36,
+          "end": 80.52,
+          "probability": 0.9994230270385742
+        },
+        {
+          "word": " world",
+          "start": 80.52,
+          "end": 80.84,
+          "probability": 0.9991088509559631
+        },
+        {
+          "word": " and",
+          "start": 80.84,
+          "end": 81.26,
+          "probability": 0.9125630259513855
+        },
+        {
+          "word": " have",
+          "start": 81.26,
+          "end": 81.4,
+          "probability": 0.9988003969192505
+        },
+        {
+          "word": " a",
+          "start": 81.4,
+          "end": 81.52,
+          "probability": 0.9987404942512512
+        },
+        {
+          "word": " great",
+          "start": 81.52,
+          "end": 81.8,
+          "probability": 0.9987867474555969
+        },
+        {
+          "word": " life,",
+          "start": 81.8,
+          "end": 82.34,
+          "probability": 0.9994045495986938
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "seek": 8234,
+      "start": 82.34,
+      "end": 86.1,
+      "text": " it starts with you and you already have everything that it takes.",
+      "tokens": [
+        50376,
+        309,
+        3719,
+        365,
+        291,
+        293,
+        291,
+        1217,
+        362,
+        1203,
+        300,
+        309,
+        2516,
+        13,
+        50560
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06956038080660024,
+      "compression_ratio": 1.728476821192053,
+      "no_speech_prob": 0.037315238267183304,
+      "words": [
+        {
+          "word": " it",
+          "start": 82.34,
+          "end": 82.8,
+          "probability": 0.25923317670822144
+        },
+        {
+          "word": " starts",
+          "start": 82.8,
+          "end": 83.06,
+          "probability": 0.9501243233680725
+        },
+        {
+          "word": " with",
+          "start": 83.06,
+          "end": 83.52,
+          "probability": 0.9963372945785522
+        },
+        {
+          "word": " you",
+          "start": 83.52,
+          "end": 83.76,
+          "probability": 0.9949502944946289
+        },
+        {
+          "word": " and",
+          "start": 83.76,
+          "end": 84.08,
+          "probability": 0.5393134951591492
+        },
+        {
+          "word": " you",
+          "start": 84.08,
+          "end": 84.22,
+          "probability": 0.9940680265426636
+        },
+        {
+          "word": " already",
+          "start": 84.22,
+          "end": 84.62,
+          "probability": 0.9934612512588501
+        },
+        {
+          "word": " have",
+          "start": 84.62,
+          "end": 84.98,
+          "probability": 0.998033344745636
+        },
+        {
+          "word": " everything",
+          "start": 84.98,
+          "end": 85.48,
+          "probability": 0.9943134784698486
+        },
+        {
+          "word": " that",
+          "start": 85.48,
+          "end": 85.7,
+          "probability": 0.9707178473472595
+        },
+        {
+          "word": " it",
+          "start": 85.7,
+          "end": 85.8,
+          "probability": 0.9962484240531921
+        },
+        {
+          "word": " takes.",
+          "start": 85.8,
+          "end": 86.1,
+          "probability": 0.9972211122512817
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "seek": 8234,
+      "start": 86.36,
+      "end": 91.28,
+      "text": " But this great life won't actually start until you figure out what is stopping you.",
+      "tokens": [
+        50560,
+        583,
+        341,
+        869,
+        993,
+        1582,
+        380,
+        767,
+        722,
+        1826,
+        291,
+        2573,
+        484,
+        437,
+        307,
+        12767,
+        291,
+        13,
+        50812
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06956038080660024,
+      "compression_ratio": 1.728476821192053,
+      "no_speech_prob": 0.037315238267183304,
+      "words": [
+        {
+          "word": " But",
+          "start": 86.36,
+          "end": 86.58,
+          "probability": 0.9687139987945557
+        },
+        {
+          "word": " this",
+          "start": 86.58,
+          "end": 86.72,
+          "probability": 0.9719516038894653
+        },
+        {
+          "word": " great",
+          "start": 86.72,
+          "end": 86.96,
+          "probability": 0.9213089942932129
+        },
+        {
+          "word": " life",
+          "start": 86.96,
+          "end": 87.4,
+          "probability": 0.9957028031349182
+        },
+        {
+          "word": " won't",
+          "start": 87.4,
+          "end": 87.94,
+          "probability": 0.9750573933124542
+        },
+        {
+          "word": " actually",
+          "start": 87.94,
+          "end": 88.28,
+          "probability": 0.9842846393585205
+        },
+        {
+          "word": " start",
+          "start": 88.28,
+          "end": 88.68,
+          "probability": 0.9935277104377747
+        },
+        {
+          "word": " until",
+          "start": 88.68,
+          "end": 89.24,
+          "probability": 0.9789265990257263
+        },
+        {
+          "word": " you",
+          "start": 89.24,
+          "end": 89.38,
+          "probability": 0.9983546137809753
+        },
+        {
+          "word": " figure",
+          "start": 89.38,
+          "end": 89.6,
+          "probability": 0.9934619665145874
+        },
+        {
+          "word": " out",
+          "start": 89.6,
+          "end": 89.84,
+          "probability": 0.9971480965614319
+        },
+        {
+          "word": " what",
+          "start": 89.84,
+          "end": 90.18,
+          "probability": 0.9740602970123291
+        },
+        {
+          "word": " is",
+          "start": 90.18,
+          "end": 90.56,
+          "probability": 0.9954085946083069
+        },
+        {
+          "word": " stopping",
+          "start": 90.56,
+          "end": 90.98,
+          "probability": 0.9946474432945251
+        },
+        {
+          "word": " you.",
+          "start": 90.98,
+          "end": 91.28,
+          "probability": 0.9975737929344177
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "seek": 8234,
+      "start": 91.42,
+      "end": 94.22,
+      "text": " And the number one thing that held me back was control.",
+      "tokens": [
+        50812,
+        400,
+        264,
+        1230,
+        472,
+        551,
+        300,
+        5167,
+        385,
+        646,
+        390,
+        1969,
+        13,
+        50964
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06956038080660024,
+      "compression_ratio": 1.728476821192053,
+      "no_speech_prob": 0.037315238267183304,
+      "words": [
+        {
+          "word": " And",
+          "start": 91.42,
+          "end": 91.54,
+          "probability": 0.965821385383606
+        },
+        {
+          "word": " the",
+          "start": 91.54,
+          "end": 91.64,
+          "probability": 0.995250940322876
+        },
+        {
+          "word": " number",
+          "start": 91.64,
+          "end": 91.86,
+          "probability": 0.9859929084777832
+        },
+        {
+          "word": " one",
+          "start": 91.86,
+          "end": 92.08,
+          "probability": 0.9801639914512634
+        },
+        {
+          "word": " thing",
+          "start": 92.08,
+          "end": 92.3,
+          "probability": 0.9970117807388306
+        },
+        {
+          "word": " that",
+          "start": 92.3,
+          "end": 92.52,
+          "probability": 0.9984241724014282
+        },
+        {
+          "word": " held",
+          "start": 92.52,
+          "end": 92.74,
+          "probability": 0.9946767091751099
+        },
+        {
+          "word": " me",
+          "start": 92.74,
+          "end": 93.02,
+          "probability": 0.9976298809051514
+        },
+        {
+          "word": " back",
+          "start": 93.02,
+          "end": 93.46,
+          "probability": 0.9990338087081909
+        },
+        {
+          "word": " was",
+          "start": 93.46,
+          "end": 93.8,
+          "probability": 0.948435366153717
+        },
+        {
+          "word": " control.",
+          "start": 93.8,
+          "end": 94.22,
+          "probability": 0.9740939736366272
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "seek": 8234,
+      "start": 94.48,
+      "end": 98.02,
+      "text": " You see, as a young girl, I used to have this quote on my desk from Gandhi and it said,",
+      "tokens": [
+        50964,
+        509,
+        536,
+        11,
+        382,
+        257,
+        2037,
+        2013,
+        11,
+        286,
+        1143,
+        281,
+        362,
+        341,
+        6513,
+        322,
+        452,
+        10026,
+        490,
+        34717,
+        293,
+        309,
+        848,
+        11,
+        51160
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06956038080660024,
+      "compression_ratio": 1.728476821192053,
+      "no_speech_prob": 0.037315238267183304,
+      "words": [
+        {
+          "word": " You",
+          "start": 94.48,
+          "end": 94.58,
+          "probability": 0.9365184903144836
+        },
+        {
+          "word": " see,",
+          "start": 94.58,
+          "end": 94.66,
+          "probability": 0.9978079199790955
+        },
+        {
+          "word": " as",
+          "start": 94.7,
+          "end": 94.82,
+          "probability": 0.9975237250328064
+        },
+        {
+          "word": " a",
+          "start": 94.82,
+          "end": 94.9,
+          "probability": 0.9993329644203186
+        },
+        {
+          "word": " young",
+          "start": 94.9,
+          "end": 95.1,
+          "probability": 0.996981680393219
+        },
+        {
+          "word": " girl,",
+          "start": 95.1,
+          "end": 95.3,
+          "probability": 0.9966986775398254
+        },
+        {
+          "word": " I",
+          "start": 95.3,
+          "end": 95.44,
+          "probability": 0.999032735824585
+        },
+        {
+          "word": " used",
+          "start": 95.44,
+          "end": 95.58,
+          "probability": 0.994121253490448
+        },
+        {
+          "word": " to",
+          "start": 95.58,
+          "end": 95.68,
+          "probability": 0.9996007084846497
+        },
+        {
+          "word": " have",
+          "start": 95.68,
+          "end": 95.8,
+          "probability": 0.9993560910224915
+        },
+        {
+          "word": " this",
+          "start": 95.8,
+          "end": 95.96,
+          "probability": 0.9989389777183533
+        },
+        {
+          "word": " quote",
+          "start": 95.96,
+          "end": 96.24,
+          "probability": 0.9978176355361938
+        },
+        {
+          "word": " on",
+          "start": 96.24,
+          "end": 96.46,
+          "probability": 0.9972731471061707
+        },
+        {
+          "word": " my",
+          "start": 96.46,
+          "end": 96.58,
+          "probability": 0.9993102550506592
+        },
+        {
+          "word": " desk",
+          "start": 96.58,
+          "end": 96.9,
+          "probability": 0.9988204836845398
+        },
+        {
+          "word": " from",
+          "start": 96.9,
+          "end": 97.12,
+          "probability": 0.9962833523750305
+        },
+        {
+          "word": " Gandhi",
+          "start": 97.12,
+          "end": 97.48,
+          "probability": 0.9566470980644226
+        },
+        {
+          "word": " and",
+          "start": 97.48,
+          "end": 97.68,
+          "probability": 0.6713805198669434
+        },
+        {
+          "word": " it",
+          "start": 97.68,
+          "end": 97.78,
+          "probability": 0.9915496110916138
+        },
+        {
+          "word": " said,",
+          "start": 97.78,
+          "end": 98.02,
+          "probability": 0.9959794282913208
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "seek": 8234,
+      "start": 98.24,
+      "end": 100.54,
+      "text": " Be the change you want to see in the world.",
+      "tokens": [
+        51160,
+        879,
+        264,
+        1319,
+        291,
+        528,
+        281,
+        536,
+        294,
+        264,
+        1002,
+        13,
+        51284
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06956038080660024,
+      "compression_ratio": 1.728476821192053,
+      "no_speech_prob": 0.037315238267183304,
+      "words": [
+        {
+          "word": " Be",
+          "start": 98.24,
+          "end": 98.54,
+          "probability": 0.01714135892689228
+        },
+        {
+          "word": " the",
+          "start": 98.54,
+          "end": 98.82,
+          "probability": 0.9894552826881409
+        },
+        {
+          "word": " change",
+          "start": 98.82,
+          "end": 99.14,
+          "probability": 0.9946771860122681
+        },
+        {
+          "word": " you",
+          "start": 99.14,
+          "end": 99.38,
+          "probability": 0.992590069770813
+        },
+        {
+          "word": " want",
+          "start": 99.38,
+          "end": 99.6,
+          "probability": 0.9985587000846863
+        },
+        {
+          "word": " to",
+          "start": 99.6,
+          "end": 99.8,
+          "probability": 0.9988672733306885
+        },
+        {
+          "word": " see",
+          "start": 99.8,
+          "end": 100.02,
+          "probability": 0.9993501305580139
+        },
+        {
+          "word": " in",
+          "start": 100.02,
+          "end": 100.14,
+          "probability": 0.9988663196563721
+        },
+        {
+          "word": " the",
+          "start": 100.14,
+          "end": 100.24,
+          "probability": 0.9989808201789856
+        },
+        {
+          "word": " world.",
+          "start": 100.24,
+          "end": 100.54,
+          "probability": 0.9992658495903015
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "seek": 8234,
+      "start": 100.72,
+      "end": 105.58,
+      "text": " And I really wanted to help people and I really desired to make a difference in the world.",
+      "tokens": [
+        51284,
+        400,
+        286,
+        534,
+        1415,
+        281,
+        854,
+        561,
+        293,
+        286,
+        534,
+        14721,
+        281,
+        652,
+        257,
+        2649,
+        294,
+        264,
+        1002,
+        13,
+        51528
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06956038080660024,
+      "compression_ratio": 1.728476821192053,
+      "no_speech_prob": 0.037315238267183304,
+      "words": [
+        {
+          "word": " And",
+          "start": 100.72,
+          "end": 100.96,
+          "probability": 0.9716266989707947
+        },
+        {
+          "word": " I",
+          "start": 100.96,
+          "end": 101.08,
+          "probability": 0.9984568357467651
+        },
+        {
+          "word": " really",
+          "start": 101.08,
+          "end": 101.36,
+          "probability": 0.99891197681427
+        },
+        {
+          "word": " wanted",
+          "start": 101.36,
+          "end": 101.68,
+          "probability": 0.9891194105148315
+        },
+        {
+          "word": " to",
+          "start": 101.68,
+          "end": 101.84,
+          "probability": 0.9992212057113647
+        },
+        {
+          "word": " help",
+          "start": 101.84,
+          "end": 102.02,
+          "probability": 0.9993515610694885
+        },
+        {
+          "word": " people",
+          "start": 102.02,
+          "end": 102.34,
+          "probability": 0.9996182918548584
+        },
+        {
+          "word": " and",
+          "start": 102.34,
+          "end": 102.7,
+          "probability": 0.6154503226280212
+        },
+        {
+          "word": " I",
+          "start": 102.7,
+          "end": 102.8,
+          "probability": 0.9987393021583557
+        },
+        {
+          "word": " really",
+          "start": 102.8,
+          "end": 103.22,
+          "probability": 0.9986125230789185
+        },
+        {
+          "word": " desired",
+          "start": 103.22,
+          "end": 104.0,
+          "probability": 0.8638749122619629
+        },
+        {
+          "word": " to",
+          "start": 104.0,
+          "end": 104.46,
+          "probability": 0.998968243598938
+        },
+        {
+          "word": " make",
+          "start": 104.46,
+          "end": 104.58,
+          "probability": 0.9995679259300232
+        },
+        {
+          "word": " a",
+          "start": 104.58,
+          "end": 104.7,
+          "probability": 0.9985143542289734
+        },
+        {
+          "word": " difference",
+          "start": 104.7,
+          "end": 104.98,
+          "probability": 0.996859073638916
+        },
+        {
+          "word": " in",
+          "start": 104.98,
+          "end": 105.2,
+          "probability": 0.9945706725120544
+        },
+        {
+          "word": " the",
+          "start": 105.2,
+          "end": 105.3,
+          "probability": 0.9996142387390137
+        },
+        {
+          "word": " world.",
+          "start": 105.3,
+          "end": 105.58,
+          "probability": 0.9995753169059753
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "seek": 8234,
+      "start": 105.72,
+      "end": 111.0,
+      "text": " But how could I have done that if I couldn't even control my choices and how I spent my time?",
+      "tokens": [
+        51528,
+        583,
+        577,
+        727,
+        286,
+        362,
+        1096,
+        300,
+        498,
+        286,
+        2809,
+        380,
+        754,
+        1969,
+        452,
+        7994,
+        293,
+        577,
+        286,
+        4418,
+        452,
+        565,
+        30,
+        51800
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06956038080660024,
+      "compression_ratio": 1.728476821192053,
+      "no_speech_prob": 0.037315238267183304,
+      "words": [
+        {
+          "word": " But",
+          "start": 105.72,
+          "end": 105.92,
+          "probability": 0.9947012662887573
+        },
+        {
+          "word": " how",
+          "start": 105.92,
+          "end": 106.08,
+          "probability": 0.9955458641052246
+        },
+        {
+          "word": " could",
+          "start": 106.08,
+          "end": 106.24,
+          "probability": 0.993259072303772
+        },
+        {
+          "word": " I",
+          "start": 106.24,
+          "end": 106.36,
+          "probability": 0.9985413551330566
+        },
+        {
+          "word": " have",
+          "start": 106.36,
+          "end": 106.44,
+          "probability": 0.9818360805511475
+        },
+        {
+          "word": " done",
+          "start": 106.44,
+          "end": 106.64,
+          "probability": 0.999139666557312
+        },
+        {
+          "word": " that",
+          "start": 106.64,
+          "end": 106.88,
+          "probability": 0.998695433139801
+        },
+        {
+          "word": " if",
+          "start": 106.88,
+          "end": 107.2,
+          "probability": 0.33826175332069397
+        },
+        {
+          "word": " I",
+          "start": 107.2,
+          "end": 107.36,
+          "probability": 0.9978166818618774
+        },
+        {
+          "word": " couldn't",
+          "start": 107.36,
+          "end": 107.58,
+          "probability": 0.9958748519420624
+        },
+        {
+          "word": " even",
+          "start": 107.58,
+          "end": 107.74,
+          "probability": 0.9987998008728027
+        },
+        {
+          "word": " control",
+          "start": 107.74,
+          "end": 108.16,
+          "probability": 0.9983093738555908
+        },
+        {
+          "word": " my",
+          "start": 108.16,
+          "end": 108.6,
+          "probability": 0.9976194500923157
+        },
+        {
+          "word": " choices",
+          "start": 108.6,
+          "end": 109.0,
+          "probability": 0.9992806315422058
+        },
+        {
+          "word": " and",
+          "start": 109.0,
+          "end": 109.52,
+          "probability": 0.9063477516174316
+        },
+        {
+          "word": " how",
+          "start": 109.52,
+          "end": 109.68,
+          "probability": 0.9981479644775391
+        },
+        {
+          "word": " I",
+          "start": 109.68,
+          "end": 109.8,
+          "probability": 0.9987686276435852
+        },
+        {
+          "word": " spent",
+          "start": 109.8,
+          "end": 110.02,
+          "probability": 0.9863196015357971
+        },
+        {
+          "word": " my",
+          "start": 110.02,
+          "end": 110.56,
+          "probability": 0.9955561757087708
+        },
+        {
+          "word": " time?",
+          "start": 110.56,
+          "end": 111.0,
+          "probability": 0.9996035695075989
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "seek": 11100,
+      "start": 111.0,
+      "end": 113.58,
+      "text": " How am I controlling the amount of studying that I'm doing?",
+      "tokens": [
+        50368,
+        1012,
+        669,
+        286,
+        14905,
+        264,
+        2372,
+        295,
+        7601,
+        300,
+        286,
+        478,
+        884,
+        30,
+        50500
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " How",
+          "start": 111.0,
+          "end": 111.38,
+          "probability": 0.6057863831520081
+        },
+        {
+          "word": " am",
+          "start": 111.38,
+          "end": 111.52,
+          "probability": 0.9563850164413452
+        },
+        {
+          "word": " I",
+          "start": 111.52,
+          "end": 111.74,
+          "probability": 0.9811611771583557
+        },
+        {
+          "word": " controlling",
+          "start": 111.74,
+          "end": 112.06,
+          "probability": 0.995445728302002
+        },
+        {
+          "word": " the",
+          "start": 112.06,
+          "end": 112.32,
+          "probability": 0.9865734577178955
+        },
+        {
+          "word": " amount",
+          "start": 112.32,
+          "end": 112.5,
+          "probability": 0.996853768825531
+        },
+        {
+          "word": " of",
+          "start": 112.5,
+          "end": 112.64,
+          "probability": 0.9979774355888367
+        },
+        {
+          "word": " studying",
+          "start": 112.64,
+          "end": 112.96,
+          "probability": 0.9569675326347351
+        },
+        {
+          "word": " that",
+          "start": 112.96,
+          "end": 113.18,
+          "probability": 0.9866175055503845
+        },
+        {
+          "word": " I'm",
+          "start": 113.18,
+          "end": 113.36,
+          "probability": 0.9829469323158264
+        },
+        {
+          "word": " doing?",
+          "start": 113.36,
+          "end": 113.58,
+          "probability": 0.9965028762817383
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "seek": 11100,
+      "start": 113.8,
+      "end": 115.68,
+      "text": " How am I controlling what I put into my body?",
+      "tokens": [
+        50500,
+        1012,
+        669,
+        286,
+        14905,
+        437,
+        286,
+        829,
+        666,
+        452,
+        1772,
+        30,
+        50604
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " How",
+          "start": 113.8,
+          "end": 114.0,
+          "probability": 0.9785894751548767
+        },
+        {
+          "word": " am",
+          "start": 114.0,
+          "end": 114.1,
+          "probability": 0.9785727858543396
+        },
+        {
+          "word": " I",
+          "start": 114.1,
+          "end": 114.16,
+          "probability": 0.9916203022003174
+        },
+        {
+          "word": " controlling",
+          "start": 114.16,
+          "end": 114.58,
+          "probability": 0.9938068389892578
+        },
+        {
+          "word": " what",
+          "start": 114.58,
+          "end": 114.82,
+          "probability": 0.9888550639152527
+        },
+        {
+          "word": " I",
+          "start": 114.82,
+          "end": 114.9,
+          "probability": 0.9915621876716614
+        },
+        {
+          "word": " put",
+          "start": 114.9,
+          "end": 115.04,
+          "probability": 0.6196664571762085
+        },
+        {
+          "word": " into",
+          "start": 115.04,
+          "end": 115.22,
+          "probability": 0.9824079871177673
+        },
+        {
+          "word": " my",
+          "start": 115.22,
+          "end": 115.36,
+          "probability": 0.997873067855835
+        },
+        {
+          "word": " body?",
+          "start": 115.36,
+          "end": 115.68,
+          "probability": 0.9986163377761841
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "seek": 11100,
+      "start": 115.92,
+      "end": 120.08,
+      "text": " If I can't control what time I go to bed at night and what time I wake up in the morning,",
+      "tokens": [
+        50604,
+        759,
+        286,
+        393,
+        380,
+        1969,
+        437,
+        565,
+        286,
+        352,
+        281,
+        2901,
+        412,
+        1818,
+        293,
+        437,
+        565,
+        286,
+        6634,
+        493,
+        294,
+        264,
+        2446,
+        11,
+        50824
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " If",
+          "start": 115.92,
+          "end": 116.0,
+          "probability": 0.975376307964325
+        },
+        {
+          "word": " I",
+          "start": 116.0,
+          "end": 116.18,
+          "probability": 0.9955400824546814
+        },
+        {
+          "word": " can't",
+          "start": 116.18,
+          "end": 116.48,
+          "probability": 0.97882941365242
+        },
+        {
+          "word": " control",
+          "start": 116.48,
+          "end": 116.8,
+          "probability": 0.9976244568824768
+        },
+        {
+          "word": " what",
+          "start": 116.8,
+          "end": 117.08,
+          "probability": 0.9614768028259277
+        },
+        {
+          "word": " time",
+          "start": 117.08,
+          "end": 117.32,
+          "probability": 0.995973527431488
+        },
+        {
+          "word": " I",
+          "start": 117.32,
+          "end": 117.48,
+          "probability": 0.9931080341339111
+        },
+        {
+          "word": " go",
+          "start": 117.48,
+          "end": 117.62,
+          "probability": 0.995405912399292
+        },
+        {
+          "word": " to",
+          "start": 117.62,
+          "end": 117.74,
+          "probability": 0.9992706179618835
+        },
+        {
+          "word": " bed",
+          "start": 117.74,
+          "end": 117.96,
+          "probability": 0.9988468885421753
+        },
+        {
+          "word": " at",
+          "start": 117.96,
+          "end": 118.08,
+          "probability": 0.9989756345748901
+        },
+        {
+          "word": " night",
+          "start": 118.08,
+          "end": 118.32,
+          "probability": 0.9996131062507629
+        },
+        {
+          "word": " and",
+          "start": 118.32,
+          "end": 118.8,
+          "probability": 0.7475067377090454
+        },
+        {
+          "word": " what",
+          "start": 118.8,
+          "end": 118.92,
+          "probability": 0.995477020740509
+        },
+        {
+          "word": " time",
+          "start": 118.92,
+          "end": 119.14,
+          "probability": 0.9947745203971863
+        },
+        {
+          "word": " I",
+          "start": 119.14,
+          "end": 119.26,
+          "probability": 0.9955952763557434
+        },
+        {
+          "word": " wake",
+          "start": 119.26,
+          "end": 119.44,
+          "probability": 0.9969448447227478
+        },
+        {
+          "word": " up",
+          "start": 119.44,
+          "end": 119.62,
+          "probability": 0.9989458918571472
+        },
+        {
+          "word": " in",
+          "start": 119.62,
+          "end": 119.76,
+          "probability": 0.997236967086792
+        },
+        {
+          "word": " the",
+          "start": 119.76,
+          "end": 119.82,
+          "probability": 0.9994827508926392
+        },
+        {
+          "word": " morning,",
+          "start": 119.82,
+          "end": 120.08,
+          "probability": 0.9983876943588257
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "seek": 11100,
+      "start": 120.24,
+      "end": 124.44,
+      "text": " what are the chances that I'm actually going to be able to control my life enough in order to",
+      "tokens": [
+        50824,
+        437,
+        366,
+        264,
+        10486,
+        300,
+        286,
+        478,
+        767,
+        516,
+        281,
+        312,
+        1075,
+        281,
+        1969,
+        452,
+        993,
+        1547,
+        294,
+        1668,
+        281,
+        51032
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " what",
+          "start": 120.24,
+          "end": 120.5,
+          "probability": 0.9519338011741638
+        },
+        {
+          "word": " are",
+          "start": 120.5,
+          "end": 120.62,
+          "probability": 0.998554527759552
+        },
+        {
+          "word": " the",
+          "start": 120.62,
+          "end": 120.74,
+          "probability": 0.9990843534469604
+        },
+        {
+          "word": " chances",
+          "start": 120.74,
+          "end": 121.14,
+          "probability": 0.9943044781684875
+        },
+        {
+          "word": " that",
+          "start": 121.14,
+          "end": 121.7,
+          "probability": 0.9861495494842529
+        },
+        {
+          "word": " I'm",
+          "start": 121.7,
+          "end": 121.96,
+          "probability": 0.9858545064926147
+        },
+        {
+          "word": " actually",
+          "start": 121.96,
+          "end": 122.22,
+          "probability": 0.9796226620674133
+        },
+        {
+          "word": " going",
+          "start": 122.22,
+          "end": 122.34,
+          "probability": 0.7629479169845581
+        },
+        {
+          "word": " to",
+          "start": 122.34,
+          "end": 122.38,
+          "probability": 0.9950085878372192
+        },
+        {
+          "word": " be",
+          "start": 122.38,
+          "end": 122.46,
+          "probability": 0.9977309107780457
+        },
+        {
+          "word": " able",
+          "start": 122.46,
+          "end": 122.58,
+          "probability": 0.9987581968307495
+        },
+        {
+          "word": " to",
+          "start": 122.58,
+          "end": 122.72,
+          "probability": 0.9981006979942322
+        },
+        {
+          "word": " control",
+          "start": 122.72,
+          "end": 123.06,
+          "probability": 0.994269609451294
+        },
+        {
+          "word": " my",
+          "start": 123.06,
+          "end": 123.36,
+          "probability": 0.995947539806366
+        },
+        {
+          "word": " life",
+          "start": 123.36,
+          "end": 123.7,
+          "probability": 0.9989262223243713
+        },
+        {
+          "word": " enough",
+          "start": 123.7,
+          "end": 123.9,
+          "probability": 0.9887853860855103
+        },
+        {
+          "word": " in",
+          "start": 123.9,
+          "end": 124.18,
+          "probability": 0.9706878662109375
+        },
+        {
+          "word": " order",
+          "start": 124.18,
+          "end": 124.32,
+          "probability": 0.9993993043899536
+        },
+        {
+          "word": " to",
+          "start": 124.32,
+          "end": 124.44,
+          "probability": 0.9984487295150757
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "seek": 11100,
+      "start": 124.44,
+      "end": 126.92,
+      "text": " make an impact on somebody else's?",
+      "tokens": [
+        51032,
+        652,
+        364,
+        2712,
+        322,
+        2618,
+        1646,
+        311,
+        30,
+        51168
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " make",
+          "start": 124.44,
+          "end": 124.62,
+          "probability": 0.9979348182678223
+        },
+        {
+          "word": " an",
+          "start": 124.62,
+          "end": 124.74,
+          "probability": 0.9949334263801575
+        },
+        {
+          "word": " impact",
+          "start": 124.74,
+          "end": 125.26,
+          "probability": 0.9971724152565002
+        },
+        {
+          "word": " on",
+          "start": 125.26,
+          "end": 126.08,
+          "probability": 0.9930728077888489
+        },
+        {
+          "word": " somebody",
+          "start": 126.08,
+          "end": 126.38,
+          "probability": 0.9905143976211548
+        },
+        {
+          "word": " else's?",
+          "start": 126.38,
+          "end": 126.92,
+          "probability": 0.9807968735694885
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "seek": 11100,
+      "start": 127.2,
+      "end": 128.2,
+      "text": " So figure this out.",
+      "tokens": [
+        51168,
+        407,
+        2573,
+        341,
+        484,
+        13,
+        51228
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " So",
+          "start": 127.2,
+          "end": 127.34,
+          "probability": 0.9796486496925354
+        },
+        {
+          "word": " figure",
+          "start": 127.34,
+          "end": 127.72,
+          "probability": 0.8421828150749207
+        },
+        {
+          "word": " this",
+          "start": 127.72,
+          "end": 127.98,
+          "probability": 0.997189462184906
+        },
+        {
+          "word": " out.",
+          "start": 127.98,
+          "end": 128.2,
+          "probability": 0.9994781613349915
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "seek": 11100,
+      "start": 128.44,
+      "end": 133.42,
+      "text": " What is stopping you and take the steps required to change it starting today?",
+      "tokens": [
+        51228,
+        708,
+        307,
+        12767,
+        291,
+        293,
+        747,
+        264,
+        4439,
+        4739,
+        281,
+        1319,
+        309,
+        2891,
+        965,
+        30,
+        51492
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " What",
+          "start": 128.44,
+          "end": 128.52,
+          "probability": 0.9942495822906494
+        },
+        {
+          "word": " is",
+          "start": 128.52,
+          "end": 128.64,
+          "probability": 0.9936516284942627
+        },
+        {
+          "word": " stopping",
+          "start": 128.64,
+          "end": 128.94,
+          "probability": 0.9991687536239624
+        },
+        {
+          "word": " you",
+          "start": 128.94,
+          "end": 129.22,
+          "probability": 0.9967424273490906
+        },
+        {
+          "word": " and",
+          "start": 129.22,
+          "end": 129.62,
+          "probability": 0.4625355005264282
+        },
+        {
+          "word": " take",
+          "start": 129.62,
+          "end": 129.94,
+          "probability": 0.9953650236129761
+        },
+        {
+          "word": " the",
+          "start": 129.94,
+          "end": 130.2,
+          "probability": 0.9985232949256897
+        },
+        {
+          "word": " steps",
+          "start": 130.2,
+          "end": 130.54,
+          "probability": 0.9976262450218201
+        },
+        {
+          "word": " required",
+          "start": 130.54,
+          "end": 130.98,
+          "probability": 0.9857250452041626
+        },
+        {
+          "word": " to",
+          "start": 130.98,
+          "end": 131.56,
+          "probability": 0.9980078339576721
+        },
+        {
+          "word": " change",
+          "start": 131.56,
+          "end": 131.92,
+          "probability": 0.9986940026283264
+        },
+        {
+          "word": " it",
+          "start": 131.92,
+          "end": 132.16,
+          "probability": 0.9931944608688354
+        },
+        {
+          "word": " starting",
+          "start": 132.16,
+          "end": 132.7,
+          "probability": 0.8415902256965637
+        },
+        {
+          "word": " today?",
+          "start": 132.7,
+          "end": 133.42,
+          "probability": 0.9948806762695312
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "seek": 11100,
+      "start": 133.64,
+      "end": 137.18,
+      "text": " You already have every single thing that you need in order to be successful.",
+      "tokens": [
+        51492,
+        509,
+        1217,
+        362,
+        633,
+        2167,
+        551,
+        300,
+        291,
+        643,
+        294,
+        1668,
+        281,
+        312,
+        4406,
+        13,
+        51680
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.06573429703712463,
+      "compression_ratio": 1.7695035460992907,
+      "no_speech_prob": 0.0012065476039424539,
+      "words": [
+        {
+          "word": " You",
+          "start": 133.64,
+          "end": 133.78,
+          "probability": 0.991568386554718
+        },
+        {
+          "word": " already",
+          "start": 133.78,
+          "end": 134.04,
+          "probability": 0.9966681599617004
+        },
+        {
+          "word": " have",
+          "start": 134.04,
+          "end": 134.34,
+          "probability": 0.999247670173645
+        },
+        {
+          "word": " every",
+          "start": 134.34,
+          "end": 134.94,
+          "probability": 0.9920793175697327
+        },
+        {
+          "word": " single",
+          "start": 134.94,
+          "end": 135.28,
+          "probability": 0.9935550093650818
+        },
+        {
+          "word": " thing",
+          "start": 135.28,
+          "end": 135.54,
+          "probability": 0.9989172220230103
+        },
+        {
+          "word": " that",
+          "start": 135.54,
+          "end": 135.72,
+          "probability": 0.9913724660873413
+        },
+        {
+          "word": " you",
+          "start": 135.72,
+          "end": 135.88,
+          "probability": 0.9996765851974487
+        },
+        {
+          "word": " need",
+          "start": 135.88,
+          "end": 136.14,
+          "probability": 0.9994778037071228
+        },
+        {
+          "word": " in",
+          "start": 136.14,
+          "end": 136.3,
+          "probability": 0.9932061433792114
+        },
+        {
+          "word": " order",
+          "start": 136.3,
+          "end": 136.46,
+          "probability": 0.9997320771217346
+        },
+        {
+          "word": " to",
+          "start": 136.46,
+          "end": 136.58,
+          "probability": 0.9994519352912903
+        },
+        {
+          "word": " be",
+          "start": 136.58,
+          "end": 136.7,
+          "probability": 0.9991025924682617
+        },
+        {
+          "word": " successful.",
+          "start": 136.7,
+          "end": 137.18,
+          "probability": 0.999112069606781
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "seek": 13718,
+      "start": 137.18,
+      "end": 142.0,
+      "text": " And if you change and you improve just a little bit every single day,",
+      "tokens": [
+        50372,
+        400,
+        498,
+        291,
+        1319,
+        293,
+        291,
+        3470,
+        445,
+        257,
+        707,
+        857,
+        633,
+        2167,
+        786,
+        11,
+        50612
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.07273812294006347,
+      "compression_ratio": 1.3904109589041096,
+      "no_speech_prob": 0.7764785289764404,
+      "words": [
+        {
+          "word": " And",
+          "start": 137.18,
+          "end": 137.54,
+          "probability": 0.6218464374542236
+        },
+        {
+          "word": " if",
+          "start": 137.54,
+          "end": 137.7,
+          "probability": 0.9772660136222839
+        },
+        {
+          "word": " you",
+          "start": 137.7,
+          "end": 137.82,
+          "probability": 0.9980058073997498
+        },
+        {
+          "word": " change",
+          "start": 137.82,
+          "end": 138.32,
+          "probability": 0.9976553916931152
+        },
+        {
+          "word": " and",
+          "start": 138.32,
+          "end": 138.9,
+          "probability": 0.8210526704788208
+        },
+        {
+          "word": " you",
+          "start": 138.9,
+          "end": 139.04,
+          "probability": 0.9607733488082886
+        },
+        {
+          "word": " improve",
+          "start": 139.04,
+          "end": 139.48,
+          "probability": 0.9978961944580078
+        },
+        {
+          "word": " just",
+          "start": 139.48,
+          "end": 140.02,
+          "probability": 0.9641456604003906
+        },
+        {
+          "word": " a",
+          "start": 140.02,
+          "end": 140.26,
+          "probability": 0.998933732509613
+        },
+        {
+          "word": " little",
+          "start": 140.26,
+          "end": 140.42,
+          "probability": 0.9992183446884155
+        },
+        {
+          "word": " bit",
+          "start": 140.42,
+          "end": 140.68,
+          "probability": 0.9996445178985596
+        },
+        {
+          "word": " every",
+          "start": 140.68,
+          "end": 141.42,
+          "probability": 0.7643520832061768
+        },
+        {
+          "word": " single",
+          "start": 141.42,
+          "end": 141.68,
+          "probability": 0.9935144186019897
+        },
+        {
+          "word": " day,",
+          "start": 141.68,
+          "end": 142.0,
+          "probability": 0.9989008903503418
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "seek": 13718,
+      "start": 142.14,
+      "end": 144.72,
+      "text": " success is right around the corner if you do not quit.",
+      "tokens": [
+        50612,
+        2245,
+        307,
+        558,
+        926,
+        264,
+        4538,
+        498,
+        291,
+        360,
+        406,
+        10366,
+        13,
+        50756
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.07273812294006347,
+      "compression_ratio": 1.3904109589041096,
+      "no_speech_prob": 0.7764785289764404,
+      "words": [
+        {
+          "word": " success",
+          "start": 142.14,
+          "end": 142.46,
+          "probability": 0.9897435307502747
+        },
+        {
+          "word": " is",
+          "start": 142.46,
+          "end": 142.76,
+          "probability": 0.9921090006828308
+        },
+        {
+          "word": " right",
+          "start": 142.76,
+          "end": 142.92,
+          "probability": 0.9976270794868469
+        },
+        {
+          "word": " around",
+          "start": 142.92,
+          "end": 143.1,
+          "probability": 0.9983977675437927
+        },
+        {
+          "word": " the",
+          "start": 143.1,
+          "end": 143.24,
+          "probability": 0.9990277290344238
+        },
+        {
+          "word": " corner",
+          "start": 143.24,
+          "end": 143.5,
+          "probability": 0.9997474551200867
+        },
+        {
+          "word": " if",
+          "start": 143.5,
+          "end": 143.74,
+          "probability": 0.8053115010261536
+        },
+        {
+          "word": " you",
+          "start": 143.74,
+          "end": 143.86,
+          "probability": 0.9991439580917358
+        },
+        {
+          "word": " do",
+          "start": 143.86,
+          "end": 143.98,
+          "probability": 0.9973153471946716
+        },
+        {
+          "word": " not",
+          "start": 143.98,
+          "end": 144.2,
+          "probability": 0.9984259605407715
+        },
+        {
+          "word": " quit.",
+          "start": 144.2,
+          "end": 144.72,
+          "probability": 0.9988622665405273
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "seek": 13718,
+      "start": 145.08,
+      "end": 148.42,
+      "text": " Subscribe to my channel for more videos like this and check out my next video.",
+      "tokens": [
+        50756,
+        10611,
+        281,
+        452,
+        2269,
+        337,
+        544,
+        2145,
+        411,
+        341,
+        293,
+        1520,
+        484,
+        452,
+        958,
+        960,
+        13,
+        50924
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.07273812294006347,
+      "compression_ratio": 1.3904109589041096,
+      "no_speech_prob": 0.7764785289764404,
+      "words": [
+        {
+          "word": " Subscribe",
+          "start": 145.08,
+          "end": 145.38,
+          "probability": 0.9897232055664062
+        },
+        {
+          "word": " to",
+          "start": 145.38,
+          "end": 145.6,
+          "probability": 0.9989878535270691
+        },
+        {
+          "word": " my",
+          "start": 145.6,
+          "end": 145.72,
+          "probability": 0.9991278052330017
+        },
+        {
+          "word": " channel",
+          "start": 145.72,
+          "end": 145.98,
+          "probability": 0.997275173664093
+        },
+        {
+          "word": " for",
+          "start": 145.98,
+          "end": 146.14,
+          "probability": 0.9977097511291504
+        },
+        {
+          "word": " more",
+          "start": 146.14,
+          "end": 146.3,
+          "probability": 0.9972987771034241
+        },
+        {
+          "word": " videos",
+          "start": 146.3,
+          "end": 146.56,
+          "probability": 0.9989824891090393
+        },
+        {
+          "word": " like",
+          "start": 146.56,
+          "end": 146.76,
+          "probability": 0.9991487264633179
+        },
+        {
+          "word": " this",
+          "start": 146.76,
+          "end": 147.08,
+          "probability": 0.9990353584289551
+        },
+        {
+          "word": " and",
+          "start": 147.08,
+          "end": 147.5,
+          "probability": 0.6481963992118835
+        },
+        {
+          "word": " check",
+          "start": 147.5,
+          "end": 147.66,
+          "probability": 0.9965826869010925
+        },
+        {
+          "word": " out",
+          "start": 147.66,
+          "end": 147.84,
+          "probability": 0.9984815716743469
+        },
+        {
+          "word": " my",
+          "start": 147.84,
+          "end": 147.98,
+          "probability": 0.9894378185272217
+        },
+        {
+          "word": " next",
+          "start": 147.98,
+          "end": 148.14,
+          "probability": 0.9980321526527405
+        },
+        {
+          "word": " video.",
+          "start": 148.14,
+          "end": 148.42,
+          "probability": 0.998954176902771
+        }
+      ]
+    }
+  ],
+  "language": "en"
+}

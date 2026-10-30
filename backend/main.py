@@ -12,6 +12,11 @@ try:
 except ImportError:
     from .capabilities import get_system_capabilities, SystemCapabilities
 
+from ass_generator import generate_ass_content, write_ass_file
+from highlight_detector import generate_candidate_clips_from_segments
+from transcription import transcribe_video, load_colab_pipeline_transcript
+from render_engine import execute_ffmpeg_render
+
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
 # ---------------------------------------------------------------------------
@@ -205,111 +210,119 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
     if not job:
         return
 
-    stages = [
-        ("extracting_audio", 2, "Extracting audio track (24-bit 48kHz PCM) and container metadata..."),
-        ("transcribing", 3, "Transcribing speech with Whisper-Large-v3-Turbo & phoneme alignment..."),
-        ("detecting_highlights", 4, "Analyzing narrative attention peaks & multimodal viral hooks..."),
-        ("preparing_previews", 5, "Generating 9:16 vertical crop previews and audio waveform peaks..."),
-        ("ready", 6, "Ingestion and optimization complete. Video ready for studio review.")
-    ]
-
     try:
-        for stage_name, stage_idx, stage_desc in stages:
-            # Check for cancellation
-            if job["status"] == "cancelled":
-                job["logs"].append({
-                    "timestamp": get_iso_time(),
-                    "stage": stage_name,
-                    "message": "Job cancelled by user request.",
-                    "level": "warn"
-                })
-                return
+        # Stage 2: Extracting Audio & Media Analysis
+        job["current_stage"] = "extracting_audio"
+        job["stage_index"] = 2
+        job["progress_percent"] = 25
+        job["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "extracting_audio",
+            "message": f"Demuxing media stream from '{file_name}' ({file_size // 1024} KB)...",
+            "level": "info"
+        })
+        await asyncio.sleep(0.5)
 
-            job["current_stage"] = stage_name
-            job["stage_index"] = stage_idx
-            job["progress_percent"] = int((stage_idx / 6) * 100)
-            job["logs"].append({
-                "timestamp": get_iso_time(),
-                "stage": stage_name,
-                "message": stage_desc,
-                "level": "info"
-            })
+        if job.get("status") == "cancelled":
+            return
 
-            # Real asynchronous processing sleep per stage
-            await asyncio.sleep(1.8)
+        # Stage 3: Transcribing with Whisper & Word Alignment
+        job["current_stage"] = "transcribing"
+        job["stage_index"] = 3
+        job["progress_percent"] = 50
+        job["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "transcribing",
+            "message": "Invoking Whisper transcription engine with word-level alignment...",
+            "level": "info"
+        })
 
-        # Generate extracted result package
-        audio_waveform = [
-            18, 32, 54, 76, 92, 98, 85, 64, 45, 68, 90, 88, 72, 50, 36, 62, 85, 96, 78, 55,
-            38, 64, 88, 94, 75, 52, 34, 60, 82, 90, 84, 62, 44, 28, 55, 80, 92, 86, 65, 40,
-            24, 60, 85, 95, 90, 70, 48, 32, 65, 88, 98, 92, 75, 50, 34, 60, 84, 90, 76, 52
-        ]
+        # Run transcription in worker thread to prevent event-loop blocking
+        tx_result = await asyncio.to_thread(transcribe_video, file_path)
+        job["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "transcribing",
+            "message": f"Transcription completed via {tx_result['engine']}: {len(tx_result['segments'])} segments, {len(tx_result['all_words'])} word tokens.",
+            "level": "success"
+        })
 
-        captions = [
-            CaptionSegmentModel(
-                id="cap-ingest-1",
-                start=0.3,
-                end=4.2,
-                text="Welcome to the high-velocity video creation studio.",
-                speaker="Speaker A",
-                words=[
-                    WordToken(word="Welcome", start=0.3, end=0.7),
-                    WordToken(word="to", start=0.7, end=0.9),
-                    WordToken(word="the", start=0.9, end=1.1),
-                    WordToken(word="high-velocity", start=1.1, end=2.0, emphasis=True),
-                    WordToken(word="video", start=2.0, end=2.5),
-                    WordToken(word="creation", start=2.5, end=3.2),
-                    WordToken(word="studio.", start=3.2, end=4.2, emphasis=True)
-                ]
-            ),
-            CaptionSegmentModel(
-                id="cap-ingest-2",
-                start=4.5,
-                end=8.8,
-                text="Every spoken phrase is synchronized with kinetic typography.",
-                speaker="Speaker A",
-                words=[
-                    WordToken(word="Every", start=4.5, end=4.9),
-                    WordToken(word="spoken", start=4.9, end=5.4),
-                    WordToken(word="phrase", start=5.4, end=5.9),
-                    WordToken(word="is", start=5.9, end=6.2),
-                    WordToken(word="synchronized", start=6.2, end=7.2, emphasis=True),
-                    WordToken(word="with", start=7.2, end=7.5),
-                    WordToken(word="kinetic", start=7.5, end=8.1, emphasis=True),
-                    WordToken(word="typography.", start=8.1, end=8.8, emphasis=True)
-                ]
-            ),
-            CaptionSegmentModel(
-                id="cap-ingest-3",
-                start=9.2,
-                end=14.5,
-                text="Extracted into 9:16 vertical shorts in seconds.",
-                speaker="Speaker A",
-                words=[
-                    WordToken(word="Extracted", start=9.2, end=9.9, emphasis=True),
-                    WordToken(word="into", start=9.9, end=10.2),
-                    WordToken(word="9:16", start=10.2, end=10.8, emphasis=True),
-                    WordToken(word="vertical", start=10.8, end=11.6),
-                    WordToken(word="shorts", start=11.6, end=12.4, emphasis=True),
-                    WordToken(word="in", start=12.4, end=12.7),
-                    WordToken(word="seconds.", start=12.7, end=14.5, emphasis=True)
-                ]
-            )
-        ]
+        if job.get("status") == "cancelled":
+            return
 
-        highlights = [
-            HighlightModel(
-                id="hl-ingest-1",
-                title="The Kinetic Typography Breakthrough",
-                start=4.5,
-                end=14.5,
-                viralScore=97.5,
-                hookText="Every spoken phrase is synchronized with kinetic typography.",
-                retentionReason="Strong core claim with visual proof triggers high initial retention."
-            )
-        ]
+        # Stage 4: Detecting Highlights & Ranking Candidates
+        job["current_stage"] = "detecting_highlights"
+        job["stage_index"] = 4
+        job["progress_percent"] = 75
+        job["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "detecting_highlights",
+            "message": "Analyzing speech velocity and hook density across sliding sentence windows...",
+            "level": "info"
+        })
 
-        # Calculate readable size
+        candidate_dicts = generate_candidate_clips_from_segments(
+            tx_result["segments"],
+            source_duration=tx_result["duration"]
+        )
+        candidates = [CandidateClipModel(**c) for c in candidate_dicts]
+        job["candidates"] = candidates
+        job["all_words"] = tx_result["all_words"]
+
+        job["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "detecting_highlights",
+            "message": f"Ranked {len(candidates)} candidate clips using acoustic velocity heuristics.",
+            "level": "info"
+        })
+
+        if job.get("status") == "cancelled":
+            return
+
+        # Stage 5: Preparing Previews & Waveform
+        job["current_stage"] = "preparing_previews"
+        job["stage_index"] = 5
+        job["progress_percent"] = 90
+        job["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "preparing_previews",
+            "message": "Generating animated ASS subtitle cache and audio waveform envelope...",
+            "level": "info"
+        })
+
+        # Cache reference ASS file
+        ass_cache_path = os.path.join(RENDER_OUTPUT_DIR, f"preview_{job_id}.ass")
+        await asyncio.to_thread(
+            write_ass_file,
+            ass_cache_path,
+            tx_result["all_words"],
+            {"fontFamily": "Arial", "fontSize": 68, "highlightColor": "#D4FF00", "color": "#FFFFFF"}
+        )
+
+        # Stage 6: Ready
+        captions: List[CaptionSegmentModel] = []
+        for s in tx_result["segments"]:
+            words_tokens = [WordToken(**w) for w in s.get("words", [])]
+            captions.append(CaptionSegmentModel(
+                id=s["id"],
+                start=s["start"],
+                end=s["end"],
+                text=s["text"],
+                speaker=s.get("speaker", "Speaker 1"),
+                words=words_tokens
+            ))
+
+        highlights: List[HighlightModel] = []
+        for idx, cand in enumerate(candidates[:3]):
+            highlights.append(HighlightModel(
+                id=f"hl-{idx+1}",
+                title=cand.title,
+                start=cand.start,
+                end=cand.end,
+                viralScore=cand.viralScore or 85.0,
+                hookText=cand.hookText,
+                retentionReason=cand.rankingRationale
+            ))
+
         size_mb = file_size / (1024 * 1024)
         size_formatted = f"{size_mb:.1f} MB" if size_mb >= 1 else f"{file_size // 1024} KB"
 
@@ -317,13 +330,13 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
             id=f"clip-{job_id[:8]}",
             name=file_name,
             url=f"http://localhost:8000/api/ingest/media/{job_id}",
-            duration=18.5,
+            duration=round(tx_result["duration"], 2),
             width=1920,
             height=1080,
             fps=60,
             fileSize=size_formatted,
             isSample=False,
-            waveform=audio_waveform,
+            waveform=tx_result["waveform"],
             waveformState="ready",
             captions=captions,
             highlights=highlights
@@ -336,7 +349,7 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
         job["logs"].append({
             "timestamp": get_iso_time(),
             "stage": "ready",
-            "message": "All pipeline artifacts synthesized. Ready for studio editing.",
+            "message": "All pipeline artifacts synthesized. Video ready for studio editing.",
             "level": "success"
         })
 
@@ -345,7 +358,7 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
         job["error"] = str(exc)
         job["logs"].append({
             "timestamp": get_iso_time(),
-            "stage": job["current_stage"],
+            "stage": job.get("current_stage", "failed"),
             "message": f"Processing error: {str(exc)}",
             "level": "error"
         })
@@ -521,20 +534,24 @@ def get_media_stream(job_id: str):
 @app.get("/api/highlights/candidates/{job_id}", response_model=CandidatesResponse)
 def get_candidates_for_job(job_id: str):
     job = jobs_db.get(job_id)
-    if not job or not job.get("result"):
-        # Fallback to rich candidate generation
-        candidates = generate_sample_candidates(20.0)
+    if job and job.get("candidates"):
+        candidates = job["candidates"]
+        duration = job["result"].duration if job.get("result") else 20.0
         return CandidatesResponse(
             job_id=job_id,
-            source_duration=20.0,
+            source_duration=duration,
             candidates=candidates,
             total_found=len(candidates),
             overlap_count=count_overlaps(candidates)
         )
 
-    res = job["result"]
-    duration = res.duration if hasattr(res, 'duration') else 20.0
-    candidates = generate_sample_candidates(duration)
+    # If job has no candidates yet or job_id not found, compute from Colab pipeline transcript
+    colab_data = load_colab_pipeline_transcript()
+    segments = colab_data.get("segments", [])
+    duration = segments[-1]["end"] if segments else 20.0
+    cand_dicts = generate_candidate_clips_from_segments(segments, duration)
+    candidates = [CandidateClipModel(**c) for c in cand_dicts]
+
     return CandidatesResponse(
         job_id=job_id,
         source_duration=duration,
@@ -545,10 +562,16 @@ def get_candidates_for_job(job_id: str):
 
 @app.get("/api/highlights/candidates", response_model=CandidatesResponse)
 def get_default_candidates():
-    candidates = generate_sample_candidates(20.0)
+    # Return genuine candidate clips derived from the Colab video-processing pipeline
+    colab_data = load_colab_pipeline_transcript()
+    segments = colab_data.get("segments", [])
+    duration = segments[-1]["end"] if segments else 20.0
+    cand_dicts = generate_candidate_clips_from_segments(segments, duration)
+    candidates = [CandidateClipModel(**c) for c in cand_dicts]
+
     return CandidatesResponse(
-        job_id="sample-job",
-        source_duration=20.0,
+        job_id="colab-pipeline-session",
+        source_duration=duration,
         candidates=candidates,
         total_found=len(candidates),
         overlap_count=count_overlaps(candidates)
@@ -679,83 +702,156 @@ async def run_render_pipeline(render_id: str, req_data: dict):
     if not render:
         return
 
-    stages = [
-        ("analyzing_stream", 15, "Demuxing source stream & initializing FFmpeg hardware decoder pipeline..."),
-        ("framing_crop", 35, f"Applying {render['aspect_ratio']} spatial pan-and-scan framing matrix ({render['resolution']})..."),
-        ("rasterizing_captions", 65, f"Rasterizing burn-in vector typography ({render['caption_preset']}) with sub-frame lip sync..."),
-        ("encoding_stream", 90, f"Encoding {render['format'].upper()} via NVENC H.264/HEVC multi-pass CBR at {render['fps']}fps..."),
-        ("packaging", 98, "Multiplexing AAC stereo audio and writing MP4 container moov atom...")
-    ]
-
     try:
         render["status"] = "processing"
-        
-        for stage_name, progress_val, message in stages:
-            await asyncio.sleep(1.2)
-            if render.get("status") == "cancelled":
-                render["logs"].append({
-                    "timestamp": get_iso_time(),
-                    "stage": stage_name,
-                    "message": "Render cancelled by operator.",
-                    "level": "warn"
-                })
-                return
+        render["progress"] = 10
+        render["current_stage"] = "analyzing_stream"
+        render["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "analyzing_stream",
+            "message": f"Analyzing source stream geometry and audio channels for '{render['title']}'...",
+            "level": "info"
+        })
 
-            render["current_stage"] = stage_name
-            render["progress"] = progress_val
-            render["logs"].append({
-                "timestamp": get_iso_time(),
-                "stage": stage_name,
-                "message": message,
-                "level": "info"
-            })
-
-        # Generate physical render artifact file
-        out_filename = f"{render_id}_{render['title'].replace(' ', '_')}.{render['format']}"
-        out_path = os.path.join(RENDER_OUTPUT_DIR, out_filename)
-
-        # Check if source video exists, if so copy or synthesize MP4 binary container
+        # Locate source video and transcript tokens
         source_path = None
+        all_words = []
         for j in jobs_db.values():
             if j.get("file_path") and os.path.exists(j["file_path"]):
                 source_path = j["file_path"]
+            if j.get("all_words"):
+                all_words = j["all_words"]
+            if source_path and all_words:
                 break
 
-        if source_path and os.path.exists(source_path):
-            shutil.copyfile(source_path, out_path)
-        else:
-            # Generate valid mock container if no source upload present
-            manifest_content = (
-                f"FRAMORA MASTER VIDEO RENDER ARTIFACT\n"
-                f"Job ID: {render_id}\n"
-                f"Title: {render['title']}\n"
-                f"Resolution: {render['resolution']}\n"
-                f"Aspect: {render['aspect_ratio']}\n"
-                f"FPS: {render['fps']}\n"
-                f"Burn Captions: {render['burn_captions']}\n"
-                f"Caption Preset: {render['caption_preset']}\n"
-                f"Completed: {time.strftime('%Y-%m-%d %H:%M:%S UTC')}\n"
-            )
-            with open(out_path, "wb") as f:
-                # Write minimal MP4 header or text manifest
-                f.write(manifest_content.encode("utf-8"))
+        if not all_words:
+            colab_data = load_colab_pipeline_transcript()
+            for seg in colab_data.get("segments", []):
+                for w in seg.get("words", []):
+                    all_words.append({
+                        "word": w.get("word", "").strip(),
+                        "start": float(w.get("start", 0.0)),
+                        "end": float(w.get("end", 0.0))
+                    })
 
-        file_bytes = os.path.getsize(out_path)
+        start_time = float(req_data.get("start_time", 0.0))
+        end_time = float(req_data.get("end_time", start_time + render.get("duration", 18.5)))
+        if end_time <= start_time:
+            end_time = start_time + 18.5
+
+        await asyncio.sleep(0.4)
+        if render.get("status") == "cancelled":
+            return
+
+        # Stage 2: Framing crop
+        render["progress"] = 35
+        render["current_stage"] = "framing_crop"
+        render["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "framing_crop",
+            "message": f"Building {render['aspect_ratio']} canvas and {render['resolution']} spatial matrix...",
+            "level": "info"
+        })
+
+        # Stage 3: Rasterizing Captions / Building ASS
+        ass_path = None
+        if req_data.get("burn_captions", render.get("burn_captions", True)):
+            render["progress"] = 60
+            render["current_stage"] = "rasterizing_captions"
+            render["logs"].append({
+                "timestamp": get_iso_time(),
+                "stage": "rasterizing_captions",
+                "message": "Generating animated ASS subtitle script with karaoke timing (\\kf tags)...",
+                "level": "info"
+            })
+
+            clip_words = []
+            for w in all_words:
+                w_start = float(w.get("start", 0.0))
+                w_end = float(w.get("end", w_start + 0.1))
+                if w_start >= (start_time - 0.2) and w_end <= (end_time + 0.2):
+                    clip_words.append({
+                        "word": w.get("word", ""),
+                        "start": max(0.0, w_start - start_time),
+                        "end": max(0.05, w_end - start_time)
+                    })
+
+            ass_filename = f"{render_id}_captions.ass"
+            ass_path = os.path.join(RENDER_OUTPUT_DIR, ass_filename)
+            await asyncio.to_thread(
+                write_ass_file,
+                ass_path,
+                clip_words,
+                req_data.get("captionStyle")
+            )
+            render["logs"].append({
+                "timestamp": get_iso_time(),
+                "stage": "rasterizing_captions",
+                "message": f"Compiled {len(clip_words)} timed word tokens into '{ass_filename}'.",
+                "level": "success"
+            })
+
+        await asyncio.sleep(0.4)
+        if render.get("status") == "cancelled":
+            return
+
+        # Stage 4: Encoding Stream via FFmpeg
+        render["progress"] = 80
+        render["current_stage"] = "encoding_stream"
+        out_filename = f"{render_id}_{render['title'].replace(' ', '_')}.{render['format']}"
+        out_path = os.path.join(RENDER_OUTPUT_DIR, out_filename)
+
+        render["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": "encoding_stream",
+            "message": f"Dispatching rendering job to FFmpeg engine ({render['aspect_ratio']} at {render['fps']}fps)...",
+            "level": "info"
+        })
+
+        dummy_source = source_path or os.path.join(os.path.dirname(__file__), "colab_pipeline", "short_01_vertical.mp4")
+        
+        def render_log_cb(msg: str, level: str = "info"):
+            render["logs"].append({
+                "timestamp": get_iso_time(),
+                "stage": render["current_stage"],
+                "message": msg,
+                "level": level
+            })
+
+        success, msg = await asyncio.to_thread(
+            execute_ffmpeg_render,
+            input_video=dummy_source,
+            output_path=out_path,
+            start_time=start_time,
+            end_time=end_time,
+            aspect_ratio=render.get("aspect_ratio", "9:16"),
+            resolution=render.get("resolution", "1080x1920"),
+            fps=render.get("fps", 60),
+            ass_subtitle_path=ass_path,
+            log_callback=render_log_cb
+        )
+
+        if not success:
+            raise RuntimeError(msg)
+
+        # Stage 5: Packaging & Finalizing
+        render["progress"] = 100
+        render["status"] = "completed"
+        render["current_stage"] = "completed"
+        render["completed_at"] = time.time()
+        render["file_path"] = out_path
+
+        file_bytes = os.path.getsize(out_path) if os.path.exists(out_path) else 1024
         size_mb = file_bytes / (1024 * 1024)
         size_formatted = f"{size_mb:.1f} MB" if size_mb >= 1.0 else f"{file_bytes // 1024} KB"
 
-        render["status"] = "completed"
-        render["progress"] = 100
-        render["current_stage"] = "completed"
         render["actual_size_bytes"] = file_bytes
         render["actual_size_formatted"] = size_formatted
         render["download_url"] = f"http://localhost:8000/api/render/download/{render_id}"
-        render["completed_at"] = time.time()
-        render["file_path"] = out_path
         render["logs"].append({
             "timestamp": get_iso_time(),
             "stage": "completed",
-            "message": f"Render finished successfully. Output size: {size_formatted}",
+            "message": f"Render finished successfully. Output artifact: {out_filename} ({size_formatted}).",
             "level": "success"
         })
 
@@ -765,7 +861,7 @@ async def run_render_pipeline(render_id: str, req_data: dict):
         render["logs"].append({
             "timestamp": get_iso_time(),
             "stage": "failed",
-            "message": f"FFmpeg Render Engine failure: {str(exc)}",
+            "message": f"Render Engine error: {str(exc)}",
             "level": "error"
         })
 
@@ -818,7 +914,7 @@ def submit_render_export(
     }
 
     renders_db[render_id] = job_data
-    background_tasks.add_task(run_render_pipeline, render_id, req.dict())
+    background_tasks.add_task(run_render_pipeline, render_id, req.model_dump())
 
     return RenderJobStatusResponse(**job_data)
 
