@@ -1,15 +1,31 @@
 """
 FRAMORA Whisper Transcription Service
 Integrates Whisper speech recognition with word-level timestamps.
-Provides seamless fallback to the Colab pipeline pre-aligned transcript data when local models are unavailable.
+Provides seamless fallback to the Colab pipeline pre-aligned transcript data only when explicitly permitted.
 """
 
 import os
 import json
 import shutil
 import subprocess
+import tempfile
 from typing import Dict, Any, List, Optional, Tuple
 
+
+def ensure_ffmpeg_on_path():
+    """Ensures FFmpeg is discoverable on PATH."""
+    if not shutil.which("ffmpeg"):
+        candidates = [
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Kdenlive", "bin"),
+            r"C:\ffmpeg\bin",
+            os.path.join(os.environ.get("PROGRAMFILES", ""), "ffmpeg", "bin")
+        ]
+        for c in candidates:
+            if os.path.exists(os.path.join(c, "ffmpeg.exe")):
+                os.environ["PATH"] = c + os.pathsep + os.environ["PATH"]
+                break
+
+ensure_ffmpeg_on_path()
 
 COLAB_PIPELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "colab_pipeline")
 WORD_TIMESTAMPS_PATH = os.path.join(COLAB_PIPELINE_DIR, "word_timestamps.json")
@@ -34,6 +50,7 @@ def is_whisper_available() -> Tuple[bool, str]:
 
 def extract_audio_ffmpeg(video_path: str, output_wav_path: str) -> bool:
     """Extracts 16kHz mono 16-bit PCM WAV from video via FFmpeg."""
+    ensure_ffmpeg_on_path()
     ffmpeg_cmd = shutil.which("ffmpeg")
     if not ffmpeg_cmd:
         return False
@@ -55,12 +72,11 @@ def extract_audio_ffmpeg(video_path: str, output_wav_path: str) -> bool:
 
 
 def load_colab_pipeline_transcript() -> Dict[str, Any]:
-    """Loads the pre-aligned transcript dataset from the Colab pipeline."""
+    """Loads the pre-aligned transcript dataset from the Colab pipeline for reference."""
     if os.path.exists(WORD_TIMESTAMPS_PATH):
         with open(WORD_TIMESTAMPS_PATH, "r", encoding="utf-8") as f:
             return json.load(f)
             
-    # Minimal fallback if file missing
     return {
         "text": "Your whole life changes the minute you decide that there is nothing in your way.",
         "segments": [
@@ -93,9 +109,7 @@ def compute_waveform_from_words(
     duration: float,
     num_bars: int = 60
 ) -> List[int]:
-    """
-    Computes a realistic 60-bar audio waveform based on speech activity and word density over time.
-    """
+    """Computes a 60-bar audio waveform based on speech activity over time."""
     if duration <= 0 or not words:
         return [20 + (i % 7) * 4 for i in range(num_bars)]
         
@@ -109,14 +123,12 @@ def compute_waveform_from_words(
         start_idx = min(num_bars - 1, max(0, int(st / bucket_size)))
         end_idx = min(num_bars - 1, max(0, int(en / bucket_size)))
         
-        # Word length / emphasis estimation
         word_str = w.get("word", "")
         weight = 1.0 + min(len(word_str) * 0.1, 1.2)
         
         for idx in range(start_idx, end_idx + 1):
             bars[idx] += weight
             
-    # Normalize bars to range 15..95
     max_val = max(bars) if max(bars) > 0 else 1.0
     normalized = []
     for b in bars:
@@ -127,49 +139,123 @@ def compute_waveform_from_words(
     return normalized
 
 
-def transcribe_video(file_path: str) -> Dict[str, Any]:
+def transcribe_video(file_path: str, allow_reference_fallback: bool = False) -> Dict[str, Any]:
     """
     Main transcription entry point.
-    Attempts local Whisper inference if installed.
-    Otherwise seamlessly loads the Colab pipeline's aligned word timestamp dataset,
-    accurately reporting the execution method without falsifying capability status.
+    Extracts audio via FFmpeg and executes real Whisper inference.
+    
+    CRITICAL: Never substitutes old reference JSON files for real video uploads
+    unless explicitly requested (allow_reference_fallback=True).
     """
+    ensure_ffmpeg_on_path()
     whisper_available, whisper_lib = is_whisper_available()
     
-    if whisper_available and shutil.which("ffmpeg") and os.path.exists(file_path):
+    if not os.path.exists(file_path):
+        if allow_reference_fallback:
+            data = load_colab_pipeline_transcript()
+            return _format_transcript_result(
+                data.get("segments", []),
+                data.get("text", ""),
+                "Colab-Reference-Fixture",
+                is_fallback=True
+            )
+        raise FileNotFoundError(f"Input video file not found at: {file_path}")
+
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError(
+            "FFmpeg executable not found on system PATH. "
+            "Please ensure FFmpeg is installed and added to PATH to extract audio for transcription."
+        )
+
+    if not whisper_available:
+        if allow_reference_fallback:
+            data = load_colab_pipeline_transcript()
+            return _format_transcript_result(
+                data.get("segments", []),
+                data.get("text", ""),
+                "Colab-Reference-Fixture (Whisper Uninstalled)",
+                is_fallback=True
+            )
+        raise RuntimeError(
+            "OpenAI Whisper is not installed on this system. "
+            "Install it via: pip install openai-whisper"
+        )
+
+    # 1. Extract 16kHz PCM WAV audio
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_audio:
+        temp_wav_path = tmp_audio.name
+
+    try:
+        extract_ok = extract_audio_ffmpeg(file_path, temp_wav_path)
+        if not extract_ok or not os.path.exists(temp_wav_path) or os.path.getsize(temp_wav_path) == 0:
+            raise RuntimeError(f"FFmpeg failed to extract audio from '{os.path.basename(file_path)}'.")
+
+        # 2. Perform real Whisper inference
         import torch
+        import whisper
+
         device = "cuda" if torch.cuda.is_available() else "cpu"
         
-        try:
-            if whisper_lib == "whisper":
-                import whisper
-                model = whisper.load_model("small", device=device)
-                result = model.transcribe(file_path, word_timestamps=True)
-                raw_segments = result.get("segments", [])
-                full_text = result.get("text", "")
-                engine_name = f"Whisper-Small ({device.upper()})"
-                is_fallback = False
-            else:
-                raw_segments = []
-                full_text = ""
-                engine_name = "Whisper-Colab-Pipeline"
-                is_fallback = True
-        except Exception:
-            # Fall back to Colab dataset on runtime error
-            data = load_colab_pipeline_transcript()
-            raw_segments = data.get("segments", [])
-            full_text = data.get("text", "")
-            engine_name = "Colab-Whisper-Pipeline (Pre-aligned)"
-            is_fallback = True
-    else:
-        # Transparent fallback to Colab pre-extracted dataset
-        data = load_colab_pipeline_transcript()
-        raw_segments = data.get("segments", [])
-        full_text = data.get("text", "")
-        engine_name = "Colab-Whisper-Pipeline (Pre-aligned dataset)"
-        is_fallback = True
+        # Check cached models on disk
+        whisper_cache = os.path.join(os.path.expanduser("~"), ".cache", "whisper")
+        small_cached = os.path.exists(os.path.join(whisper_cache, "small.pt")) and os.path.getsize(os.path.join(whisper_cache, "small.pt")) > 400 * 1024 * 1024
+        tiny_cached = os.path.exists(os.path.join(whisper_cache, "tiny.pt")) and os.path.getsize(os.path.join(whisper_cache, "tiny.pt")) > 30 * 1024 * 1024
+
+        requested_model = os.getenv("WHISPER_MODEL", "").strip().lower()
+        if requested_model in ["small", "tiny", "base", "medium"]:
+            preferred_models = [requested_model]
+        elif small_cached:
+            preferred_models = ["small", "tiny", "base"]
+        elif tiny_cached:
+            preferred_models = ["tiny", "small", "base"]
+        else:
+            preferred_models = ["small", "tiny", "base"]
         
-    # Standardize segments and word tokens
+        model = None
+        model_name = preferred_models[0]
+        
+        for candidate_name in preferred_models:
+            try:
+                model = whisper.load_model(candidate_name, device=device)
+                model_name = candidate_name
+                break
+            except Exception:
+                continue
+
+        if model is None:
+            raise RuntimeError(
+                "Failed to load any local Whisper model (tried: small, tiny, base). "
+                "Ensure internet access to download model weights or install via: pip install openai-whisper"
+            )
+
+        # Transcribe audio track with word-level timestamps
+        result = model.transcribe(temp_wav_path, word_timestamps=True)
+        raw_segments = result.get("segments", [])
+        full_text = result.get("text", "").strip()
+        engine_name = f"Whisper-{model_name.capitalize()} ({device.upper()})"
+
+        return _format_transcript_result(
+            raw_segments,
+            full_text,
+            engine_name,
+            is_fallback=False
+        )
+
+    finally:
+        if os.path.exists(temp_wav_path):
+            try:
+                os.remove(temp_wav_path)
+            except OSError:
+                pass
+
+
+def _format_transcript_result(
+    raw_segments: List[Dict[str, Any]],
+    full_text: str,
+    engine_name: str,
+    is_fallback: bool
+) -> Dict[str, Any]:
+    """Helper to convert raw Whisper segments into FRAMORA caption models."""
     formatted_segments = []
     all_words: List[Dict[str, Any]] = []
     
@@ -187,7 +273,6 @@ def transcribe_video(file_path: str) -> Dict[str, Any]:
             w_start = round(float(w.get("start", seg_start)), 2)
             w_end = round(float(w.get("end", w_start + 0.2)), 2)
             
-            # Hook or emphasis detection (capitals or length > 7)
             emphasis = len(word_str) > 7 or word_str.isupper() or word_str.startswith(("!", "?", "$"))
             
             word_dict = {
@@ -215,6 +300,7 @@ def transcribe_video(file_path: str) -> Dict[str, Any]:
         "engine": engine_name,
         "is_fallback": is_fallback,
         "full_text": full_text,
+        "text": full_text,
         "segments": formatted_segments,
         "all_words": all_words,
         "waveform": waveform,

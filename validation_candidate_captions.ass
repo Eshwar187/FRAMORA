@@ -1,0 +1,23 @@
+[Script Info]
+Title: FRAMORA - Welcome To Frameora Ai
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: WordCaption,Arial,68,&H0000FFD4,&H00FFFFFF,&H00000000,&H00000000,-1,0,1,4,2,2,70,70,250,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:01.52,WordCaption,,0,0,0,,{\kf48} Welcome{\kf26} to{\kf44} Frameora{\kf34} AI
+Dialogue: 0,0:00:01.52,0:00:02.62,WordCaption,,0,0,0,,{\kf36} Video{\kf74} Validator.
+Dialogue: 0,0:00:03.60,0:00:04.20,WordCaption,,0,0,0,,{\kf5} This{\kf22} is{\kf12} a{\kf22} brand
+Dialogue: 0,0:00:04.20,0:00:05.64,WordCaption,,0,0,0,,{\kf24} new{\kf30} test{\kf44} recording{\kf46} created
+Dialogue: 0,0:00:05.64,0:00:06.82,WordCaption,,0,0,0,,{\kf26} to{\kf24} verify{\kf36} our{\kf32} whisper
+Dialogue: 0,0:00:06.82,0:00:08.52,WordCaption,,0,0,0,,{\kf38} speech{\kf48} recognition{\kf42} and{\kf42} FMBA
+Dialogue: 0,0:00:08.52,0:00:09.64,WordCaption,,0,0,0,,{\kf44} rendering{\kf68} pipeline.
+Dialogue: 0,0:00:10.58,0:00:11.68,WordCaption,,0,0,0,,{\kf18} Why{\kf16} do{\kf32} most{\kf44} creators
+Dialogue: 0,0:00:11.68,0:00:13.32,WordCaption,,0,0,0,,{\kf42} struggle{\kf32} with{\kf32} vertical{\kf58} shorts?

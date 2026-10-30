@@ -15,6 +15,21 @@ except ImportError:
     from .capabilities import get_system_capabilities
 
 
+def ensure_ffmpeg_on_path():
+    if not shutil.which("ffmpeg"):
+        candidates = [
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Kdenlive", "bin"),
+            r"C:\ffmpeg\bin",
+            os.path.join(os.environ.get("PROGRAMFILES", ""), "ffmpeg", "bin")
+        ]
+        for c in candidates:
+            if os.path.exists(os.path.join(c, "ffmpeg.exe")):
+                os.environ["PATH"] = c + os.pathsep + os.environ["PATH"]
+                break
+
+ensure_ffmpeg_on_path()
+
+
 def escape_ffmpeg_path(path: str) -> str:
     """
     Escapes a file path for use in FFmpeg filter complex expressions.
@@ -117,7 +132,7 @@ def execute_ffmpeg_render(
 
     # Check encoder capabilities
     caps = get_system_capabilities()
-    can_nvenc = bool(caps.gpu and caps.gpu.nvenc_available)
+    can_nvenc = bool(caps.nvenc_hardware_acceleration == "AVAILABLE")
     
     if can_nvenc:
         vcodec = "h264_nvenc"

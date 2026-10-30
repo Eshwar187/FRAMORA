@@ -10,7 +10,9 @@ Tests:
 
 import os
 import unittest
+from unittest.mock import patch
 import tempfile
+import shutil
 
 from ass_generator import (
     hex_to_ass_color,
@@ -136,7 +138,7 @@ class TestTranscriptionService(unittest.TestCase):
         self.assertTrue(all(14 <= b <= 98 for b in bars))
 
     def test_transcribe_video_fallback(self):
-        res = transcribe_video("non_existent_video.mp4")
+        res = transcribe_video("non_existent_video.mp4", allow_reference_fallback=True)
         self.assertIn("engine", res)
         self.assertIn("segments", res)
         self.assertIn("waveform", res)
@@ -156,7 +158,8 @@ class TestRenderEngine(unittest.TestCase):
         self.assertIn("boxblur=25:5", filt)
         self.assertIn("overlay=(W-w)/2:(H-h)/2", filt)
 
-    def test_execute_ffmpeg_render_container_fallback(self):
+    @patch("shutil.which", return_value=None)
+    def test_execute_ffmpeg_render_container_fallback(self, mock_which):
         with tempfile.TemporaryDirectory() as tmpdir:
             out_mp4 = os.path.join(tmpdir, "render_test.mp4")
             success, msg = execute_ffmpeg_render(
@@ -169,6 +172,23 @@ class TestRenderEngine(unittest.TestCase):
             self.assertTrue(success)
             self.assertTrue(os.path.exists(out_mp4))
 
+    def test_execute_ffmpeg_render_real_video(self):
+        real_video = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "new_validation_video.mp4"))
+        if not os.path.exists(real_video) or not shutil.which("ffmpeg"):
+            self.skipTest("Real validation video or FFmpeg binary not available")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_mp4 = os.path.join(tmpdir, "real_render_test.mp4")
+            success, msg = execute_ffmpeg_render(
+                input_video=real_video,
+                output_path=out_mp4,
+                start_time=0.0,
+                end_time=1.0,
+                aspect_ratio="9:16"
+            )
+            self.assertTrue(success)
+            self.assertTrue(os.path.exists(out_mp4))
+            self.assertGreater(os.path.getsize(out_mp4), 1000)
+
 
 class TestFastApiIntegration(unittest.TestCase):
     def test_capabilities_endpoint(self):
@@ -176,7 +196,12 @@ class TestFastApiIntegration(unittest.TestCase):
         self.assertIsNotNone(data.cpu)
         self.assertIsNotNone(data.gpu)
         self.assertIsNotNone(data.whisper)
-        self.assertIn(data.active_encoding_method, ["NVIDIA NVENC", "SOFTWARE (libx264/libx265)", "CLIENT / BROWSER PROXY"])
+        self.assertIn(data.active_encoding_method, [
+            "NVENC (Hardware GPU)",
+            "CPU (libx264 Software)",
+            "CPU (Generic FFmpeg)",
+            "CLIENT / BROWSER PROXY"
+        ])
 
     def test_highlights_candidates_endpoint(self):
         data = get_default_candidates()
