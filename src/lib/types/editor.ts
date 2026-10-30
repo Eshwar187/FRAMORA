@@ -106,3 +106,43 @@ export interface HighlightClip {
 	hookText: string;
 	retentionReason: string;
 }
+
+export type TimelineTrackType = 'video' | 'audio' | 'caption';
+export type TimelineTrackId = 'v1' | 'a1' | 'cc';
+
+export interface TimelineTrack {
+	id: TimelineTrackId;
+	name: string;
+	type: TimelineTrackType;
+	isLocked: boolean;
+	isMuted: boolean;
+	height?: number;
+}
+
+export interface TimelineClip {
+	id: string;
+	trackId: TimelineTrackId;
+	name: string;
+	type: TimelineTrackType;
+	// Timeline placement in seconds
+	timelineStart: number;
+	timelineEnd: number;
+	// Source media bounds in seconds
+	sourceStart: number;
+	sourceEnd: number;
+	sourceDuration: number;
+	sourceUrl?: string;
+	// Optional caption data
+	captionText?: string;
+	words?: CaptionWord[];
+	// Real waveform peaks (0-100)
+	waveform?: number[];
+	waveformState?: 'idle' | 'extracting' | 'ready' | 'unavailable';
+	color?: string;
+}
+
+export interface TimelineSnapshot {
+	clips: TimelineClip[];
+	tracks: TimelineTrack[];
+	duration: number;
+}

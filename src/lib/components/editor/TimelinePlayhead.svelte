@@ -10,7 +10,6 @@
 	let { timelineScrollLeft, containerLeft }: Props = $props();
 
 	let isDragging = $state(false);
-
 	let playheadPixelX = $derived(editor.timeToPixels(editor.currentTime));
 
 	function handleMouseDown(e: MouseEvent) {
@@ -21,12 +20,19 @@
 		function onMouseMove(moveEvent: MouseEvent) {
 			if (!isDragging) return;
 			const targetX = moveEvent.clientX - containerLeft + timelineScrollLeft;
-			const newSeconds = editor.pixelsToTime(targetX);
+			let newSeconds = editor.pixelsToTime(targetX);
+			if (editor.isSnappingEnabled) {
+				const snap = editor.findSnapPosition(newSeconds);
+				if (snap.didSnap) {
+					newSeconds = snap.snappedTime;
+				}
+			}
 			editor.seek(newSeconds);
 		}
 
 		function onMouseUp() {
 			isDragging = false;
+			editor.clearSnapLine();
 			window.removeEventListener('mousemove', onMouseMove);
 			window.removeEventListener('mouseup', onMouseUp);
 		}
@@ -46,7 +52,7 @@
 	<div
 		class="playhead-handle"
 		onmousedown={handleMouseDown}
-		title="Drag to Scrub Playhead"
+		title="Drag to Scrub Playhead (Snaps to clip boundaries when snapping is active)"
 	>
 		<div class="handle-flag">
 			<span>{formatTimecode(editor.currentTime, 30)}</span>
@@ -92,6 +98,7 @@
 		border-radius: 1px;
 		white-space: nowrap;
 		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+		user-select: none;
 	}
 
 	.handle-pointer {
@@ -103,14 +110,17 @@
 	}
 
 	.playhead-needle-line {
+		position: absolute;
+		top: 22px;
+		bottom: 0;
+		left: 50%;
 		width: 1.5px;
-		height: 100%;
 		background: var(--color-lime);
-		box-shadow: 0 0 8px var(--color-lime);
+		box-shadow: 0 0 6px rgba(212, 255, 0, 0.6);
 	}
 
 	.playhead-component.dragging .playhead-needle-line {
-		background: #ffffff;
-		box-shadow: 0 0 12px #ffffff;
+		background: #fff;
+		box-shadow: 0 0 10px rgba(212, 255, 0, 0.9);
 	}
 </style>

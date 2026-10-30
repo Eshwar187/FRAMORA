@@ -55,19 +55,20 @@
 		}
 	});
 
-	// Synchronize store currentTime seek
+	// Synchronize store currentTime seek using active source time
 	$effect(() => {
 		if (!videoElement) return;
-		if (Math.abs(videoElement.currentTime - editor.currentTime) > 0.25) {
-			videoElement.currentTime = editor.currentTime;
+		const targetTime = editor.activeSourceTime;
+		if (Math.abs(videoElement.currentTime - targetTime) > 0.25) {
+			videoElement.currentTime = targetTime;
 		}
 	});
 
-	// Synchronize store audio settings & playback speed
+	// Synchronize store audio settings & playback speed with track mute
 	$effect(() => {
 		if (!videoElement) return;
 		videoElement.volume = Math.max(0, Math.min(1, editor.volume));
-		videoElement.muted = editor.isMuted;
+		videoElement.muted = editor.isAudioMuted;
 		videoElement.playbackRate = editor.playbackRate;
 	});
 
@@ -87,7 +88,23 @@
 
 	function handleTimeUpdate() {
 		if (!videoElement || isScrubbing) return;
-		editor.currentTime = videoElement.currentTime;
+		const activeClip = editor.activeVideoClip;
+		if (activeClip) {
+			const sourceOffset = videoElement.currentTime - activeClip.sourceStart;
+			editor.currentTime = activeClip.timelineStart + sourceOffset;
+			if (videoElement.currentTime >= activeClip.sourceEnd) {
+				const nextClip = editor.timelineClips.find(
+					(c) => c.trackId === 'v1' && c.timelineStart >= activeClip.timelineEnd
+				);
+				if (nextClip) {
+					editor.seek(nextClip.timelineStart);
+				} else {
+					editor.isPlaying = false;
+				}
+			}
+		} else {
+			editor.currentTime = videoElement.currentTime;
+		}
 	}
 
 	function handleWaiting() {
