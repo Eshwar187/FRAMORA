@@ -23,6 +23,7 @@ export const BRAND: BrandConfig = {
 		{ label: 'Editor Studio', href: '/editor' },
 		{ label: 'AI Review Studio', href: '/review' },
 		{ label: 'Caption Studio', href: '/captions' },
+		{ label: 'Delivery Center', href: '/export' },
 		{ label: 'Video Ingestion', href: '/ingest' },
 		{ label: 'Intelligence', href: '/#intelligence' },
 		{ label: 'Technical Specs', href: '/#specs' }

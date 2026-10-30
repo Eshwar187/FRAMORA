@@ -51,6 +51,16 @@
 			<Type size={17} strokeWidth={2.2} />
 			<span class="tool-shortcut-badge">K</span>
 		</a>
+
+		<a
+			href="/export"
+			class="rail-tool-btn export-rail-link"
+			title="Export & Delivery Suite (D)"
+			aria-label="Export & Delivery Suite"
+		>
+			<Download size={17} strokeWidth={2.2} />
+			<span class="tool-shortcut-badge">D</span>
+		</a>
 	</div>
 
 	<div class="rail-bottom">

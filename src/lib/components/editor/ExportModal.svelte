@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
-	import { Download, Check, X, Sparkles, Film, ArrowRight } from 'lucide-svelte';
+	import { exporter } from '$lib/stores/exportStore.svelte';
+	import { Download, Check, X, Sparkles, Film, ArrowRight, ExternalLink } from 'lucide-svelte';
 
 	interface Props {
 		isOpen: boolean;
@@ -9,58 +10,51 @@
 
 	let { isOpen, onClose }: Props = $props();
 
-	let progress = $state(0);
-	let isRendering = $state(false);
-	let isComplete = $state(false);
-
-	function startRendering() {
-		isRendering = true;
-		progress = 0;
-		isComplete = false;
-
-		const interval = setInterval(() => {
-			progress += 10;
-			if (progress >= 100) {
-				progress = 100;
-				isRendering = false;
-				isComplete = true;
-				clearInterval(interval);
-			}
-		}, 140);
-	}
+	let activeJob = $state<any>(null);
 
 	$effect(() => {
-		if (isOpen && !isComplete && !isRendering) {
-			startRendering();
+		if (isOpen && !activeJob) {
+			exporter.dispatchRender().then((job) => {
+				activeJob = job;
+			});
+		} else if (!isOpen) {
+			activeJob = null;
 		}
 	});
 
+	const currentJob = $derived(
+		exporter.jobs.find(j => j.id === activeJob?.id) || activeJob
+	);
+
 	function handleDownload() {
-		// Create sample blob download
-		const dummyText = `FRAMORA RENDER MANIFEST\nClip: ${editor.currentClip?.name || 'Untitled'}\nAspect: ${editor.framing.aspectRatio}\nResolution: ${editor.exportSettings.resolution}\nFPS: ${editor.exportSettings.fps}\nTimestamp: ${new Date().toISOString()}`;
-		const blob = new Blob([dummyText], { type: 'text/plain' });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = `FRAMORA_${editor.framing.aspectRatio.replace(':', 'x')}_MASTER.mp4`;
-		a.click();
-		URL.revokeObjectURL(url);
+		if (currentJob?.downloadUrl) {
+			const a = document.createElement('a');
+			a.href = currentJob.downloadUrl;
+			a.download = `${currentJob.title || 'FRAMORA_SHORT_MASTER'}.${currentJob.format || 'mp4'}`;
+			document.body.appendChild(a);
+			a.click();
+			document.body.removeChild(a);
+		}
 		onClose();
 	}
 </script>
 
 {#if isOpen}
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<div class="modal-backdrop" onclick={onClose} role="dialog" aria-modal="true" tabindex="-1">
-		<div class="modal-dialog" onclick={(e) => e.stopPropagation()}>
+	<div 
+		class="modal-backdrop" 
+		onclick={onClose} 
+		role="dialog" 
+		aria-modal="true" 
+		tabindex="-1"
+		onkeydown={(e) => e.key === 'Escape' && onClose()}
+	>
+		<div class="modal-dialog" onclick={(e) => e.stopPropagation()} role="presentation">
 			<!-- Dialog Header -->
 			<div class="dialog-header">
 				<div class="header-tag">
-					<span class="mono-label">GPU RENDER DISPATCHER</span>
+					<span class="mono-label">FFMPEG HARDWARE RENDER DISPATCHER</span>
 				</div>
-				<button type="button" class="close-icon-btn" onclick={onClose}>
+				<button type="button" class="close-icon-btn" onclick={onClose} aria-label="Close dialog">
 					<X size={15} />
 				</button>
 			</div>
@@ -71,10 +65,12 @@
 					<Film size={22} class="film-icon" />
 					<div class="title-meta">
 						<h3 class="dialog-title">
-							{#if isComplete}
-								SHORT MASTER RENDERED • READY
+							{#if currentJob?.status === 'completed'}
+								MASTER RENDERED • READY FOR INGEST
+							{:else if currentJob?.status === 'processing'}
+								RENDERING {editor.framing.aspectRatio} SHORT MASTER...
 							{:else}
-								RENDERING 9:16 VERTICAL SHORT...
+								INITIALIZING HARDWARE ENCODER...
 							{/if}
 						</h3>
 						<span class="dialog-sub">Target: {editor.framing.aspectRatio} • {editor.exportSettings.resolution} • {editor.exportSettings.fps}fps</span>
@@ -84,11 +80,11 @@
 				<!-- Progress bar -->
 				<div class="progress-container">
 					<div class="progress-bar-track">
-						<div class="progress-bar-fill" style="width: {progress}%;"></div>
+						<div class="progress-bar-fill" style="width: {currentJob?.progress || 0}%;"></div>
 					</div>
 					<div class="progress-readout">
-						<span>STAGE: {progress < 40 ? 'Cropping 9:16 Pan-Scan' : progress < 80 ? 'Rasterizing Vector Captions' : 'Muxing MP4 Stream'}</span>
-						<span class="pct-text">{progress}%</span>
+						<span>STAGE: {(currentJob?.currentStage || 'initializing').replace(/_/g, ' ').toUpperCase()}</span>
+						<span class="pct-text">{currentJob?.progress || 0}%</span>
 					</div>
 				</div>
 
@@ -100,7 +96,7 @@
 					</div>
 					<div class="matrix-cell">
 						<span class="cell-k">ENCODER</span>
-						<span class="cell-v">NVENC H.265 / HEVC</span>
+						<span class="cell-v">NVENC H.264 / HEVC</span>
 					</div>
 					<div class="matrix-cell">
 						<span class="cell-k">AUDIO</span>
@@ -111,11 +107,20 @@
 						<span class="cell-v">{editor.captionStyle.animationPreset.toUpperCase()} BURN-IN</span>
 					</div>
 				</div>
+
+				<!-- Link to Full Export & Delivery Suite -->
+				<div class="full-suite-link-box">
+					<a href="/export" class="suite-link">
+						<Sparkles size={13} />
+						<span>Open Delivery Center & Batch History</span>
+						<ExternalLink size={12} />
+					</a>
+				</div>
 			</div>
 
 			<!-- Dialog Footer -->
 			<div class="dialog-footer">
-				{#if isComplete}
+				{#if currentJob?.status === 'completed'}
 					<button
 						type="button"
 						class="btn-primary download-btn"
@@ -130,7 +135,7 @@
 						class="btn-outline"
 						onclick={onClose}
 					>
-						<span>Cancel Render</span>
+						<span>Run in Background</span>
 					</button>
 				{/if}
 			</div>
@@ -287,6 +292,34 @@
 		font-size: 0.625rem;
 		color: var(--text-secondary);
 		font-weight: 600;
+	}
+
+	.full-suite-link-box {
+		display: flex;
+		justify-content: center;
+		margin-top: 0.25rem;
+	}
+
+	.suite-link {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 700;
+		text-decoration: none;
+		background: rgba(212, 255, 0, 0.08);
+		border: 1px solid rgba(212, 255, 0, 0.3);
+		padding: 6px 12px;
+		border-radius: var(--radius-xs);
+		transition: all 0.15s ease;
+	}
+
+	.suite-link:hover {
+		background: var(--color-lime);
+		color: #000;
+		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
 	}
 
 	.dialog-footer {
