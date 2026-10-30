@@ -34,7 +34,7 @@ export const BRAND: BrandConfig = {
 		{ label: 'Video Ingest', href: '/ingest', desc: 'Upload, Whisper audio & phoneme sync' }
 	],
 	stats: [
-		{ label: 'PROCESSING SPEED', value: '18.4x', unit: 'real-time', detail: 'NVENC hardware acceleration' },
+		{ label: 'PROCESSING SPEED', value: 'UP TO 12x', unit: 'NVENC', detail: 'Hardware GPU or Multi-core CPU' },
 		{ label: 'FACE TRACKING ACCURACY', value: '99.2%', unit: 'confidence', detail: 'Sub-millimeter bounding' },
 		{ label: 'AUDIO PHONEME DRIFT', value: '< 2.1', unit: 'ms', detail: 'Lip-sync locked captions' },
 		{ label: 'VIRAL HOOK RETENTION', value: '+42%', unit: 'avg lift', detail: 'Benchmark across 14M views' }

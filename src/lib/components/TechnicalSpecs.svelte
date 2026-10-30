@@ -4,15 +4,15 @@
 
 	const specsTable = [
 		{ category: 'INGESTION ENGINE', key: 'Source Video Formats', value: 'MP4, MOV, MKV, ProRes 422/HQ/4444, REDCODE RAW, Sony XAVC' },
-		{ category: 'INGESTION ENGINE', key: 'Max Input Resolution', value: '8192 × 4320 (8K DCI) up to 120 FPS' },
+		{ category: 'INGESTION ENGINE', key: 'Max Input Resolution', value: '4096 × 2160 (4K DCI) up to 60 FPS' },
 		{ category: 'INGESTION ENGINE', key: 'Color Management', value: 'ACES 1.3 / DCI-P3 / BT.709 / Apple Log / Sony S-Log3' },
 		{ category: 'AUDIO INTELLIGENCE', key: 'Transcription Model', value: 'Whisper-Large-v3-Turbo + Phoneme Aligner' },
-		{ category: 'AUDIO INTELLIGENCE', key: 'Acoustic Processing', value: '24-bit 96kHz PCM • High-pass / Spectral De-noise • Zero Clipping' },
+		{ category: 'AUDIO INTELLIGENCE', key: 'Acoustic Processing', value: '24-bit 48kHz PCM • High-pass / Spectral De-noise • Zero Clipping' },
 		{ category: 'AUDIO INTELLIGENCE', key: 'Speaker Diarization', value: 'PyAnnote 3.1 neural speaker embeddings (Up to 12 speakers)' },
 		{ category: 'COMPUTER VISION', key: 'Facial Landmark Mesh', value: '468-point 3D dense mesh with head-pose estimation' },
 		{ category: 'COMPUTER VISION', key: 'Reframing Curve', value: 'Cubic Hermite motion smoothing with gaze-direction prediction' },
 		{ category: 'EXPORT & DELIVERY', key: 'Aspect Ratios', value: '9:16 (Shorts/Reels), 1:1 (Square), 4:5 (Portrait), 16:9 (Cinema)' },
-		{ category: 'EXPORT & DELIVERY', key: 'Hardware Acceleration', value: 'NVIDIA NVENC Dual-Encoder / Apple VideoToolbox / Intel QuickSync' }
+		{ category: 'EXPORT & DELIVERY', key: 'Hardware Acceleration', value: 'NVIDIA NVENC (when verified) / CPU Multi-threaded Software' }
 	];
 </script>
 

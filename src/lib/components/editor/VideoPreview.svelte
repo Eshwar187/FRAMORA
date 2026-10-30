@@ -769,7 +769,7 @@
 			</div>
 
 			<div class="empty-telemetry-note">
-				<span>SUPPORTED: PRORES 422, H.264, H.265 (HEVC), AV1 • UP TO 8K 120FPS • DRAG & DROP ENABLED</span>
+				<span>SUPPORTED: PRORES 422, H.264, H.265 (HEVC), AV1 • UP TO 4K UHD 60FPS • DRAG & DROP ENABLED</span>
 			</div>
 		</div>
 	{/if}

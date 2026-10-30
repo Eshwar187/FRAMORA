@@ -19,6 +19,12 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
+# Python
+__pycache__/
+*.pyc
+backend/uploads/
+backend/renders/
+
 # System & Editor files
 .DS_Store
 Thumbs.db

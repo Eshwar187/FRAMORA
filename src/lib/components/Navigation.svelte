@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { BRAND } from '$lib/config/brand';
 	import Logo from './Logo.svelte';
-	import { ArrowUpRight, Menu, X, ChevronDown, Layers, Sparkles, Film, Type, Download, UploadCloud } from 'lucide-svelte';
+	import { ArrowUpRight, Menu, X, ChevronDown, Layers, Sparkles, Film, Type, Download, UploadCloud, Cpu } from 'lucide-svelte';
+	import { system } from '$lib/stores/systemStore.svelte';
+	import HardwareModal from '$lib/components/system/HardwareModal.svelte';
 
 	let mobileMenuOpen = $state(false);
 	let studiosDropdownOpen = $state(false);
@@ -129,6 +131,19 @@
 
 		<!-- Actions -->
 		<div class="nav-actions">
+			<button
+				type="button"
+				class="hw-nav-badge"
+				class:online={system.backendConnected}
+				class:hw-accel={system.isHardwareAccelerated}
+				onclick={() => system.openModal()}
+				title="Inspect Real System Hardware & Codec Capabilities"
+			>
+				<span class="hw-dot"></span>
+				<Cpu size={12} />
+				<span class="hw-text">{system.encoderLabel}</span>
+			</button>
+
 			<a href="/editor" class="btn-primary open-editor-btn" onclick={closeStudios}>
 				<span>Open Editor</span>
 				<ArrowUpRight size={16} strokeWidth={2.4} />
@@ -517,6 +532,52 @@
 		align-items: center;
 		gap: 0.75rem;
 		flex-shrink: 0;
+	}
+
+	.hw-nav-badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		padding: 4px 9px;
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		color: var(--text-secondary);
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		letter-spacing: 0.06em;
+		cursor: pointer;
+		transition: all 0.15s ease;
+		white-space: nowrap;
+	}
+
+	.hw-nav-badge:hover {
+		border-color: var(--border-medium);
+		color: var(--text-primary);
+		background: rgba(255, 255, 255, 0.06);
+	}
+
+	.hw-dot {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background: #888;
+	}
+
+	.hw-nav-badge.online .hw-dot {
+		background: var(--color-lime);
+		box-shadow: 0 0 6px var(--color-lime);
+	}
+
+	.hw-nav-badge.hw-accel {
+		border-color: rgba(212, 255, 0, 0.3);
+		color: var(--color-lime);
+	}
+
+	@media (max-width: 1080px) {
+		.hw-nav-badge {
+			display: none;
+		}
 	}
 
 	.open-editor-btn {

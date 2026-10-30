@@ -3,6 +3,7 @@
 	import { BRAND } from '$lib/config/brand';
 	import { exporter } from '$lib/stores/exportStore.svelte';
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { system } from '$lib/stores/systemStore.svelte';
 	import Logo from '$lib/components/Logo.svelte';
 	import ExportConfigPanel from '$lib/components/export/ExportConfigPanel.svelte';
 	import ExportJobRow from '$lib/components/export/ExportJobRow.svelte';
@@ -58,10 +59,16 @@
 		</div>
 
 		<div class="header-center">
-			<div class="hardware-spec-chip">
+			<button
+				type="button"
+				class="hardware-spec-chip"
+				class:hw-accel={system.isHardwareAccelerated}
+				onclick={() => system.openModal()}
+				title="Click to inspect real hardware detection matrix"
+			>
 				<Cpu size={13} class="chip-icon" />
-				<span>NVENC HARDWARE ACCELERATION • 18.4x REAL-TIME</span>
-			</div>
+				<span>{system.encoderLabel} • {system.isHardwareAccelerated ? 'GPU ACCELERATED' : 'SOFTWARE PIPELINE'}</span>
+			</button>
 		</div>
 
 		<div class="header-right">

@@ -101,7 +101,7 @@ export const DEMO_PROJECTS: DemoProject[] = [
 		title: 'MKBHD — The Industrial Design of Modern Optics',
 		channel: 'Studio Tech Review • Reel 44',
 		rawDuration: '00:32:41',
-		sourceResolution: '4096x2160 • RED Monstro 8K',
+		sourceResolution: '3840x2160 • 4K Master',
 		viralScore: 94.7,
 		highlightTimecode: '00:03:52 — 00:04:36',
 		hookSummary: 'Physical macro teardown with sudden acoustic pause and micro-reveal.',

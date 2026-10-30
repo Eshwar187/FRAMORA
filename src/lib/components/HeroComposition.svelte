@@ -54,15 +54,15 @@
 	<div class="canvas-telemetry">
 		<div class="telemetry-item">
 			<span class="mono-label">SOURCE:</span>
-			<span class="mono-val">RED MONSTRO 8K RAW</span>
+			<span class="mono-val">PRORES 422 4K MASTER</span>
 		</div>
 		<div class="telemetry-item">
 			<span class="mono-label">ASPECT:</span>
 			<span class="mono-val">16:9 &rarr; 9:16 PUNCH-IN</span>
 		</div>
 		<div class="telemetry-item">
-			<span class="mono-label">LATENCY:</span>
-			<span class="mono-val accent">14.2ms GPU SYNC</span>
+			<span class="mono-label">PIPELINE:</span>
+			<span class="mono-val accent">MULTI-THREADED SYNC</span>
 		</div>
 		<div class="telemetry-item hide-mobile">
 			<span class="mono-label">COLOR:</span>

@@ -2,6 +2,7 @@
 	import { editor } from '$lib/stores/editorStore.svelte';
 	import { tour } from '$lib/stores/tourStore.svelte';
 	import { ingest } from '$lib/stores/ingestStore.svelte';
+	import { system } from '$lib/stores/systemStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
 	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame, Type } from 'lucide-svelte';
@@ -134,10 +135,17 @@
 			<span>MEDIA BIN</span>
 		</button>
 
-		<div class="cluster-pill" title="Hardware NVENC Acceleration Ready">
+		<button
+			type="button"
+			class="cluster-pill"
+			class:hw-accel={system.isHardwareAccelerated}
+			class:offline={!system.backendConnected}
+			onclick={() => system.openModal()}
+			title="Active Video Encoder & Hardware Matrix (Click to inspect)"
+		>
 			<span class="pulse-dot"></span>
-			<span class="pill-text">NVENC READY</span>
-		</div>
+			<span class="pill-text">{system.encoderLabel}</span>
+		</button>
 
 		<button
 			type="button"
@@ -430,14 +438,36 @@
 		align-items: center;
 		gap: 0.4rem;
 		font-family: var(--font-mono);
-		font-size: 0.5625rem;
-		color: var(--text-muted);
+		font-size: 0.6rem;
+		color: var(--text-secondary);
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid var(--border-subtle);
+		padding: 3px 8px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.15s ease;
+		white-space: nowrap;
+	}
+
+	.cluster-pill:hover {
+		border-color: var(--border-medium);
+		color: var(--text-primary);
+		background: rgba(255, 255, 255, 0.06);
+	}
+
+	.cluster-pill.hw-accel {
+		border-color: rgba(212, 255, 0, 0.3);
+		color: var(--color-lime);
 	}
 
 	.pulse-dot {
 		width: 5px;
 		height: 5px;
 		border-radius: 50%;
+		background: #888;
+	}
+
+	.cluster-pill.hw-accel .pulse-dot {
 		background: var(--color-lime);
 		box-shadow: 0 0 6px var(--color-lime);
 	}

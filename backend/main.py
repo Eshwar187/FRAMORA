@@ -7,6 +7,11 @@ from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, s
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+try:
+    from capabilities import get_system_capabilities, SystemCapabilities
+except ImportError:
+    from .capabilities import get_system_capabilities, SystemCapabilities
+
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
 # ---------------------------------------------------------------------------
@@ -928,6 +933,19 @@ def download_render_zip(zip_id: str):
         media_type="application/zip",
         filename=f"FRAMORA_EXPORT_BATCH_{zip_id}.zip"
     )
+
+# ---------------------------------------------------------------------------
+# System Hardware & Video-Processing Capability Endpoints
+# ---------------------------------------------------------------------------
+@app.get("/api/system/capabilities", response_model=SystemCapabilities)
+def read_system_capabilities():
+    """Detects and returns actual system hardware and video-processing capabilities."""
+    return get_system_capabilities()
+
+@app.post("/api/system/capabilities/refresh", response_model=SystemCapabilities)
+def refresh_system_capabilities():
+    """Forces an immediate re-evaluation of hardware, encoders, and system specs."""
+    return get_system_capabilities()
 
 if __name__ == "__main__":
     import uvicorn

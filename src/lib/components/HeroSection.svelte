@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { BRAND } from '$lib/config/brand';
+	import { system } from '$lib/stores/systemStore.svelte';
 	import HeroComposition from './HeroComposition.svelte';
 	import { ArrowRight, Terminal, Cpu, Play, Sparkles } from 'lucide-svelte';
 </script>
@@ -17,12 +18,12 @@
 			</div>
 			<div class="eyebrow-divider">•</div>
 			<div class="eyebrow-item">
-				<span class="eyebrow-text">8K SOURCE INGEST</span>
+				<span class="eyebrow-text">4K / HD SOURCE INGEST</span>
 			</div>
 			<div class="eyebrow-divider">•</div>
 			<div class="eyebrow-item highlight">
 				<span class="live-dot"></span>
-				<span class="eyebrow-text">ZERO-LATENCY CROPPING</span>
+				<span class="eyebrow-text">DYNAMIC SPEAKER FRAMING</span>
 			</div>
 		</div>
 
@@ -55,7 +56,15 @@
 
 			<div class="cta-telemetry">
 				<span class="telemetry-pill">NO CREDIT CARD</span>
-				<span class="telemetry-pill">GPU ACCELERATED</span>
+				<button
+					type="button"
+					class="telemetry-pill hw-detect-btn"
+					onclick={() => system.openModal()}
+					title="Click to inspect real hardware detection"
+				>
+					<span class="hw-mini-dot" class:lime={system.isHardwareAccelerated}></span>
+					<span>{system.encoderLabel}</span>
+				</button>
 				<span class="telemetry-pill highlight">9:16 READY</span>
 			</div>
 		</div>
@@ -254,6 +263,34 @@
 
 	.telemetry-pill.highlight {
 		color: var(--color-lime);
+	}
+
+	.hw-detect-btn {
+		background: none;
+		border: none;
+		border-left: 1px solid var(--border-subtle);
+		padding: 0 0 0 0.65rem;
+		cursor: pointer;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		transition: color 0.15s ease;
+	}
+
+	.hw-detect-btn:hover {
+		color: var(--color-lime);
+	}
+
+	.hw-mini-dot {
+		width: 4px;
+		height: 4px;
+		border-radius: 50%;
+		background: #888;
+	}
+
+	.hw-mini-dot.lime {
+		background: var(--color-lime);
+		box-shadow: 0 0 4px var(--color-lime);
 	}
 
 	@media (max-width: 768px) {
