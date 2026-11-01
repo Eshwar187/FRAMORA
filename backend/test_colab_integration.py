@@ -9,10 +9,14 @@ Tests:
 """
 
 import os
+import sys
 import unittest
 from unittest.mock import patch
 import tempfile
 import shutil
+
+# Ensure backend module is in path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from ass_generator import (
     hex_to_ass_color,
@@ -79,7 +83,7 @@ class TestAssGenerator(unittest.TestCase):
 
     def test_write_ass_file(self):
         tokens = [{"word": "Test", "start": 0.0, "end": 0.5}]
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(__file__)) as tmpdir:
             out_file = os.path.join(tmpdir, "test.ass")
             written = write_ass_file(out_file, tokens)
             self.assertTrue(os.path.exists(written))
@@ -160,7 +164,7 @@ class TestRenderEngine(unittest.TestCase):
 
     @patch("shutil.which", return_value=None)
     def test_execute_ffmpeg_render_container_fallback(self, mock_which):
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(__file__)) as tmpdir:
             out_mp4 = os.path.join(tmpdir, "render_test.mp4")
             success, msg = execute_ffmpeg_render(
                 input_video="dummy.mp4",
@@ -176,7 +180,7 @@ class TestRenderEngine(unittest.TestCase):
         real_video = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "new_validation_video.mp4"))
         if not os.path.exists(real_video) or not shutil.which("ffmpeg"):
             self.skipTest("Real validation video or FFmpeg binary not available")
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(__file__)) as tmpdir:
             out_mp4 = os.path.join(tmpdir, "real_render_test.mp4")
             success, msg = execute_ffmpeg_render(
                 input_video=real_video,

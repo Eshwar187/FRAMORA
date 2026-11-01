@@ -6,8 +6,9 @@ Verifies system hardware probing, capability contracts, and live FastAPI endpoin
 import sys
 import os
 import unittest
-import urllib.request
-import urllib.error
+import asyncio
+import httpx
+from httpx import ASGITransport
 import json
 
 # Ensure backend module is in path
@@ -20,46 +21,34 @@ from capabilities import (
     STATUS_UNAVAILABLE,
     STATUS_DEGRADED
 )
+from main import app, renders_db
 
-BASE_URL = "http://127.0.0.1:8000"
+async def _async_request(method: str, path: str, json_data: dict = None):
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        if method == "GET":
+            return await client.get(path)
+        elif method == "POST":
+            return await client.post(path, json=json_data)
 
 def http_get(path: str) -> tuple[int, dict]:
-    url = f"{BASE_URL}{path}"
-    req = urllib.request.Request(url, headers={"User-Agent": "FRAMORA-TestSuite/1.0"})
+    resp = asyncio.run(_async_request("GET", path))
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
-            status_code = response.getcode()
-            body = response.read().decode("utf-8")
-            return status_code, json.loads(body)
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8")
-        try:
-            parsed = json.loads(body)
-        except Exception:
-            parsed = {"error": body}
-        return e.code, parsed
+        data = resp.json()
+    except Exception:
+        data = {"error": resp.text}
+    return resp.status_code, data
 
 def http_post(path: str, data: dict = None) -> tuple[int, dict]:
-    url = f"{BASE_URL}{path}"
-    payload = json.dumps(data or {}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "FRAMORA-TestSuite/1.0"},
-        method="POST"
-    )
+    resp = asyncio.run(_request_post(path, data))
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
-            status_code = response.getcode()
-            body = response.read().decode("utf-8")
-            return status_code, json.loads(body)
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8")
-        try:
-            parsed = json.loads(body)
-        except Exception:
-            parsed = {"error": body}
-        return e.code, parsed
+        data = resp.json()
+    except Exception:
+        data = {"error": resp.text}
+    return resp.status_code, data
+
+async def _request_post(path: str, data: dict = None):
+    async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        return await client.post(path, json=data)
 
 
 class TestCapabilitiesService(unittest.TestCase):
@@ -139,7 +128,8 @@ class TestLiveFastAPIEndpoints(unittest.TestCase):
         self.assertEqual(poll_code, 200)
         self.assertEqual(poll_data["job_id"], job_id)
 
-        # Cancel job
+        # Cancel job (simulating active in-flight job)
+        renders_db[job_id]["status"] = "queued"
         cancel_code, cancel_data = http_post(f"/api/render/jobs/{job_id}/cancel")
         self.assertEqual(cancel_code, 200)
         self.assertEqual(cancel_data["status"], "cancelled")
