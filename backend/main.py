@@ -12,6 +12,49 @@ try:
 except ImportError:
     from .capabilities import get_system_capabilities, SystemCapabilities
 
+try:
+    from db.init_db import init_database
+    from db.session import get_session, transactional_session
+    from db.repository import TimelineRepository, RenderJobRepository, MediaAssetRepository
+    from db.schemas import (
+        ProjectCreateRequest,
+        ProjectResponse,
+        SequenceSnapshot,
+        OperationBatchRequest,
+        OperationBatchResponse,
+        RenderJobResponse,
+        ProjectVersionSummary,
+        TimelineSaveRequest,
+        VersionRestoreResponse,
+        MediaAssetCreateRequest,
+        MediaAssetResponse,
+        MediaRepresentationCreateRequest,
+        TranscriptWordSchema,
+        TranscriptWordsBatchRequest,
+        TranscriptSearchResult
+    )
+except ImportError:
+    from .db.init_db import init_database
+    from .db.session import get_session, transactional_session
+    from .db.repository import TimelineRepository, RenderJobRepository, MediaAssetRepository
+    from .db.schemas import (
+        ProjectCreateRequest,
+        ProjectResponse,
+        SequenceSnapshot,
+        OperationBatchRequest,
+        OperationBatchResponse,
+        RenderJobResponse,
+        ProjectVersionSummary,
+        TimelineSaveRequest,
+        VersionRestoreResponse,
+        MediaAssetCreateRequest,
+        MediaAssetResponse,
+        MediaRepresentationCreateRequest,
+        TranscriptWordSchema,
+        TranscriptWordsBatchRequest,
+        TranscriptSearchResult
+    )
+
 from ass_generator import generate_ass_content, write_ass_file
 from highlight_detector import generate_candidate_clips_from_segments
 from transcription import transcribe_video, load_colab_pipeline_transcript
@@ -43,6 +86,25 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.on_event("startup")
+def startup_db_init():
+    """Initializes the relational database layer on application startup."""
+    try:
+        init_database()
+    except Exception as e:
+        print(f"[Warning] Database initialization error: {e}")
+
+@app.get("/", tags=["Health"])
+def root_status():
+    """Root platform status endpoint resolving the previous 404."""
+    return {
+        "service": "FRAMORA AI Video Creation & Editing Platform",
+        "status": "online",
+        "version": "2.0.0",
+        "docs_url": "/docs",
+        "openapi_url": "/openapi.json"
+    }
 
 # ---------------------------------------------------------------------------
 # Typed Data Models
@@ -1042,6 +1104,308 @@ def read_system_capabilities():
 def refresh_system_capabilities():
     """Forces an immediate re-evaluation of hardware, encoders, and system specs."""
     return get_system_capabilities()
+
+# ---------------------------------------------------------------------------
+# V2 Canonical Project & Timeline Endpoints (Phase 2A Data Foundation)
+# ---------------------------------------------------------------------------
+@app.post("/api/v2/projects", response_model=ProjectResponse, tags=["V2 Projects"])
+def create_canonical_project(req: ProjectCreateRequest):
+    """Creates a new project with baseline sequence, default tracks, and Version 1 snapshot."""
+    with transactional_session() as session:
+        proj = TimelineRepository.create_project(
+            session=session,
+            title=req.title,
+            fps_numerator=req.fps_numerator,
+            fps_denominator=req.fps_denominator,
+            width=req.width,
+            height=req.height
+        )
+        snapshot = TimelineRepository.get_sequence_snapshot(session, proj.id)
+        return ProjectResponse(
+            id=proj.id,
+            title=proj.title,
+            current_version_number=proj.current_version_number,
+            created_at=proj.created_at,
+            updated_at=proj.updated_at,
+            sequence=snapshot
+        )
+
+@app.get("/api/v2/projects", response_model=List[ProjectResponse], tags=["V2 Projects"])
+def list_canonical_projects(limit: int = 50, offset: int = 0):
+    """Lists all active projects with their current version snapshot."""
+    session = get_session()
+    try:
+        projects = TimelineRepository.list_projects(session, limit=limit, offset=offset)
+        res = []
+        for p in projects:
+            snapshot = TimelineRepository.get_sequence_snapshot(session, p.id)
+            res.append(
+                ProjectResponse(
+                    id=p.id,
+                    title=p.title,
+                    current_version_number=p.current_version_number,
+                    created_at=p.created_at,
+                    updated_at=p.updated_at,
+                    sequence=snapshot
+                )
+            )
+        return res
+    finally:
+        session.close()
+
+@app.get("/api/v2/projects/{project_id}", response_model=ProjectResponse, tags=["V2 Projects"])
+def get_canonical_project(project_id: str):
+    """Retrieves project details and its current active timeline snapshot."""
+    session = get_session()
+    try:
+        proj = TimelineRepository.get_project(session, project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        snapshot = TimelineRepository.get_sequence_snapshot(session, project_id)
+        return ProjectResponse(
+            id=proj.id,
+            title=proj.title,
+            current_version_number=proj.current_version_number,
+            created_at=proj.created_at,
+            updated_at=proj.updated_at,
+            sequence=snapshot
+        )
+    finally:
+        session.close()
+
+@app.get("/api/v2/projects/{project_id}/versions", response_model=List[ProjectVersionSummary], tags=["V2 Projects"])
+def list_canonical_project_versions(project_id: str):
+    """Lists all immutable version checkpoints in the project's append-only ledger."""
+    session = get_session()
+    try:
+        proj = TimelineRepository.get_project(session, project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        versions = TimelineRepository.list_project_versions(session, project_id)
+        return [
+            ProjectVersionSummary(
+                id=v.id,
+                project_id=v.project_id,
+                version_number=v.version_number,
+                parent_version_id=v.parent_version_id,
+                created_by=v.created_by,
+                change_summary=v.change_summary,
+                created_at=v.created_at
+            )
+            for v in versions
+        ]
+    finally:
+        session.close()
+
+@app.post("/api/v2/projects/{project_id}/versions/{version_number}/restore", response_model=VersionRestoreResponse, tags=["V2 Projects"])
+def restore_canonical_version_checkpoint(project_id: str, version_number: int):
+    """
+    Restores timeline state to an earlier version checkpoint.
+    Appends a new immutable version N+1 preserving full ledger integrity.
+    """
+    with transactional_session() as session:
+        try:
+            proj, new_v, snap = TimelineRepository.restore_version_checkpoint(
+                session=session,
+                project_id=project_id,
+                target_version_number=version_number
+            )
+            return VersionRestoreResponse(
+                status="restored",
+                restored_from_version=version_number,
+                new_version_number=new_v.version_number,
+                new_version_id=new_v.id,
+                sequence=snap
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+@app.get("/api/v2/projects/{project_id}/timeline", response_model=SequenceSnapshot, tags=["V2 Timeline"])
+def get_canonical_timeline(project_id: str, version: Optional[int] = None):
+    """Retrieves the frozen sequence snapshot at a specific version (or current active version)."""
+    session = get_session()
+    try:
+        snapshot = TimelineRepository.get_sequence_snapshot(session, project_id, version_number=version)
+        if not snapshot:
+            raise HTTPException(status_code=404, detail="Sequence snapshot not found for requested version")
+        return snapshot
+    finally:
+        session.close()
+
+@app.post("/api/v2/projects/{project_id}/timeline/save", response_model=ProjectResponse, tags=["V2 Timeline"])
+def save_canonical_timeline(project_id: str, req: TimelineSaveRequest):
+    """
+    Atomically saves full timeline state as a new immutable project version.
+    Synchronizes sequence, tracks, and clips in the relational schema.
+    """
+    with transactional_session() as session:
+        try:
+            proj, new_version = TimelineRepository.save_timeline_state(
+                session=session,
+                project_id=project_id,
+                snapshot=req.snapshot,
+                change_summary=req.change_summary,
+                created_by=req.created_by
+            )
+            snapshot = TimelineRepository.get_sequence_snapshot(session, project_id)
+            return ProjectResponse(
+                id=proj.id,
+                title=proj.title,
+                current_version_number=proj.current_version_number,
+                created_at=proj.created_at,
+                updated_at=proj.updated_at,
+                sequence=snapshot
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+@app.post("/api/v2/projects/{project_id}/timeline/operations", response_model=OperationBatchResponse, tags=["V2 Timeline"])
+def apply_canonical_operations(project_id: str, req: OperationBatchRequest):
+    """
+    Applies an atomic batch of timeline operations.
+    Validates idempotency, checks optimistic version lock, creates a new immutable version,
+    and returns the updated sequence snapshot.
+    """
+    with transactional_session() as session:
+        resp = TimelineRepository.apply_operation_batch(session, project_id, req)
+        if resp.status == "conflict":
+            raise HTTPException(status_code=409, detail=resp.conflict_reason)
+        return resp
+
+# ---------------------------------------------------------------------------
+# V2 Media Asset Persistence Endpoints
+# ---------------------------------------------------------------------------
+@app.post("/api/v2/projects/{project_id}/assets", response_model=MediaAssetResponse, tags=["V2 Media Assets"])
+def create_canonical_media_asset(project_id: str, req: MediaAssetCreateRequest):
+    """Registers an authoritative media asset with native stream timebases."""
+    with transactional_session() as session:
+        proj = TimelineRepository.get_project(session, project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        asset = MediaAssetRepository.create_media_asset(
+            session=session,
+            project_id=project_id,
+            original_filename=req.original_filename,
+            content_sha256=req.content_sha256,
+            file_size_bytes=req.file_size_bytes,
+            duration_seconds=req.duration_seconds,
+            width=req.width,
+            height=req.height,
+            fps_num=req.fps_num,
+            fps_den=req.fps_den,
+            video_stream_timebase_num=req.video_stream_timebase_num,
+            video_stream_timebase_den=req.video_stream_timebase_den,
+            audio_stream_timebase_num=req.audio_stream_timebase_num,
+            audio_stream_timebase_den=req.audio_stream_timebase_den,
+            audio_sample_rate=req.audio_sample_rate,
+            audio_channels=req.audio_channels,
+            has_alpha=req.has_alpha
+        )
+        return MediaAssetResponse(
+            id=asset.id,
+            project_id=asset.project_id,
+            original_filename=asset.original_filename,
+            content_sha256=asset.content_sha256,
+            file_size_bytes=asset.file_size_bytes,
+            duration_seconds=asset.duration_seconds,
+            width=asset.width,
+            height=asset.height,
+            fps_num=asset.fps_num,
+            fps_den=asset.fps_den,
+            indexing_status=asset.indexing_status,
+            created_at=asset.created_at,
+            representations=[]
+        )
+
+@app.get("/api/v2/projects/{project_id}/assets", response_model=List[MediaAssetResponse], tags=["V2 Media Assets"])
+def list_canonical_media_assets(project_id: str):
+    """Lists all active media assets and their representations for a project."""
+    session = get_session()
+    try:
+        proj = TimelineRepository.get_project(session, project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        assets = MediaAssetRepository.get_project_assets(session, project_id)
+        res = []
+        for a in assets:
+            reps = [
+                {
+                    "id": r.id,
+                    "representation_type": r.representation_type,
+                    "storage_uri": r.storage_uri,
+                    "file_size_bytes": r.file_size_bytes,
+                    "checksum_sha256": r.checksum_sha256,
+                    "codec": r.codec,
+                    "is_ready": r.is_ready
+                }
+                for r in a.representations
+            ]
+            res.append(
+                MediaAssetResponse(
+                    id=a.id,
+                    project_id=a.project_id,
+                    original_filename=a.original_filename,
+                    content_sha256=a.content_sha256,
+                    file_size_bytes=a.file_size_bytes,
+                    duration_seconds=a.duration_seconds,
+                    width=a.width,
+                    height=a.height,
+                    fps_num=a.fps_num,
+                    fps_den=a.fps_den,
+                    indexing_status=a.indexing_status,
+                    created_at=a.created_at,
+                    representations=reps
+                )
+            )
+        return res
+    finally:
+        session.close()
+
+@app.post("/api/v2/projects/{project_id}/assets/{asset_id}/representations", tags=["V2 Media Assets"])
+def add_canonical_representation(project_id: str, asset_id: str, req: MediaRepresentationCreateRequest):
+    """Adds a derived representation (proxy, waveform, thumbnail) to an asset."""
+    with transactional_session() as session:
+        asset = MediaAssetRepository.get_media_asset(session, asset_id)
+        if not asset or asset.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Media asset not found in this project")
+        rep = MediaAssetRepository.add_representation(
+            session=session,
+            asset_id=asset_id,
+            representation_type=req.representation_type,
+            storage_uri=req.storage_uri,
+            file_size_bytes=req.file_size_bytes,
+            checksum_sha256=req.checksum_sha256,
+            width=req.width,
+            height=req.height,
+            codec=req.codec,
+            is_ready=req.is_ready
+        )
+        return {"status": "created", "representation_id": rep.id}
+
+@app.post("/api/v2/projects/{project_id}/assets/{asset_id}/transcript-words", tags=["V2 Media Assets"])
+def add_canonical_transcript_words(project_id: str, asset_id: str, req: TranscriptWordsBatchRequest):
+    """Persists transcript word tokens anchored in source audio stream PTS."""
+    with transactional_session() as session:
+        asset = MediaAssetRepository.get_media_asset(session, asset_id)
+        if not asset or asset.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Media asset not found in this project")
+        words_data = [w.model_dump() for w in req.words]
+        count = MediaAssetRepository.add_transcript_words(session, asset_id, words_data)
+        return {"status": "persisted", "word_count": count}
+
+@app.get("/api/v2/projects/{project_id}/transcript/search", response_model=List[TranscriptSearchResult], tags=["V2 Media Assets"])
+def search_canonical_transcript(project_id: str, q: str):
+    """Searches transcript words anchored in audio stream PTS, calculating exact seconds bounds."""
+    if not q or not q.strip():
+        return []
+    session = get_session()
+    try:
+        proj = TimelineRepository.get_project(session, project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return MediaAssetRepository.search_transcript_words(session, project_id, q.strip())
+    finally:
+        session.close()
 
 if __name__ == "__main__":
     import uvicorn

@@ -22,8 +22,12 @@ pnpm-debug.log*
 # Python
 __pycache__/
 *.pyc
+.pytest_cache/
 backend/uploads/
 backend/renders/
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm
 
 # System & Editor files
 .DS_Store
