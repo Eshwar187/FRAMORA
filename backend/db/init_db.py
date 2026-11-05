@@ -23,7 +23,8 @@ try:
         TimelineOperation,
         TimelineMutationLog,
         UploadSession,
-        RenderJob
+        RenderJob,
+        MediaProcessingJob
     )
 except ImportError:
     from config import engine, Base
@@ -45,7 +46,8 @@ except ImportError:
         TimelineOperation,
         TimelineMutationLog,
         UploadSession,
-        RenderJob
+        RenderJob,
+        MediaProcessingJob
     )
 
 def init_database():

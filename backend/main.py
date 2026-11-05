@@ -3,8 +3,9 @@ import time
 import uuid
 import asyncio
 from typing import Dict, List, Optional
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 try:
@@ -15,7 +16,12 @@ except ImportError:
 try:
     from db.init_db import init_database
     from db.session import get_session, transactional_session
-    from db.repository import TimelineRepository, RenderJobRepository, MediaAssetRepository
+    from db.repository import (
+        TimelineRepository,
+        RenderJobRepository,
+        MediaAssetRepository,
+        MediaProcessingJobRepository
+    )
     from db.schemas import (
         ProjectCreateRequest,
         ProjectResponse,
@@ -31,12 +37,20 @@ try:
         MediaRepresentationCreateRequest,
         TranscriptWordSchema,
         TranscriptWordsBatchRequest,
-        TranscriptSearchResult
+        TranscriptSearchResult,
+        MediaJobResponse,
+        MediaJobSubmitResponse,
+        WorkerHealthResponse
     )
 except ImportError:
     from .db.init_db import init_database
     from .db.session import get_session, transactional_session
-    from .db.repository import TimelineRepository, RenderJobRepository, MediaAssetRepository
+    from .db.repository import (
+        TimelineRepository,
+        RenderJobRepository,
+        MediaAssetRepository,
+        MediaProcessingJobRepository
+    )
     from .db.schemas import (
         ProjectCreateRequest,
         ProjectResponse,
@@ -52,13 +66,25 @@ except ImportError:
         MediaRepresentationCreateRequest,
         TranscriptWordSchema,
         TranscriptWordsBatchRequest,
-        TranscriptSearchResult
+        TranscriptSearchResult,
+        MediaJobResponse,
+        MediaJobSubmitResponse,
+        WorkerHealthResponse
     )
 
 from ass_generator import generate_ass_content, write_ass_file
 from highlight_detector import generate_candidate_clips_from_segments
 from transcription import transcribe_video, load_colab_pipeline_transcript
 from render_engine import execute_ffmpeg_render
+
+try:
+    from worker.celery_app import celery_app, get_worker_health
+    from worker.media_tasks import process_media_asset_pipeline
+    from ws_manager import ws_manager, notify_job_progress_sync
+except ImportError:
+    from .worker.celery_app import celery_app, get_worker_health
+    from .worker.media_tasks import process_media_asset_pipeline
+    from .ws_manager import ws_manager, notify_job_progress_sync
 
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
@@ -72,6 +98,8 @@ UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 RENDER_OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "renders")
 os.makedirs(RENDER_OUTPUT_DIR, exist_ok=True)
+STORAGE_DIR = os.path.join(os.path.dirname(__file__), "storage")
+os.makedirs(STORAGE_DIR, exist_ok=True)
 
 app = FastAPI(
     title="FRAMORA Video Ingestion Engine API",
@@ -86,6 +114,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.mount("/storage", StaticFiles(directory=STORAGE_DIR), name="storage")
 
 @app.on_event("startup")
 def startup_db_init():
@@ -105,6 +135,33 @@ def root_status():
         "docs_url": "/docs",
         "openapi_url": "/openapi.json"
     }
+
+@app.get("/api/worker/health", response_model=WorkerHealthResponse, tags=["Worker Health"])
+def worker_health():
+    """Returns Celery and Redis worker connection health, concurrency, and task queue status."""
+    return WorkerHealthResponse(**get_worker_health())
+
+@app.websocket("/ws/projects/{project_id}")
+async def websocket_project_progress(websocket: WebSocket, project_id: str):
+    """
+    Project-scoped WebSocket endpoint streaming real-time progress events
+    for background media processing and rendering jobs.
+    """
+    await ws_manager.connect(project_id, websocket)
+    try:
+        await websocket.send_json({
+            "type": "connection_established",
+            "project_id": project_id,
+            "status": "connected"
+        })
+        while True:
+            msg = await websocket.receive_text()
+            if msg == "ping":
+                await websocket.send_text("pong")
+    except WebSocketDisconnect:
+        await ws_manager.disconnect(project_id, websocket)
+    except Exception:
+        await ws_manager.disconnect(project_id, websocket)
 
 # ---------------------------------------------------------------------------
 # Typed Data Models
@@ -469,7 +526,10 @@ async def upload_video(
     try:
         with open(dest_path, "wb") as buffer:
             while True:
-                chunk = await file.read(chunk_size)
+                if hasattr(file, "file") and hasattr(file.file, "read"):
+                    chunk = file.file.read(chunk_size)
+                else:
+                    chunk = await file.read(chunk_size)
                 if not chunk:
                     break
                 total_bytes += len(chunk)
@@ -1406,6 +1466,230 @@ def search_canonical_transcript(project_id: str, q: str):
         return MediaAssetRepository.search_transcript_words(session, project_id, q.strip())
     finally:
         session.close()
+
+# ---------------------------------------------------------------------------
+# V2 Background Workers & Asynchronous Media Processing Endpoints (Phase 2B)
+# ---------------------------------------------------------------------------
+@app.post("/api/v2/projects/{project_id}/assets/upload", response_model=MediaJobSubmitResponse, status_code=status.HTTP_202_ACCEPTED, tags=["V2 Media Processing"])
+def upload_project_asset(
+    project_id: str,
+    file: UploadFile = File(...)
+):
+    """
+    Accepts raw media upload for a project, registers authoritative MediaAsset,
+    creates persistent MediaProcessingJob in PostgreSQL, and dispatches Celery background processing.
+    Returns job_id and asset_id immediately without blocking.
+    """
+    session = get_session()
+    try:
+        proj = TimelineRepository.get_project(session, project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail="Project not found")
+    finally:
+        session.close()
+
+    ext = os.path.splitext(file.filename)[1].lower() if file.filename else ""
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported format '{ext}'. Supported formats: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+        )
+
+    asset_id = str(uuid.uuid4())
+    job_id = str(uuid.uuid4())
+    safe_name = os.path.basename(file.filename or f"video_{asset_id[:8]}.mp4")
+    dest_path = os.path.join(UPLOAD_DIR, f"{job_id}_{safe_name}")
+
+    total_bytes = 0
+    chunk_size = 1024 * 1024
+    try:
+        with open(dest_path, "wb") as buffer:
+            while True:
+                if hasattr(file, "file") and hasattr(file.file, "read"):
+                    chunk = file.file.read(chunk_size)
+                else:
+                    chunk = file.read(chunk_size)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_SIZE_BYTES:
+                    buffer.close()
+                    if os.path.exists(dest_path):
+                        os.remove(dest_path)
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_SIZE_MB}MB."
+                    )
+                buffer.write(chunk)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise HTTPException(status_code=500, detail=f"Failed to save upload: {str(exc)}")
+
+    if total_bytes == 0:
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
+
+    import hashlib
+    h = hashlib.sha256()
+    with open(dest_path, "rb") as f:
+        while c := f.read(65536):
+            h.update(c)
+    file_sha256 = h.hexdigest()
+
+    with transactional_session() as s:
+        asset = MediaAssetRepository.create_media_asset(
+            session=s,
+            project_id=project_id,
+            original_filename=safe_name,
+            content_sha256=file_sha256,
+            file_size_bytes=total_bytes,
+            duration_seconds=0.0
+        )
+        MediaAssetRepository.add_representation(
+            session=s,
+            asset_id=asset.id,
+            representation_type="original",
+            storage_uri=dest_path,
+            file_size_bytes=total_bytes,
+            checksum_sha256=file_sha256,
+            is_ready=True
+        )
+        job = MediaProcessingJobRepository.create_job(
+            session=s,
+            project_id=project_id,
+            asset_id=asset.id,
+            job_type="ingest_pipeline"
+        )
+        assigned_job_id = job.id
+        assigned_asset_id = asset.id
+
+    task = process_media_asset_pipeline.delay(assigned_job_id, project_id, assigned_asset_id, dest_path)
+    with transactional_session() as s:
+        j = MediaProcessingJobRepository.get_job(s, assigned_job_id)
+        if j:
+            j.celery_task_id = task.id
+
+    return MediaJobSubmitResponse(
+        job_id=assigned_job_id,
+        project_id=project_id,
+        asset_id=assigned_asset_id,
+        status="queued",
+        message="Upload received and background media processing job queued."
+    )
+
+@app.get("/api/v2/projects/{project_id}/jobs/{job_id}", response_model=MediaJobResponse, tags=["V2 Media Processing"])
+def get_media_processing_job(project_id: str, job_id: str):
+    """Retrieves authoritative persistent status and stage for an asynchronous media job."""
+    session = get_session()
+    try:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job or job.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Media processing job not found")
+        return MediaJobResponse(
+            id=job.id,
+            project_id=job.project_id,
+            asset_id=job.asset_id,
+            job_type=job.job_type,
+            status=job.status,
+            progress_percent=job.progress_percent,
+            current_stage=job.current_stage,
+            celery_task_id=job.celery_task_id,
+            error_message=job.error_message,
+            retry_count=job.retry_count,
+            max_retries=job.max_retries,
+            logs=job.logs_json,
+            result=job.result_json,
+            created_at=job.created_at,
+            updated_at=job.updated_at,
+            completed_at=job.completed_at
+        )
+    finally:
+        session.close()
+
+@app.get("/api/v2/projects/{project_id}/jobs", response_model=List[MediaJobResponse], tags=["V2 Media Processing"])
+def list_media_processing_jobs(project_id: str, limit: int = 50):
+    """Lists persistent media processing jobs for a project."""
+    session = get_session()
+    try:
+        jobs = MediaProcessingJobRepository.list_jobs(session, project_id, limit=limit)
+        return [
+            MediaJobResponse(
+                id=j.id,
+                project_id=j.project_id,
+                asset_id=j.asset_id,
+                job_type=j.job_type,
+                status=j.status,
+                progress_percent=j.progress_percent,
+                current_stage=j.current_stage,
+                celery_task_id=j.celery_task_id,
+                error_message=j.error_message,
+                retry_count=j.retry_count,
+                max_retries=j.max_retries,
+                logs=j.logs_json,
+                result=j.result_json,
+                created_at=j.created_at,
+                updated_at=j.updated_at,
+                completed_at=j.completed_at
+            )
+            for j in jobs
+        ]
+    finally:
+        session.close()
+
+@app.post("/api/v2/projects/{project_id}/jobs/{job_id}/cancel", tags=["V2 Media Processing"])
+def cancel_media_processing_job(project_id: str, job_id: str):
+    """Requests cancellation of an in-flight media processing job."""
+    with transactional_session() as session:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job or job.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Media processing job not found")
+        if job.status == "completed":
+            raise HTTPException(status_code=400, detail="Cannot cancel a completed job")
+
+        if job.celery_task_id:
+            try:
+                celery_app.control.revoke(job.celery_task_id, terminate=True)
+            except Exception:
+                pass
+
+        MediaProcessingJobRepository.cancel_job(session, job_id)
+        return {"status": "cancelled", "job_id": job_id}
+
+@app.post("/api/v2/projects/{project_id}/jobs/{job_id}/retry", tags=["V2 Media Processing"])
+def retry_media_processing_job(project_id: str, job_id: str):
+    """Retries an eligible failed or cancelled media processing job."""
+    with transactional_session() as session:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job or job.project_id != project_id:
+            raise HTTPException(status_code=404, detail="Media processing job not found")
+        if job.status not in ("failed", "cancelled"):
+            raise HTTPException(status_code=400, detail=f"Job in status '{job.status}' cannot be retried")
+        if job.retry_count >= job.max_retries:
+            raise HTTPException(status_code=400, detail=f"Maximum retries ({job.max_retries}) exceeded")
+
+        asset = MediaAssetRepository.get_media_asset(session, job.asset_id)
+        if not asset:
+            raise HTTPException(status_code=404, detail="Source media asset not found")
+        asset_id = asset.id
+        orig_filename = asset.original_filename
+
+        file_path = os.path.join(UPLOAD_DIR, f"{job.id}_{orig_filename}")
+        if not os.path.exists(file_path):
+            file_path = os.path.join(UPLOAD_DIR, orig_filename)
+
+        MediaProcessingJobRepository.retry_job(session, job_id)
+
+    task = process_media_asset_pipeline.delay(job_id, project_id, asset_id, file_path)
+    with transactional_session() as session:
+        j = MediaProcessingJobRepository.get_job(session, job_id)
+        if j:
+            j.celery_task_id = task.id
+
+    return {"status": "retrying", "job_id": job_id, "task_id": task.id}
 
 if __name__ == "__main__":
     import uvicorn

@@ -284,3 +284,41 @@ class TranscriptSearchResult(BaseModel):
     confidence: float
     speaker_id: str
 
+
+class MediaJobResponse(BaseModel):
+    id: str
+    project_id: str
+    asset_id: str
+    job_type: str = "ingest_pipeline"
+    status: str
+    progress_percent: int
+    current_stage: str
+    celery_task_id: Optional[str] = None
+    error_message: Optional[str] = None
+    retry_count: int = 0
+    max_retries: int = 3
+    logs: List[Dict[str, Any]] = Field(default_factory=list)
+    result: Optional[Dict[str, Any]] = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: Optional[datetime] = None
+
+
+class MediaJobSubmitResponse(BaseModel):
+    job_id: str
+    project_id: str
+    asset_id: str
+    status: str
+    message: str
+
+
+class WorkerHealthResponse(BaseModel):
+    status: str
+    broker_url: str
+    redis_connected: bool
+    eager_mode: bool
+    active_workers: int
+    task_queues: List[str]
+    timestamp: float
+
+

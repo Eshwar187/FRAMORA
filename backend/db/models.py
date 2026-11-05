@@ -540,3 +540,37 @@ class RenderJob(Base):
 
     project: Mapped["Project"] = relationship("Project", back_populates="render_jobs")
     version: Mapped["ProjectVersion"] = relationship("ProjectVersion")
+
+
+class MediaProcessingJob(Base):
+    """
+    Authoritative persistent record of an asynchronous media processing job
+    (probing, proxy generation, audio extraction, waveform, thumbnail, transcription indexing).
+    """
+    __tablename__ = "media_processing_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    asset_id: Mapped[str] = mapped_column(String(36), ForeignKey("media_assets.id", ondelete="CASCADE"), nullable=False)
+    job_type: Mapped[str] = mapped_column(String(64), nullable=False, default="ingest_pipeline")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued") # 'queued', 'running', 'completed', 'failed', 'retrying', 'cancelled'
+    progress_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    current_stage: Mapped[str] = mapped_column(String(64), nullable=False, default="queued")
+    celery_task_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_retries: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    logs_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    result_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("idx_media_jobs_project", "project_id"),
+        Index("idx_media_jobs_status", "status"),
+        Index("idx_media_jobs_asset", "asset_id"),
+    )
+
+    project: Mapped["Project"] = relationship("Project")
+    asset: Mapped["MediaAsset"] = relationship("MediaAsset")

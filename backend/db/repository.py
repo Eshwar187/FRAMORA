@@ -26,7 +26,8 @@ try:
         TranscriptWord,
         TimelineOperation,
         TimelineMutationLog,
-        RenderJob
+        RenderJob,
+        MediaProcessingJob
     )
     from .schemas import (
         SequenceSnapshot,
@@ -55,7 +56,8 @@ except ImportError:
         TranscriptWord,
         TimelineOperation,
         TimelineMutationLog,
-        RenderJob
+        RenderJob,
+        MediaProcessingJob
     )
     from schemas import (
         SequenceSnapshot,
@@ -1051,4 +1053,191 @@ class MediaAssetRepository:
                 )
             )
         return results
+
+
+class MediaProcessingJobRepository:
+    """Manages persistent asynchronous media processing job lifecycles in PostgreSQL."""
+
+    @staticmethod
+    def create_job(
+        session: Session,
+        project_id: str,
+        asset_id: str,
+        job_type: str = "ingest_pipeline",
+        celery_task_id: Optional[str] = None
+    ) -> MediaProcessingJob:
+        job = MediaProcessingJob(
+            id=str(uuid.uuid4()),
+            project_id=project_id,
+            asset_id=asset_id,
+            job_type=job_type,
+            status="queued",
+            progress_percent=0,
+            current_stage="queued",
+            celery_task_id=celery_task_id,
+            retry_count=0,
+            max_retries=3,
+            logs_json=[
+                {
+                    "timestamp": utc_now().isoformat(),
+                    "stage": "queued",
+                    "message": "Job registered and queued for worker execution.",
+                    "level": "info"
+                }
+            ],
+            created_at=utc_now(),
+            updated_at=utc_now()
+        )
+        session.add(job)
+        session.flush()
+        return job
+
+    @staticmethod
+    def get_job(session: Session, job_id: str) -> Optional[MediaProcessingJob]:
+        return session.execute(
+            select(MediaProcessingJob).where(MediaProcessingJob.id == job_id)
+        ).scalar_one_or_none()
+
+    @staticmethod
+    def list_jobs(session: Session, project_id: str, limit: int = 50) -> List[MediaProcessingJob]:
+        return list(
+            session.execute(
+                select(MediaProcessingJob)
+                .where(MediaProcessingJob.project_id == project_id)
+                .order_by(desc(MediaProcessingJob.created_at))
+                .limit(limit)
+            ).scalars().all()
+        )
+
+    @staticmethod
+    def update_progress(
+        session: Session,
+        job_id: str,
+        stage: str,
+        progress_percent: int,
+        log_message: Optional[str] = None,
+        log_level: str = "info"
+    ) -> bool:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job or job.status in ("completed", "cancelled"):
+            return False
+
+        job.status = "running"
+        job.current_stage = stage
+        job.progress_percent = min(100, max(0, progress_percent))
+        job.updated_at = utc_now()
+
+        if log_message:
+            logs = list(job.logs_json)
+            logs.append({
+                "timestamp": utc_now().isoformat(),
+                "stage": stage,
+                "message": log_message,
+                "level": log_level
+            })
+            job.logs_json = logs
+
+        session.flush()
+        return True
+
+    @staticmethod
+    def complete_job(
+        session: Session,
+        job_id: str,
+        result_dict: Optional[Dict[str, Any]] = None
+    ) -> bool:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job or job.status == "cancelled":
+            return False
+
+        job.status = "completed"
+        job.current_stage = "ready"
+        job.progress_percent = 100
+        job.result_json = result_dict
+        job.completed_at = utc_now()
+        job.updated_at = utc_now()
+
+        logs = list(job.logs_json)
+        logs.append({
+            "timestamp": utc_now().isoformat(),
+            "stage": "ready",
+            "message": "Media processing completed successfully. Artifacts ready.",
+            "level": "success"
+        })
+        job.logs_json = logs
+        session.flush()
+        return True
+
+    @staticmethod
+    def fail_job(
+        session: Session,
+        job_id: str,
+        error_message: str
+    ) -> bool:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job or job.status == "cancelled":
+            return False
+
+        job.status = "failed"
+        job.error_message = error_message
+        job.updated_at = utc_now()
+
+        logs = list(job.logs_json)
+        logs.append({
+            "timestamp": utc_now().isoformat(),
+            "stage": job.current_stage,
+            "message": f"Execution halted: {error_message}",
+            "level": "error"
+        })
+        job.logs_json = logs
+        session.flush()
+        return True
+
+    @staticmethod
+    def cancel_job(session: Session, job_id: str) -> bool:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job or job.status == "completed":
+            return False
+
+        job.status = "cancelled"
+        job.updated_at = utc_now()
+        logs = list(job.logs_json)
+        logs.append({
+            "timestamp": utc_now().isoformat(),
+            "stage": job.current_stage,
+            "message": "Job cancelled by user request.",
+            "level": "warn"
+        })
+        job.logs_json = logs
+        session.flush()
+        return True
+
+    @staticmethod
+    def retry_job(session: Session, job_id: str) -> bool:
+        job = MediaProcessingJobRepository.get_job(session, job_id)
+        if not job:
+            return False
+        if job.status not in ("failed", "cancelled"):
+            return False
+        if job.retry_count >= job.max_retries:
+            return False
+
+        job.status = "queued"
+        job.current_stage = "queued"
+        job.progress_percent = 0
+        job.error_message = None
+        job.retry_count += 1
+        job.updated_at = utc_now()
+
+        logs = list(job.logs_json)
+        logs.append({
+            "timestamp": utc_now().isoformat(),
+            "stage": "queued",
+            "message": f"Job re-queued for retry attempt {job.retry_count}/{job.max_retries}.",
+            "level": "info"
+        })
+        job.logs_json = logs
+        session.flush()
+        return True
+
 
