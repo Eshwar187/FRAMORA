@@ -11,8 +11,17 @@
 	import ExportModal from '$lib/components/editor/ExportModal.svelte';
 	import StudioBotGuide from '$lib/components/tour/StudioBotGuide.svelte';
 	import VideoIngestModal from '$lib/components/ingest/VideoIngestModal.svelte';
+	import VersionHistoryModal from '$lib/components/editor/VersionHistoryModal.svelte';
 
 	let isExportModalOpen = $state(false);
+
+	// Initialize Phase 2C backend synchronization & WebSocket
+	$effect(() => {
+		editor.initOrConnectBackendProject();
+		return () => {
+			editor.disconnectWebSocket();
+		};
+	});
 
 	// Load default sample clip on initial mount so workspace isn't empty on load
 	$effect(() => {
@@ -73,6 +82,9 @@
 
 	<!-- 6. Video Ingestion & Processing Pipeline Modal -->
 	<VideoIngestModal />
+
+	<!-- 7. Phase 2C Timeline Version History Modal -->
+	<VersionHistoryModal />
 </div>
 
 <style>

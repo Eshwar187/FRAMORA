@@ -1,0 +1,729 @@
+/**
+ * FRAMORA Canonical Timeline, Projects & Background Jobs API Client.
+ * Connects the SvelteKit frontend to Phase 2A and Phase 2B FastAPI endpoints.
+ */
+
+import type {
+	TimelineClip,
+	TimelineTrack,
+	TimelineTrackId,
+	CaptionWord,
+	CaptionSegment,
+	VideoClip
+} from '$lib/types/editor';
+
+export const API_BASE_URL =
+	typeof window !== 'undefined' && window.location.hostname === 'localhost'
+		? 'http://localhost:8000'
+		: 'http://localhost:8000';
+
+export const WS_BASE_URL =
+	typeof window !== 'undefined' && window.location.hostname === 'localhost'
+		? 'ws://localhost:8000'
+		: 'ws://localhost:8000';
+
+// ============================================================================
+// Types mirroring Backend Schemas (Phase 2A & 2B)
+// ============================================================================
+
+export interface BackendTransform {
+	pan_x: number;
+	pan_y: number;
+	scale: number;
+	rotation_deg: number;
+	opacity: number;
+	blend_mode: string;
+}
+
+export interface BackendClip {
+	id: string;
+	track_id: string;
+	asset_id?: string | null;
+	name: string;
+	timeline_start_frame: number;
+	timeline_duration_frames: number;
+	source_in_pts: number;
+	source_out_pts: number;
+	source_stream_timebase_num: number;
+	source_stream_timebase_den: number;
+	speed_rational_num: number;
+	speed_rational_den: number;
+	transform?: BackendTransform;
+	volume_db: number;
+	fade_in_frames?: number;
+	fade_out_frames?: number;
+	style_payload?: Record<string, any> | null;
+}
+
+export interface BackendTrack {
+	id: string;
+	track_identifier: string; // 'V1', 'V2', 'A1', 'A2', 'CC1', 'G1'
+	track_type: 'exclusive_video' | 'overlay_video' | 'audio' | 'caption' | 'graphics';
+	z_index: number;
+	is_muted: boolean;
+	is_locked: boolean;
+	volume_db: number;
+	pan: number;
+	clips: BackendClip[];
+}
+
+export interface BackendSequenceSnapshot {
+	id: string;
+	project_id: string;
+	version_number: number;
+	name: string;
+	fps_numerator: number;
+	fps_denominator: number;
+	width: number;
+	height: number;
+	sample_rate: number;
+	duration_frames: number;
+	tracks: BackendTrack[];
+}
+
+export interface BackendProject {
+	id: string;
+	title: string;
+	current_version_number: number;
+	created_at: string;
+	updated_at: string;
+	sequence?: BackendSequenceSnapshot | null;
+}
+
+export interface BackendProjectVersionSummary {
+	id: string;
+	project_id: string;
+	version_number: number;
+	parent_version_id?: string | null;
+	created_by: string;
+	change_summary: string;
+	created_at: string;
+}
+
+export interface BackendTimelineOperation {
+	operation_id: string;
+	type:
+		| 'split_clip'
+		| 'trim_clip'
+		| 'move_clip'
+		| 'delete_clip'
+		| 'insert_clip'
+		| 'set_transform'
+		| 'set_audio_volume'
+		| 'ripple_trim';
+	target_entity_id: string;
+	parameters: Record<string, any>;
+	inverse_parameters: Record<string, any>;
+	origin?: 'user' | 'ai_orchestrator';
+}
+
+export interface BackendOperationBatchRequest {
+	client_mutation_id: string;
+	base_version: number;
+	operations: BackendTimelineOperation[];
+}
+
+export interface BackendOperationBatchResponse {
+	status: 'applied' | 'rebased' | 'conflict';
+	applied_version: number;
+	operations_count: number;
+	applied_at: string;
+	sequence_snapshot?: BackendSequenceSnapshot | null;
+	conflict_reason?: string | null;
+}
+
+export interface BackendVersionRestoreResponse {
+	status: string;
+	restored_from_version: number;
+	new_version_number: number;
+	new_version_id: string;
+	sequence: BackendSequenceSnapshot;
+}
+
+export interface BackendMediaAsset {
+	id: string;
+	project_id: string;
+	original_filename: string;
+	content_sha256: string;
+	file_size_bytes: number;
+	duration_seconds: number;
+	width: number;
+	height: number;
+	fps_num: number;
+	fps_den: number;
+	indexing_status: string;
+	created_at: string;
+	representations: Array<{
+		representation_type: string;
+		storage_uri: string;
+		file_size_bytes: number;
+		checksum_sha256: string;
+		width?: number;
+		height?: number;
+		codec?: string;
+		is_ready: boolean;
+	}>;
+}
+
+export interface BackendMediaProcessingJob {
+	id: string;
+	project_id: string;
+	asset_id: string;
+	job_type: string;
+	status: 'queued' | 'running' | 'completed' | 'failed' | 'retrying' | 'cancelled';
+	progress_percent: number;
+	current_stage: string;
+	celery_task_id?: string | null;
+	error_message?: string | null;
+	retry_count: number;
+	max_retries: number;
+	logs?: Array<{
+		timestamp: string;
+		stage: string;
+		message: string;
+		level: string;
+	}> | null;
+	result?: Record<string, any> | null;
+	created_at: string;
+	updated_at: string;
+	completed_at?: string | null;
+}
+
+export interface BackendJobSubmitResponse {
+	job_id: string;
+	project_id: string;
+	asset_id: string;
+	status: string;
+	message: string;
+}
+
+// ============================================================================
+// Unit Conversion Helpers (Seconds <-> Canonical Frames / PTS)
+// ============================================================================
+
+export function secondsToFrames(seconds: number, fpsNum = 30, fpsDen = 1): number {
+	return Math.max(0, Math.round((seconds * fpsNum) / fpsDen));
+}
+
+export function framesToSeconds(frames: number, fpsNum = 30, fpsDen = 1): number {
+	return (frames * fpsDen) / fpsNum;
+}
+
+export function secondsToPts(seconds: number, timebaseDen = 90000, timebaseNum = 1): number {
+	return Math.max(0, Math.round((seconds * timebaseDen) / timebaseNum));
+}
+
+export function ptsToSeconds(pts: number, timebaseDen = 90000, timebaseNum = 1): number {
+	return (pts * timebaseNum) / timebaseDen;
+}
+
+// ============================================================================
+// Snapshot Mapping Helpers
+// ============================================================================
+
+export function backendTrackIdentifierToId(trackIdent: string): TimelineTrackId {
+	const lower = trackIdent.toLowerCase();
+	if (lower === 'v1' || lower === 'v2') return 'v1';
+	if (lower === 'a1' || lower === 'a2') return 'a1';
+	if (lower === 'cc1' || lower === 'cc') return 'cc';
+	return (lower as TimelineTrackId) || 'v1';
+}
+
+/**
+ * Maps a backend SequenceSnapshot to frontend TimelineTrack[] and TimelineClip[].
+ */
+export function backendSnapshotToFrontend(
+	snapshot: BackendSequenceSnapshot,
+	fallbackUrl?: string
+): {
+	tracks: TimelineTrack[];
+	clips: TimelineClip[];
+	duration: number;
+	fps: number;
+} {
+	const fps = snapshot.fps_numerator / (snapshot.fps_denominator || 1);
+	const durationSeconds = framesToSeconds(
+		snapshot.duration_frames,
+		snapshot.fps_numerator,
+		snapshot.fps_denominator
+	);
+
+	const frontendTracks: TimelineTrack[] = [];
+	const frontendClips: TimelineClip[] = [];
+
+	for (const bt of snapshot.tracks) {
+		const trackId = backendTrackIdentifierToId(bt.track_identifier);
+		const trackType =
+			bt.track_type === 'audio'
+				? 'audio'
+				: bt.track_type === 'caption'
+					? 'caption'
+					: 'video';
+
+		// Deduplicate tracks by frontend ID if needed
+		if (!frontendTracks.some((t) => t.id === trackId)) {
+			frontendTracks.push({
+				id: trackId,
+				name: `${bt.track_identifier} ${trackType.toUpperCase()}`,
+				type: trackType,
+				isLocked: bt.is_locked,
+				isMuted: bt.is_muted
+			});
+		}
+
+		for (const bc of bt.clips) {
+			const startSec = framesToSeconds(
+				bc.timeline_start_frame,
+				snapshot.fps_numerator,
+				snapshot.fps_denominator
+			);
+			const durSec = framesToSeconds(
+				bc.timeline_duration_frames,
+				snapshot.fps_numerator,
+				snapshot.fps_denominator
+			);
+			const endSec = startSec + durSec;
+
+			const sourceInSec = ptsToSeconds(
+				bc.source_in_pts,
+				bc.source_stream_timebase_den,
+				bc.source_stream_timebase_num
+			);
+			const sourceOutSec = ptsToSeconds(
+				bc.source_out_pts,
+				bc.source_stream_timebase_den,
+				bc.source_stream_timebase_num
+			);
+
+			const style = bc.style_payload || {};
+			const captionText = style.caption_text || (trackType === 'caption' ? bc.name : undefined);
+			const words: CaptionWord[] | undefined = Array.isArray(style.words) ? style.words : undefined;
+
+			// Waveform extraction if present in style_payload
+			const waveform: number[] | undefined = Array.isArray(style.waveform) ? style.waveform : undefined;
+
+			frontendClips.push({
+				id: bc.id,
+				trackId,
+				name: bc.name,
+				type: trackType,
+				timelineStart: Number(startSec.toFixed(3)),
+				timelineEnd: Number(endSec.toFixed(3)),
+				sourceStart: Number(sourceInSec.toFixed(3)),
+				sourceEnd: Number(sourceOutSec.toFixed(3)),
+				sourceDuration: Number(Math.max(sourceOutSec, durSec).toFixed(3)),
+				sourceUrl: style.source_url || fallbackUrl,
+				captionText,
+				words,
+				waveform,
+				waveformState: waveform && waveform.length > 0 ? 'ready' : 'idle'
+			});
+		}
+	}
+
+	// Ensure default standard tracks exist
+	if (!frontendTracks.some((t) => t.id === 'v1')) {
+		frontendTracks.unshift({ id: 'v1', name: 'V1 VIDEO', type: 'video', isLocked: false, isMuted: false });
+	}
+	if (!frontendTracks.some((t) => t.id === 'a1')) {
+		frontendTracks.push({ id: 'a1', name: 'A1 AUDIO', type: 'audio', isLocked: false, isMuted: false });
+	}
+	if (!frontendTracks.some((t) => t.id === 'cc')) {
+		frontendTracks.push({ id: 'cc', name: 'CC KINETIC', type: 'caption', isLocked: false, isMuted: false });
+	}
+
+	return {
+		tracks: frontendTracks,
+		clips: frontendClips,
+		duration: durationSeconds,
+		fps
+	};
+}
+
+/**
+ * Converts frontend timeline state into a full BackendSequenceSnapshot.
+ */
+export function frontendToBackendSnapshot(
+	projectId: string,
+	sequenceId: string,
+	versionNumber: number,
+	clips: TimelineClip[],
+	tracks: TimelineTrack[],
+	fpsNum = 30,
+	fpsDen = 1,
+	width = 1080,
+	height = 1920
+): BackendSequenceSnapshot {
+	let maxEndFrame = 0;
+
+	// Map tracks
+	const backendTracks: BackendTrack[] = tracks.map((t, idx) => {
+		const trackIdent = t.id.toUpperCase();
+		const trackType =
+			t.type === 'audio'
+				? 'audio'
+				: t.type === 'caption'
+					? 'caption'
+					: 'exclusive_video';
+
+		const trackClips = clips
+			.filter((c) => c.trackId === t.id)
+			.map((c) => {
+				const startFrame = secondsToFrames(c.timelineStart, fpsNum, fpsDen);
+				const durFrames = Math.max(1, secondsToFrames(c.timelineEnd - c.timelineStart, fpsNum, fpsDen));
+				const endFrame = startFrame + durFrames;
+				if (endFrame > maxEndFrame) {
+					maxEndFrame = endFrame;
+				}
+
+				const tbDen = t.type === 'audio' ? 48000 : 90000;
+				const srcInPts = secondsToPts(c.sourceStart, tbDen, 1);
+				const srcOutPts = secondsToPts(c.sourceEnd, tbDen, 1);
+
+				return {
+					id: c.id,
+					track_id: t.id,
+					asset_id: null,
+					name: c.name,
+					timeline_start_frame: startFrame,
+					timeline_duration_frames: durFrames,
+					source_in_pts: srcInPts,
+					source_out_pts: srcOutPts,
+					source_stream_timebase_num: 1,
+					source_stream_timebase_den: tbDen,
+					speed_rational_num: 1,
+					speed_rational_den: 1,
+					volume_db: 0.0,
+					style_payload: {
+						caption_text: c.captionText,
+						words: c.words,
+						waveform: c.waveform,
+						source_url: c.sourceUrl
+					}
+				};
+			});
+
+		return {
+			id: `track-${t.id}`,
+			track_identifier: trackIdent,
+			track_type: trackType,
+			z_index: idx,
+			is_muted: t.isMuted,
+			is_locked: t.isLocked,
+			volume_db: 0.0,
+			pan: 0.0,
+			clips: trackClips
+		};
+	});
+
+	return {
+		id: sequenceId,
+		project_id: projectId,
+		version_number: versionNumber,
+		name: 'Master Sequence',
+		fps_numerator: fpsNum,
+		fps_denominator: fpsDen,
+		width,
+		height,
+		sample_rate: 48000,
+		duration_frames: maxEndFrame,
+		tracks: backendTracks
+	};
+}
+
+// ============================================================================
+// REST API Functions
+// ============================================================================
+
+export async function fetchProjects(): Promise<BackendProject[]> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects`);
+	if (!resp.ok) {
+		throw new Error(`Failed to list projects: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function createProject(
+	title: string,
+	fpsNumerator = 30,
+	fpsDenominator = 1,
+	width = 1080,
+	height = 1920
+): Promise<BackendProject> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			title,
+			fps_numerator: fpsNumerator,
+			fps_denominator: fpsDenominator,
+			width,
+			height
+		})
+	});
+	if (!resp.ok) {
+		throw new Error(`Failed to create project: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function fetchProject(projectId: string): Promise<BackendProject> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`);
+	if (!resp.ok) {
+		throw new Error(`Project ${projectId} not found: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function fetchTimeline(projectId: string): Promise<BackendSequenceSnapshot> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline`);
+	if (!resp.ok) {
+		throw new Error(`Failed to fetch timeline for project ${projectId}: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function saveTimeline(
+	projectId: string,
+	snapshot: BackendSequenceSnapshot,
+	changeSummary = 'User saved timeline changes'
+): Promise<BackendProject> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			snapshot,
+			change_summary: changeSummary,
+			created_by: 'user'
+		})
+	});
+	if (!resp.ok) {
+		const errData = await resp.json().catch(() => ({}));
+		throw new Error(errData.detail || `Failed to save timeline: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function applyOperations(
+	projectId: string,
+	request: BackendOperationBatchRequest
+): Promise<BackendOperationBatchResponse> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline/operations`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(request)
+	});
+
+	if (resp.status === 409) {
+		const err = await resp.json().catch(() => ({}));
+		return {
+			status: 'conflict',
+			applied_version: request.base_version,
+			operations_count: 0,
+			applied_at: new Date().toISOString(),
+			conflict_reason: err.detail || 'Version conflict: timeline has changed on the server.'
+		};
+	}
+
+	if (!resp.ok) {
+		const errData = await resp.json().catch(() => ({}));
+		throw new Error(errData.detail || `Operation batch rejected: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function fetchVersions(projectId: string): Promise<BackendProjectVersionSummary[]> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/versions`);
+	if (!resp.ok) {
+		throw new Error(`Failed to fetch versions: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function restoreVersion(
+	projectId: string,
+	versionNumber: number
+): Promise<BackendVersionRestoreResponse> {
+	const resp = await fetch(
+		`${API_BASE_URL}/api/v2/projects/${projectId}/versions/${versionNumber}/restore`,
+		{ method: 'POST' }
+	);
+	if (!resp.ok) {
+		const err = await resp.json().catch(() => ({}));
+		throw new Error(err.detail || `Failed to restore version ${versionNumber}: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function fetchProjectAssets(projectId: string): Promise<BackendMediaAsset[]> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/assets`);
+	if (!resp.ok) {
+		throw new Error(`Failed to fetch media assets: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function uploadProjectAsset(
+	projectId: string,
+	file: File
+): Promise<BackendJobSubmitResponse> {
+	const formData = new FormData();
+	formData.append('file', file);
+
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/assets/upload`, {
+		method: 'POST',
+		body: formData
+	});
+
+	if (!resp.ok) {
+		const err = await resp.json().catch(() => ({}));
+		throw new Error(err.detail || `Failed to upload media asset: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function fetchJob(projectId: string, jobId: string): Promise<BackendMediaProcessingJob> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}`);
+	if (!resp.ok) {
+		throw new Error(`Failed to fetch job ${jobId}: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function cancelJob(
+	projectId: string,
+	jobId: string
+): Promise<{ status: string; job_id: string }> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}/cancel`, {
+		method: 'POST'
+	});
+	if (!resp.ok) {
+		const err = await resp.json().catch(() => ({}));
+		throw new Error(err.detail || `Failed to cancel job: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function retryJob(
+	projectId: string,
+	jobId: string
+): Promise<{ status: string; job_id: string; task_id?: string }> {
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}/retry`, {
+		method: 'POST'
+	});
+	if (!resp.ok) {
+		const err = await resp.json().catch(() => ({}));
+		throw new Error(err.detail || `Failed to retry job: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+// ============================================================================
+// Real-Time Project WebSocket Client (Phase 2B Integration)
+// ============================================================================
+
+export interface ProjectWebSocketCallbacks {
+	onConnected?: () => void;
+	onJobProgress?: (event: {
+		job_id: string;
+		stage: string;
+		progress: number;
+		logs?: any[];
+	}) => void;
+	onJobCompleted?: (event: { job_id: string; asset_id?: string; result?: any }) => void;
+	onJobFailed?: (event: { job_id: string; error?: string }) => void;
+	onDisconnected?: () => void;
+	onError?: (error: any) => void;
+}
+
+export class ProjectWebSocketClient {
+	private ws: WebSocket | null = null;
+	private heartbeatTimer: any = null;
+	private reconnectTimer: any = null;
+	private shouldReconnect = true;
+	private reconnectAttempts = 0;
+	private readonly maxReconnectAttempts = 8;
+
+	constructor(
+		public projectId: string,
+		private callbacks: ProjectWebSocketCallbacks
+	) {}
+
+	connect() {
+		if (typeof window === 'undefined') return;
+		this.shouldReconnect = true;
+
+		try {
+			const wsUrl = `${WS_BASE_URL}/ws/projects/${this.projectId}`;
+			this.ws = new WebSocket(wsUrl);
+
+			this.ws.onopen = () => {
+				this.reconnectAttempts = 0;
+				this.callbacks.onConnected?.();
+				this.startHeartbeat();
+			};
+
+			this.ws.onmessage = (event) => {
+				try {
+					if (event.data === 'pong') return;
+					const data = JSON.parse(event.data);
+
+					if (data.type === 'job_progress') {
+						this.callbacks.onJobProgress?.(data);
+					} else if (data.type === 'job_completed') {
+						this.callbacks.onJobCompleted?.(data);
+					} else if (data.type === 'job_failed') {
+						this.callbacks.onJobFailed?.(data);
+					}
+				} catch {
+					// Ignore non-json heartbeats
+				}
+			};
+
+			this.ws.onerror = (err) => {
+				this.callbacks.onError?.(err);
+			};
+
+			this.ws.onclose = () => {
+				this.stopHeartbeat();
+				this.callbacks.onDisconnected?.();
+				if (this.shouldReconnect && this.reconnectAttempts < this.maxReconnectAttempts) {
+					const delay = Math.min(10000, 1000 * Math.pow(1.5, this.reconnectAttempts));
+					this.reconnectAttempts++;
+					this.reconnectTimer = setTimeout(() => this.connect(), delay);
+				}
+			};
+		} catch (err) {
+			this.callbacks.onError?.(err);
+		}
+	}
+
+	disconnect() {
+		this.shouldReconnect = false;
+		this.stopHeartbeat();
+		if (this.reconnectTimer) {
+			clearTimeout(this.reconnectTimer);
+			this.reconnectTimer = null;
+		}
+		if (this.ws) {
+			this.ws.close();
+			this.ws = null;
+		}
+	}
+
+	private startHeartbeat() {
+		this.stopHeartbeat();
+		this.heartbeatTimer = setInterval(() => {
+			if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+				this.ws.send('ping');
+			}
+		}, 15000);
+	}
+
+	private stopHeartbeat() {
+		if (this.heartbeatTimer) {
+			clearInterval(this.heartbeatTimer);
+			this.heartbeatTimer = null;
+		}
+	}
+}

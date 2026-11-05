@@ -5,7 +5,7 @@
 	import { system } from '$lib/stores/systemStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
-	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame, Type } from 'lucide-svelte';
+	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame, Type, History, RefreshCw } from 'lucide-svelte';
 
 	interface Props {
 		onExportClick: () => void;
@@ -33,6 +33,24 @@
 			/>
 			{#if editor.isRestoredFromAutosave}
 				<span class="pill-autosave" title="Session recovered from local browser storage">AUTOSAVED</span>
+			{/if}
+			{#if editor.backendProjectId}
+				<button
+					type="button"
+					class="pill-version-badge"
+					class:sync-synced={editor.syncStatus === 'synced'}
+					class:sync-saving={editor.syncStatus === 'saving'}
+					class:sync-dirty={editor.syncStatus === 'dirty'}
+					class:sync-conflict={editor.syncStatus === 'conflict'}
+					class:sync-error={editor.syncStatus === 'error'}
+					onclick={() => editor.openVersionHistory()}
+					title="Project Version v{editor.backendVersionNumber} ({editor.syncStatus.toUpperCase()}) — Click for Version History"
+				>
+					<History size={11} />
+					<span>v{editor.backendVersionNumber}</span>
+					<span class="sync-dot"></span>
+					<span class="sync-status-indicator">{editor.syncStatus.toUpperCase()}</span>
+				</button>
 			{/if}
 			{#if editor.currentClip}
 				<div class="clip-telemetry-pills">
@@ -136,6 +154,14 @@
 			<FolderOpen size={15} />
 			<span>MEDIA BIN</span>
 		</button>
+
+		{#if Object.values(editor.activeBackgroundJobs).length > 0}
+			{@const activeJob = Object.values(editor.activeBackgroundJobs)[0]}
+			<div class="pill-active-job" title="Active Media Processing: {activeJob.job_type} ({Math.round(activeJob.progress_percent)}%)">
+				<RefreshCw size={11} class="spin-icon" />
+				<span class="active-job-label">{activeJob.job_type}: {Math.round(activeJob.progress_percent)}%</span>
+			</div>
+		{/if}
 
 		<button
 			type="button"
@@ -254,6 +280,107 @@
 		color: var(--color-lime);
 		border: 1px solid rgba(212, 255, 0, 0.25);
 		font-weight: 600;
+	}
+
+	.pill-version-badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		font-family: var(--font-mono);
+		font-size: 0.6rem;
+		font-weight: 600;
+		padding: 2px 7px;
+		border-radius: var(--radius-xs);
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.pill-version-badge:hover {
+		border-color: var(--color-lime);
+		color: var(--text-primary);
+		background: #151520;
+	}
+
+	.sync-dot {
+		width: 4px;
+		height: 4px;
+		border-radius: 50%;
+		background: var(--text-dim);
+	}
+
+	.pill-version-badge.sync-synced {
+		border-color: rgba(34, 197, 94, 0.35);
+		color: #4ade80;
+	}
+	.pill-version-badge.sync-synced .sync-dot {
+		background: #4ade80;
+		box-shadow: 0 0 6px rgba(74, 222, 128, 0.6);
+	}
+
+	.pill-version-badge.sync-saving {
+		border-color: rgba(56, 189, 248, 0.35);
+		color: #38bdf8;
+	}
+	.pill-version-badge.sync-saving .sync-dot {
+		background: #38bdf8;
+		animation: pulse 1s infinite;
+	}
+
+	.pill-version-badge.sync-dirty {
+		border-color: rgba(234, 179, 8, 0.35);
+		color: #facc15;
+	}
+	.pill-version-badge.sync-dirty .sync-dot {
+		background: #facc15;
+	}
+
+	.pill-version-badge.sync-conflict {
+		border-color: rgba(239, 68, 68, 0.5);
+		color: #f87171;
+		background: rgba(239, 68, 68, 0.1);
+	}
+	.pill-version-badge.sync-conflict .sync-dot {
+		background: #f87171;
+	}
+
+	.pill-version-badge.sync-error {
+		border-color: rgba(239, 68, 68, 0.35);
+		color: #ef4444;
+	}
+	.pill-version-badge.sync-error .sync-dot {
+		background: #ef4444;
+	}
+
+	.sync-status-indicator {
+		font-size: 0.5rem;
+		opacity: 0.8;
+	}
+
+	.pill-active-job {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		background: rgba(168, 85, 247, 0.12);
+		border: 1px solid rgba(168, 85, 247, 0.35);
+		color: #c084fc;
+		font-family: var(--font-mono);
+		font-size: 0.6rem;
+		font-weight: 600;
+		padding: 3px 8px;
+		border-radius: var(--radius-xs);
+		animation: fadeIn 0.2s ease-in;
+	}
+
+	:global(.spin-icon) {
+		animation: spin 1.2s linear infinite;
+	}
+
+	@keyframes spin {
+		from { transform: rotate(0deg); }
+		to { transform: rotate(360deg); }
 	}
 
 	/* Center */

@@ -107,8 +107,10 @@ export interface HighlightClip {
 	retentionReason: string;
 }
 
-export type TimelineTrackType = 'video' | 'audio' | 'caption';
-export type TimelineTrackId = 'v1' | 'a1' | 'cc';
+export type TimelineTrackType = 'video' | 'audio' | 'caption' | 'graphics';
+export type TimelineTrackId = 'v1' | 'a1' | 'cc' | string;
+
+export type TimelineSyncStatus = 'idle' | 'synced' | 'saving' | 'dirty' | 'conflict' | 'error';
 
 export interface TimelineTrack {
 	id: TimelineTrackId;
@@ -139,10 +141,22 @@ export interface TimelineClip {
 	waveform?: number[];
 	waveformState?: 'idle' | 'extracting' | 'ready' | 'unavailable';
 	color?: string;
+	// Canonical Phase 2 linkage
+	assetId?: string | null;
+	volumeDb?: number;
+	transform?: {
+		panX?: number;
+		panY?: number;
+		scale?: number;
+		rotationDeg?: number;
+		opacity?: number;
+		blendMode?: string;
+	};
 }
 
 export interface TimelineSnapshot {
 	clips: TimelineClip[];
 	tracks: TimelineTrack[];
 	duration: number;
+	versionNumber?: number;
 }

@@ -632,9 +632,15 @@ class TimelineRepository:
         p = op.parameters
 
         if op.type == "insert_clip":
+            target_track_id = p["track_id"]
+            if target_track_id not in track_map:
+                for tid, trk in track_map.items():
+                    if trk.track_identifier.lower() == str(target_track_id).lower() or trk.track_type.lower() == str(target_track_id).lower():
+                        target_track_id = tid
+                        break
             clip = Clip(
                 id=op.target_entity_id,
-                track_id=p["track_id"],
+                track_id=target_track_id,
                 asset_id=p.get("asset_id"),
                 name=p.get("name", "Clip"),
                 timeline_start_frame=p["timeline_start_frame"],
@@ -674,7 +680,13 @@ class TimelineRepository:
                 if "new_start_frame" in p:
                     clip.timeline_start_frame = p["new_start_frame"]
                 if "new_track_id" in p:
-                    clip.track_id = p["new_track_id"]
+                    target_track_id = p["new_track_id"]
+                    if target_track_id not in track_map:
+                        for tid, trk in track_map.items():
+                            if trk.track_identifier.lower() == str(target_track_id).lower() or trk.track_type.lower() == str(target_track_id).lower():
+                                target_track_id = tid
+                                break
+                    clip.track_id = target_track_id
 
         elif op.type == "split_clip":
             # Cuts clip at split_frame into [clip1] and [clip2]
@@ -748,6 +760,11 @@ class TimelineRepository:
                 if "rotation_deg" in p: clip.transform_rotation_deg = p["rotation_deg"]
                 if "opacity" in p: clip.opacity = p["opacity"]
                 if "blend_mode" in p: clip.blend_mode = p["blend_mode"]
+
+        elif op.type == "set_audio_volume":
+            clip = session.get(Clip, op.target_entity_id)
+            if clip:
+                if "volume_db" in p: clip.volume_db = p["volume_db"]
 
 
 class RenderJobRepository:

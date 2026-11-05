@@ -186,6 +186,13 @@
 			return;
 		}
 
+		// Save Timeline to Backend (Ctrl+S / Cmd+S)
+		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+			e.preventDefault();
+			editor.saveToBackend();
+			return;
+		}
+
 		// Delete Selected Clip
 		if (e.code === 'Delete' || e.code === 'Backspace') {
 			e.preventDefault();

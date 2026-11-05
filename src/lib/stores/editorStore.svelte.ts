@@ -11,7 +11,8 @@ import type {
 	TimelineClip,
 	TimelineTrack,
 	TimelineSnapshot,
-	TimelineTrackId
+	TimelineTrackId,
+	TimelineSyncStatus
 } from '$lib/types/editor';
 import { SAMPLE_CAPTIONS_KARPATHY, SAMPLE_HIGHLIGHTS_KARPATHY, SAMPLE_LIBRARY_CLIPS } from '$lib/data/sampleClips';
 import { DEFAULT_CAPTION_STYLE } from '$lib/data/captionPresets';
@@ -24,12 +25,54 @@ import {
 	retrieveMediaBlob,
 	type SerializedProjectState
 } from '$lib/utils/persistence';
+import {
+	fetchProjects,
+	createProject,
+	fetchProject,
+	fetchTimeline,
+	saveTimeline,
+	applyOperations,
+	fetchVersions,
+	restoreVersion,
+	backendSnapshotToFrontend,
+	frontendToBackendSnapshot,
+	secondsToFrames,
+	framesToSeconds,
+	secondsToPts,
+	ptsToSeconds,
+	ProjectWebSocketClient,
+	type BackendSequenceSnapshot,
+	type BackendTimelineOperation,
+	type BackendOperationBatchRequest,
+	type BackendProjectVersionSummary,
+	type BackendMediaProcessingJob
+} from '$lib/api/timelineClient';
 
 class EditorState {
 	// Project Metadata & Autosave
 	projectName = $state<string>('FRAMORA_SHORT_01');
 	isRestoredFromAutosave = $state<boolean>(false);
 	lastAutosaved = $state<Date | null>(null);
+
+	// Canonical Phase 2 PostgreSQL Backend Linkage
+	backendProjectId = $state<string | null>(null);
+	backendSequenceId = $state<string | null>(null);
+	backendVersionNumber = $state<number>(1);
+	syncStatus = $state<TimelineSyncStatus>('idle');
+	syncErrorMessage = $state<string | null>(null);
+	lastSyncedAt = $state<Date | null>(null);
+	isSaving = $state<boolean>(false);
+	isOnline = $state<boolean>(true);
+
+	// Version History Checkpoints
+	versionHistory = $state<BackendProjectVersionSummary[]>([]);
+	isVersionHistoryOpen = $state<boolean>(false);
+	isLoadingVersions = $state<boolean>(false);
+
+	// Real-Time Background Media Processing (WebSocket)
+	activeBackgroundJobs = $state<Record<string, BackendMediaProcessingJob>>({});
+	wsConnected = $state<boolean>(false);
+	private wsClient: ProjectWebSocketClient | null = null;
 
 	// Active Loaded Media
 	currentClip = $state<VideoClip | null>(null);
@@ -499,6 +542,9 @@ class EditorState {
 		}
 		this.syncCaptionSegmentsFromClips();
 		this.triggerAutosave();
+		if (this.backendProjectId) {
+			this.saveToBackend('Restored timeline state via undo');
+		}
 	}
 
 	redo() {
@@ -520,6 +566,9 @@ class EditorState {
 		}
 		this.syncCaptionSegmentsFromClips();
 		this.triggerAutosave();
+		if (this.backendProjectId) {
+			this.saveToBackend('Restored timeline state via redo');
+		}
 	}
 
 	selectClip(id: string | null) {
@@ -623,11 +672,39 @@ class EditorState {
 		}
 	}
 
-	commitMoveClip(id: string, newStart: number) {
+	commitMoveClip(id: string, newStart: number, newTrackId?: TimelineTrackId) {
+		const clip = this.timelineClips.find(c => c.id === id);
+		if (!clip) return;
+		const oldStart = clip.timelineStart;
+		const oldTrackId = clip.trackId;
+
 		this.pushUndoSnapshot();
 		this.moveClip(id, newStart);
+		if (newTrackId && newTrackId !== clip.trackId) {
+			clip.trackId = newTrackId;
+		}
 		this.clearSnapLine();
 		this.triggerAutosave();
+
+		// Dispatch backend move_clip operation
+		if (this.backendProjectId) {
+			const fpsNum = this.exportSettings.fps || 30;
+			const op: BackendTimelineOperation = {
+				operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-move-${Date.now()}`,
+				type: 'move_clip',
+				target_entity_id: clip.id,
+				parameters: {
+					new_start_frame: secondsToFrames(clip.timelineStart, fpsNum, 1),
+					...(newTrackId ? { new_track_id: newTrackId } : {})
+				},
+				inverse_parameters: {
+					new_start_frame: secondsToFrames(oldStart, fpsNum, 1),
+					...(oldTrackId ? { new_track_id: oldTrackId } : {})
+				},
+				origin: 'user'
+			};
+			this.dispatchBackendOperation(op);
+		}
 	}
 
 	// Trim Left Edge (In-Point)
@@ -669,10 +746,42 @@ class EditorState {
 	}
 
 	commitTrimClipLeft(id: string, newStart: number) {
+		const clip = this.timelineClips.find(c => c.id === id);
+		if (!clip) return;
+		const oldStart = clip.timelineStart;
+		const oldDuration = clip.timelineEnd - clip.timelineStart;
+		const oldSourceStart = clip.sourceStart;
+		const oldSourceEnd = clip.sourceEnd;
+
 		this.pushUndoSnapshot();
 		this.trimClipLeft(id, newStart);
 		this.clearSnapLine();
 		this.triggerAutosave();
+
+		// Dispatch backend trim_clip operation
+		if (this.backendProjectId) {
+			const fpsNum = this.exportSettings.fps || 30;
+			const tbDen = clip.type === 'audio' ? 48000 : 90000;
+			const op: BackendTimelineOperation = {
+				operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-trim-l-${Date.now()}`,
+				type: 'trim_clip',
+				target_entity_id: clip.id,
+				parameters: {
+					new_start_frame: secondsToFrames(clip.timelineStart, fpsNum, 1),
+					new_duration_frames: Math.max(1, secondsToFrames(clip.timelineEnd - clip.timelineStart, fpsNum, 1)),
+					new_source_in_pts: secondsToPts(clip.sourceStart, tbDen, 1),
+					new_source_out_pts: secondsToPts(clip.sourceEnd, tbDen, 1)
+				},
+				inverse_parameters: {
+					new_start_frame: secondsToFrames(oldStart, fpsNum, 1),
+					new_duration_frames: Math.max(1, secondsToFrames(oldDuration, fpsNum, 1)),
+					new_source_in_pts: secondsToPts(oldSourceStart, tbDen, 1),
+					new_source_out_pts: secondsToPts(oldSourceEnd, tbDen, 1)
+				},
+				origin: 'user'
+			};
+			this.dispatchBackendOperation(op);
+		}
 	}
 
 	// Trim Right Edge (Out-Point)
@@ -718,10 +827,42 @@ class EditorState {
 	}
 
 	commitTrimClipRight(id: string, newEnd: number) {
+		const clip = this.timelineClips.find(c => c.id === id);
+		if (!clip) return;
+		const oldStart = clip.timelineStart;
+		const oldDuration = clip.timelineEnd - clip.timelineStart;
+		const oldSourceStart = clip.sourceStart;
+		const oldSourceEnd = clip.sourceEnd;
+
 		this.pushUndoSnapshot();
 		this.trimClipRight(id, newEnd);
 		this.clearSnapLine();
 		this.triggerAutosave();
+
+		// Dispatch backend trim_clip operation
+		if (this.backendProjectId) {
+			const fpsNum = this.exportSettings.fps || 30;
+			const tbDen = clip.type === 'audio' ? 48000 : 90000;
+			const op: BackendTimelineOperation = {
+				operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-trim-r-${Date.now()}`,
+				type: 'trim_clip',
+				target_entity_id: clip.id,
+				parameters: {
+					new_start_frame: secondsToFrames(clip.timelineStart, fpsNum, 1),
+					new_duration_frames: Math.max(1, secondsToFrames(clip.timelineEnd - clip.timelineStart, fpsNum, 1)),
+					new_source_in_pts: secondsToPts(clip.sourceStart, tbDen, 1),
+					new_source_out_pts: secondsToPts(clip.sourceEnd, tbDen, 1)
+				},
+				inverse_parameters: {
+					new_start_frame: secondsToFrames(oldStart, fpsNum, 1),
+					new_duration_frames: Math.max(1, secondsToFrames(oldDuration, fpsNum, 1)),
+					new_source_in_pts: secondsToPts(oldSourceStart, tbDen, 1),
+					new_source_out_pts: secondsToPts(oldSourceEnd, tbDen, 1)
+				},
+				origin: 'user'
+			};
+			this.dispatchBackendOperation(op);
+		}
 	}
 
 	// Split Clip at Playhead Time
@@ -739,6 +880,7 @@ class EditorState {
 		this.pushUndoSnapshot();
 
 		const offset = time - clip.timelineStart;
+		const newClipId = `clip-${clip.trackId}-${Date.now()}-b`;
 		const clipA: TimelineClip = {
 			...clip,
 			id: `clip-${clip.trackId}-${Date.now()}-a`,
@@ -750,7 +892,7 @@ class EditorState {
 
 		const clipB: TimelineClip = {
 			...clip,
-			id: `clip-${clip.trackId}-${Date.now()}-b`,
+			id: newClipId,
 			timelineStart: time,
 			timelineEnd: clip.timelineEnd,
 			sourceStart: clip.sourceStart + offset,
@@ -773,6 +915,25 @@ class EditorState {
 
 		this.syncCaptionSegmentsFromClips();
 		this.triggerAutosave();
+
+		// Dispatch backend split_clip operation
+		if (this.backendProjectId) {
+			const fpsNum = this.exportSettings.fps || 30;
+			const op: BackendTimelineOperation = {
+				operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-split-${Date.now()}`,
+				type: 'split_clip',
+				target_entity_id: clip.id,
+				parameters: {
+					split_frame: secondsToFrames(time, fpsNum, 1),
+					new_clip_id: newClipId
+				},
+				inverse_parameters: {
+					revert_split_clip_id: newClipId
+				},
+				origin: 'user'
+			};
+			this.dispatchBackendOperation(op);
+		}
 	}
 
 	// Delete Selected Clip
@@ -783,6 +944,7 @@ class EditorState {
 		if (track?.isLocked) return;
 
 		this.pushUndoSnapshot();
+		const oldClip = { ...clip };
 		this.timelineClips = this.timelineClips.filter(c => c.id !== id);
 		if (this.selectedClipId === id) {
 			this.selectedClipId = null;
@@ -790,6 +952,159 @@ class EditorState {
 
 		this.syncCaptionSegmentsFromClips();
 		this.triggerAutosave();
+
+		// Dispatch backend delete_clip operation
+		if (this.backendProjectId) {
+			const fpsNum = this.exportSettings.fps || 30;
+			const tbDen = oldClip.type === 'audio' ? 48000 : 90000;
+			const op: BackendTimelineOperation = {
+				operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-del-${Date.now()}`,
+				type: 'delete_clip',
+				target_entity_id: id,
+				parameters: { clip_id: id },
+				inverse_parameters: {
+					track_id: oldClip.trackId,
+					name: oldClip.name,
+					timeline_start_frame: secondsToFrames(oldClip.timelineStart, fpsNum, 1),
+					timeline_duration_frames: Math.max(1, secondsToFrames(oldClip.timelineEnd - oldClip.timelineStart, fpsNum, 1)),
+					source_in_pts: secondsToPts(oldClip.sourceStart, tbDen, 1),
+					source_out_pts: secondsToPts(oldClip.sourceEnd, tbDen, 1)
+				},
+				origin: 'user'
+			};
+			this.dispatchBackendOperation(op);
+		}
+	}
+
+	// Add Clip to Timeline
+	addClip(trackId: TimelineTrackId, clipData: Partial<TimelineClip>): TimelineClip | null {
+		const track = this.tracks.find(t => t.id === trackId);
+		if (track?.isLocked) return null;
+
+		this.pushUndoSnapshot();
+
+		const clipId = clipData.id || `clip-${trackId}-${Date.now()}`;
+		const start = clipData.timelineStart ?? 0;
+		const duration = (clipData.timelineEnd && clipData.timelineEnd > start) ? (clipData.timelineEnd - start) : (clipData.sourceDuration || 5);
+		const end = start + duration;
+
+		const newClip: TimelineClip = {
+			id: clipId,
+			trackId,
+			name: clipData.name || 'New Clip',
+			type: clipData.type || (track?.type || 'video'),
+			timelineStart: start,
+			timelineEnd: end,
+			sourceStart: clipData.sourceStart ?? 0,
+			sourceEnd: clipData.sourceEnd ?? duration,
+			sourceDuration: clipData.sourceDuration ?? duration,
+			sourceUrl: clipData.sourceUrl || this.currentClip?.url,
+			captionText: clipData.captionText,
+			words: clipData.words,
+			waveform: clipData.waveform,
+			waveformState: clipData.waveformState || 'idle',
+			color: clipData.color
+		};
+
+		this.timelineClips.push(newClip);
+		if (end > this.duration) {
+			this.duration = end;
+		}
+
+		this.syncCaptionSegmentsFromClips();
+		this.triggerAutosave();
+
+		// Dispatch backend insert_clip operation
+		if (this.backendProjectId) {
+			const fpsNum = this.exportSettings.fps || 30;
+			const tbDen = newClip.type === 'audio' ? 48000 : 90000;
+			const op: BackendTimelineOperation = {
+				operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-add-${Date.now()}`,
+				type: 'insert_clip',
+				target_entity_id: newClip.id,
+				parameters: {
+					track_id: newClip.trackId,
+					name: newClip.name,
+					timeline_start_frame: secondsToFrames(newClip.timelineStart, fpsNum, 1),
+					timeline_duration_frames: Math.max(1, secondsToFrames(newClip.timelineEnd - newClip.timelineStart, fpsNum, 1)),
+					source_in_pts: secondsToPts(newClip.sourceStart, tbDen, 1),
+					source_out_pts: secondsToPts(newClip.sourceEnd, tbDen, 1),
+					source_stream_timebase_num: 1,
+					source_stream_timebase_den: tbDen,
+					volume_db: newClip.volumeDb || 0.0,
+					style_payload: {
+						caption_text: newClip.captionText,
+						words: newClip.words,
+						waveform: newClip.waveform,
+						source_url: newClip.sourceUrl
+					}
+				},
+				inverse_parameters: {
+					clip_id: newClip.id
+				},
+				origin: 'user'
+			};
+			this.dispatchBackendOperation(op);
+		}
+
+		return newClip;
+	}
+
+	// Change clip track
+	changeClipTrack(id: string, newTrackId: TimelineTrackId) {
+		const clip = this.timelineClips.find(c => c.id === id);
+		if (!clip || clip.trackId === newTrackId) return;
+		this.commitMoveClip(id, clip.timelineStart, newTrackId);
+	}
+
+	// Change clip duration
+	changeClipDuration(id: string, newDuration: number) {
+		const clip = this.timelineClips.find(c => c.id === id);
+		if (!clip || newDuration <= 0.1) return;
+		this.commitTrimClipRight(id, clip.timelineStart + newDuration);
+	}
+
+	// Update clip properties (volume, transform)
+	updateClipProperties(id: string, props: Partial<TimelineClip>) {
+		const clip = this.timelineClips.find(c => c.id === id);
+		if (!clip) return;
+
+		this.pushUndoSnapshot();
+		const oldVolumeDb = clip.volumeDb || 0.0;
+		Object.assign(clip, props);
+		this.triggerAutosave();
+
+		if (this.backendProjectId) {
+			if (props.volumeDb !== undefined) {
+				const op: BackendTimelineOperation = {
+					operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-vol-${Date.now()}`,
+					type: 'set_audio_volume',
+					target_entity_id: clip.id,
+					parameters: { volume_db: props.volumeDb },
+					inverse_parameters: { volume_db: oldVolumeDb },
+					origin: 'user'
+				};
+				this.dispatchBackendOperation(op);
+			}
+			if (props.transform !== undefined) {
+				const op: BackendTimelineOperation = {
+					operation_id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `op-trans-${Date.now()}`,
+					type: 'set_transform',
+					target_entity_id: clip.id,
+					parameters: {
+						pan_x: props.transform.panX || 0,
+						pan_y: props.transform.panY || 0,
+						scale: props.transform.scale || 1.0,
+						rotation_deg: props.transform.rotationDeg || 0,
+						opacity: props.transform.opacity || 1.0,
+						blend_mode: props.transform.blendMode || 'normal'
+					},
+					inverse_parameters: {},
+					origin: 'user'
+				};
+				this.dispatchBackendOperation(op);
+			}
+		}
 	}
 
 	// Track Management
@@ -916,8 +1231,315 @@ class EditorState {
 		this.isMuted = !this.isMuted;
 	}
 
+	// ========================================================================
+	// Phase 2C Backend Project, Timeline & Operation Synchronization
+	// ========================================================================
+
+	/**
+	 * Dispatches an atomic operation to the backend with optimistic local mutation,
+	 * idempotency protection, and automatic rollback on version conflict.
+	 */
+	async dispatchBackendOperation(op: BackendTimelineOperation): Promise<boolean> {
+		if (!this.backendProjectId) return true;
+
+		const mutationId =
+			typeof crypto !== 'undefined' && crypto.randomUUID
+				? crypto.randomUUID()
+				: `mut-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
+		const request: BackendOperationBatchRequest = {
+			client_mutation_id: mutationId,
+			base_version: this.backendVersionNumber,
+			operations: [op]
+		};
+
+		this.syncStatus = 'saving';
+		this.syncErrorMessage = null;
+
+		try {
+			const res = await applyOperations(this.backendProjectId, request);
+
+			if (res.status === 'applied') {
+				this.backendVersionNumber = res.applied_version;
+				this.syncStatus = 'synced';
+				this.lastSyncedAt = new Date();
+				return true;
+			} else if (res.status === 'conflict') {
+				this.syncStatus = 'conflict';
+				this.syncErrorMessage = res.conflict_reason || 'Timeline version conflict with server.';
+				console.warn('FRAMORA Timeline Conflict:', res.conflict_reason);
+
+				// Revert local optimistic change by popping snapshot or reloading timeline
+				if (this.undoStack.length > 0) {
+					const prev = this.undoStack.pop()!;
+					this.timelineClips = prev.clips;
+					this.tracks = prev.tracks;
+					this.duration = prev.duration;
+				}
+				// Reload authoritative state from backend
+				await this.loadBackendProject(this.backendProjectId);
+				return false;
+			} else {
+				this.syncStatus = 'error';
+				this.syncErrorMessage = 'Unexpected operation status: ' + res.status;
+				return false;
+			}
+		} catch (err: any) {
+			this.syncStatus = 'error';
+			this.syncErrorMessage = err.message || 'Failed to dispatch operation to backend';
+			console.error('Failed to apply operation to backend:', err);
+			return false;
+		}
+	}
+
+	/**
+	 * Loads canonical project and its frozen sequence from PostgreSQL into the editor.
+	 */
+	async loadBackendProject(projectId: string): Promise<boolean> {
+		this.syncStatus = 'saving';
+		try {
+			const proj = await fetchProject(projectId);
+			this.backendProjectId = proj.id;
+			this.backendVersionNumber = proj.current_version_number;
+			this.projectName = proj.title;
+
+			const snapshot = await fetchTimeline(projectId);
+			this.backendSequenceId = snapshot.id;
+
+			if (snapshot.tracks && snapshot.tracks.length > 0) {
+				const fallbackUrl =
+					this.currentClip?.url || (this.libraryClips.length > 0 ? this.libraryClips[0].url : undefined);
+				const mapped = backendSnapshotToFrontend(snapshot, fallbackUrl);
+				this.tracks = mapped.tracks;
+				if (mapped.clips.length > 0) {
+					this.timelineClips = mapped.clips;
+					this.duration = mapped.duration;
+				}
+			}
+
+			this.syncStatus = 'synced';
+			this.lastSyncedAt = new Date();
+			this.isOnline = true;
+			this.initProjectWebSocket(projectId);
+			return true;
+		} catch (err: any) {
+			console.warn('Failed loading backend project:', err);
+			this.syncStatus = 'error';
+			this.syncErrorMessage = err.message;
+			return false;
+		}
+	}
+
+	/**
+	 * Discovers an existing project on the backend or creates a new one.
+	 */
+	async initOrConnectBackendProject(title?: string): Promise<boolean> {
+		if (typeof window === 'undefined') return false;
+
+		try {
+			const savedId = localStorage.getItem('framora_current_project_id');
+			if (savedId) {
+				const ok = await this.loadBackendProject(savedId);
+				if (ok) return true;
+			}
+
+			const projects = await fetchProjects().catch(() => []);
+			if (projects.length > 0) {
+				const latest = projects[0];
+				localStorage.setItem('framora_current_project_id', latest.id);
+				return await this.loadBackendProject(latest.id);
+			}
+
+			// Create initial default project on backend
+			const newProj = await createProject(title || 'FRAMORA Master Short', 30, 1, 1080, 1920);
+			this.backendProjectId = newProj.id;
+			this.backendVersionNumber = newProj.current_version_number;
+			this.projectName = newProj.title;
+			localStorage.setItem('framora_current_project_id', newProj.id);
+
+			// Save initial baseline timeline snapshot if we already have clips loaded
+			if (this.timelineClips.length > 0) {
+				await this.saveToBackend('Initial timeline synchronization');
+			} else {
+				await this.loadBackendProject(newProj.id);
+			}
+
+			this.initProjectWebSocket(newProj.id);
+			this.syncStatus = 'synced';
+			this.isOnline = true;
+			return true;
+		} catch (err: any) {
+			console.warn('Failed connecting to backend project service:', err);
+			this.isOnline = false;
+			this.syncStatus = 'idle';
+			return false;
+		}
+	}
+
+	/**
+	 * Persists complete current timeline state to PostgreSQL, incrementing version.
+	 */
+	async saveToBackend(changeSummary = 'User saved timeline changes'): Promise<boolean> {
+		if (!this.backendProjectId) return false;
+		this.isSaving = true;
+		this.syncStatus = 'saving';
+
+		try {
+			const fpsNum = this.exportSettings.fps || 30;
+			const snapshot = frontendToBackendSnapshot(
+				this.backendProjectId,
+				this.backendSequenceId || `seq-${this.backendProjectId.slice(0, 8)}`,
+				this.backendVersionNumber,
+				this.timelineClips,
+				this.tracks,
+				fpsNum,
+				1
+			);
+
+			const updatedProj = await saveTimeline(this.backendProjectId, snapshot, changeSummary);
+			this.backendVersionNumber = updatedProj.current_version_number;
+			this.syncStatus = 'synced';
+			this.lastSyncedAt = new Date();
+			this.isSaving = false;
+			return true;
+		} catch (err: any) {
+			console.error('Failed saving timeline to backend:', err);
+			this.syncStatus = 'error';
+			this.syncErrorMessage = err.message || 'Failed to save timeline';
+			this.isSaving = false;
+			return false;
+		}
+	}
+
+	// ========================================================================
+	// Version History & Checkpoint Restoration
+	// ========================================================================
+
+	async openVersionHistory(): Promise<void> {
+		this.isVersionHistoryOpen = true;
+		if (!this.backendProjectId) return;
+
+		this.isLoadingVersions = true;
+		try {
+			this.versionHistory = await fetchVersions(this.backendProjectId);
+		} catch (err) {
+			console.warn('Failed to load version history:', err);
+		} finally {
+			this.isLoadingVersions = false;
+		}
+	}
+
+	closeVersionHistory() {
+		this.isVersionHistoryOpen = false;
+	}
+
+	async restoreVersionCheckpoint(versionNumber: number): Promise<boolean> {
+		if (!this.backendProjectId) return false;
+		this.syncStatus = 'saving';
+
+		try {
+			this.pushUndoSnapshot();
+			const res = await restoreVersion(this.backendProjectId, versionNumber);
+
+			this.backendVersionNumber = res.new_version_number;
+			const fallbackUrl =
+				this.currentClip?.url || (this.libraryClips.length > 0 ? this.libraryClips[0].url : undefined);
+			const mapped = backendSnapshotToFrontend(res.sequence, fallbackUrl);
+
+			this.tracks = mapped.tracks;
+			this.timelineClips = mapped.clips;
+			this.duration = mapped.duration;
+
+			this.syncStatus = 'synced';
+			this.lastSyncedAt = new Date();
+			this.isVersionHistoryOpen = false;
+			this.triggerAutosave();
+
+			this.versionHistory = await fetchVersions(this.backendProjectId).catch(() => this.versionHistory);
+			return true;
+		} catch (err: any) {
+			console.error(`Failed to restore version ${versionNumber}:`, err);
+			this.syncStatus = 'error';
+			this.syncErrorMessage = err.message;
+			return false;
+		}
+	}
+
+	// ========================================================================
+	// Real-Time Background Job Integration (Phase 2B WebSocket)
+	// ========================================================================
+
+	initProjectWebSocket(projectId: string) {
+		if (typeof window === 'undefined') return;
+
+		if (this.wsClient) {
+			this.wsClient.disconnect();
+			this.wsClient = null;
+		}
+
+		this.wsClient = new ProjectWebSocketClient(projectId, {
+			onConnected: () => {
+				this.wsConnected = true;
+			},
+			onJobProgress: (event) => {
+				const existing = this.activeBackgroundJobs[event.job_id] || {
+					id: event.job_id,
+					project_id: projectId,
+					asset_id: '',
+					job_type: 'ingest_pipeline',
+					status: 'running',
+					progress_percent: event.progress,
+					current_stage: event.stage,
+					retry_count: 0,
+					max_retries: 3,
+					created_at: new Date().toISOString(),
+					updated_at: new Date().toISOString()
+				};
+
+				this.activeBackgroundJobs[event.job_id] = {
+					...existing,
+					status: 'running',
+					progress_percent: event.progress,
+					current_stage: event.stage,
+					logs: event.logs || existing.logs
+				};
+			},
+			onJobCompleted: (event) => {
+				if (this.activeBackgroundJobs[event.job_id]) {
+					this.activeBackgroundJobs[event.job_id].status = 'completed';
+					this.activeBackgroundJobs[event.job_id].progress_percent = 100;
+				}
+				// Refresh timeline or assets if a new representation is ready
+				this.loadBackendProject(projectId);
+			},
+			onJobFailed: (event) => {
+				if (this.activeBackgroundJobs[event.job_id]) {
+					this.activeBackgroundJobs[event.job_id].status = 'failed';
+					this.activeBackgroundJobs[event.job_id].error_message = event.error || 'Job failed';
+				}
+			},
+			onDisconnected: () => {
+				this.wsConnected = false;
+			},
+			onError: () => {
+				this.wsConnected = false;
+			}
+		});
+
+		this.wsClient.connect();
+	}
+
+	disconnectWebSocket() {
+		if (this.wsClient) {
+			this.wsClient.disconnect();
+			this.wsClient = null;
+			this.wsConnected = false;
+		}
+	}
+
 	// Clean up tracked object URLs to prevent browser memory leaks
 	cleanupMedia() {
+		this.disconnectWebSocket();
 		for (const url of this.createdObjectUrls) {
 			try {
 				URL.revokeObjectURL(url);
