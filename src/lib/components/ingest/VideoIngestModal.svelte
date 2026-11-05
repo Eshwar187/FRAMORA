@@ -98,9 +98,10 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		padding: 1.5rem;
+		padding: 1rem;
 		user-select: none;
 		animation: fadeIn 0.2s ease-out;
+		overflow-y: auto;
 	}
 
 	@keyframes fadeIn {
@@ -110,8 +111,9 @@
 
 	.ingest-modal-window {
 		width: 100%;
-		max-width: 840px;
-		max-height: 90vh;
+		max-width: 860px;
+		max-height: calc(100vh - 2rem);
+		height: fit-content;
 		background: #090910;
 		border: 1px solid var(--border-medium);
 		border-radius: var(--radius-sm);
@@ -120,6 +122,7 @@
 		flex-direction: column;
 		overflow: hidden;
 		animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+		margin: auto;
 	}
 
 	@keyframes slideUp {
@@ -174,11 +177,29 @@
 	}
 
 	.modal-scroll-body {
-		padding: 1.75rem 2rem;
+		padding: 1.5rem 1.75rem;
+		flex: 1 1 auto;
+		min-height: 0;
+		max-height: calc(100vh - 7rem);
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		display: flex;
 		flex-direction: column;
-		gap: 1.5rem;
+		gap: 1.25rem;
+	}
+
+	.modal-scroll-body::-webkit-scrollbar {
+		width: 6px;
+	}
+	.modal-scroll-body::-webkit-scrollbar-track {
+		background: #090910;
+	}
+	.modal-scroll-body::-webkit-scrollbar-thumb {
+		background: #232332;
+		border-radius: 3px;
+	}
+	.modal-scroll-body::-webkit-scrollbar-thumb:hover {
+		background: var(--color-lime);
 	}
 
 	.ingest-headline-zone {

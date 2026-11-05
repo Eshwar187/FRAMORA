@@ -351,8 +351,8 @@
 	.stages-stepper-grid {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
-		gap: 0.85rem;
-		margin-top: 0.5rem;
+		gap: 0.75rem;
+		margin-top: 0.25rem;
 	}
 
 	@media (max-width: 800px) {
@@ -365,10 +365,10 @@
 		background: #0d0d16;
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-xs);
-		padding: 1rem;
+		padding: 0.85rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.65rem;
+		gap: 0.45rem;
 		position: relative;
 		transition: all 0.2s ease;
 	}

@@ -28,6 +28,9 @@ def ensure_ffmpeg_on_path():
 ensure_ffmpeg_on_path()
 
 COLAB_PIPELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "colab_pipeline")
+
+# In-memory model cache to avoid re-reading gigabytes of weights on every upload
+_LOADED_WHISPER_CACHE: Dict[str, Any] = {}
 WORD_TIMESTAMPS_PATH = os.path.join(COLAB_PIPELINE_DIR, "word_timestamps.json")
 
 
@@ -215,8 +218,14 @@ def transcribe_video(file_path: str, allow_reference_fallback: bool = False) -> 
         model_name = preferred_models[0]
         
         for candidate_name in preferred_models:
+            cache_key = f"{candidate_name}_{device}"
+            if cache_key in _LOADED_WHISPER_CACHE:
+                model = _LOADED_WHISPER_CACHE[cache_key]
+                model_name = candidate_name
+                break
             try:
                 model = whisper.load_model(candidate_name, device=device)
+                _LOADED_WHISPER_CACHE[cache_key] = model
                 model_name = candidate_name
                 break
             except Exception:
@@ -228,8 +237,16 @@ def transcribe_video(file_path: str, allow_reference_fallback: bool = False) -> 
                 "Ensure internet access to download model weights or install via: pip install openai-whisper"
             )
 
-        # Transcribe audio track with word-level timestamps
-        result = model.transcribe(temp_wav_path, word_timestamps=True)
+        # Transcribe audio track with word-level timestamps (optimized for CPU/GPU velocity)
+        result = model.transcribe(
+            temp_wav_path,
+            word_timestamps=True,
+            fp16=(device == "cuda"),
+            condition_on_previous_text=False,
+            temperature=0.0,
+            best_of=1,
+            beam_size=1
+        )
         raw_segments = result.get("segments", [])
         full_text = result.get("text", "").strip()
         engine_name = f"Whisper-{model_name.capitalize()} ({device.upper()})"
