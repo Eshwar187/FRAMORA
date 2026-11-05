@@ -107,7 +107,7 @@ export const SAMPLE_LIBRARY_CLIPS: VideoClip[] = [
 	{
 		id: 'clip-karpathy',
 		name: 'Andrej_Karpathy_Software_3.0_Studio_Master.mp4',
-		url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+		url: '/sample_master.mp4',
 		duration: 20.0,
 		width: 1920,
 		height: 1080,
@@ -120,8 +120,8 @@ export const SAMPLE_LIBRARY_CLIPS: VideoClip[] = [
 	{
 		id: 'clip-documentary',
 		name: 'Cinematic_Architecture_Teardown_4K_ProRes.mp4',
-		url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
-		duration: 24.0,
+		url: '/sample_master.mp4',
+		duration: 20.0,
 		width: 3840,
 		height: 2160,
 		fps: 60,

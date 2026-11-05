@@ -192,12 +192,16 @@
 		height: 48px;
 		background: #09090d;
 		border-bottom: 1px solid var(--border-medium);
-		padding: 0 1rem;
+		padding: 0 0.75rem;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		user-select: none;
 		z-index: 20;
+		width: 100%;
+		max-width: 100vw;
+		overflow: hidden;
+		flex-shrink: 0;
 	}
 
 	.header-left {
@@ -619,8 +623,39 @@
 		font-weight: 700;
 	}
 
+	@media (max-width: 1400px) {
+		.clip-telemetry-pills {
+			display: none;
+		}
+		.tour-guide-btn span {
+			display: none;
+		}
+		.project-title-input {
+			width: 140px;
+		}
+	}
+
+	@media (max-width: 1200px) {
+		.cluster-pill {
+			display: none;
+		}
+		.project-title-input {
+			width: 110px;
+		}
+		.tour-guide-btn span,
+		.ingest-nav-btn span,
+		.review-nav-btn span,
+		.caption-nav-btn span,
+		.bin-toggle-btn span {
+			display: none;
+		}
+	}
+
 	@media (max-width: 900px) {
-		.clip-telemetry-pills, .cluster-pill {
+		.clip-telemetry-pills, .cluster-pill, .pill-autosave {
+			display: none;
+		}
+		.quick-aspect-group {
 			display: none;
 		}
 	}

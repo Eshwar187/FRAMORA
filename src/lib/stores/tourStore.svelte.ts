@@ -92,12 +92,14 @@ class TourState {
 	startTour(stepIndex = 0) {
 		this.isActive = true;
 		this.currentStepIndex = stepIndex;
+		this.resetWindowScroll();
 		this.updateTargetRect();
 	}
 
 	nextStep() {
 		if (this.currentStepIndex < this.totalSteps - 1) {
 			this.currentStepIndex++;
+			this.resetWindowScroll();
 			this.updateTargetRect();
 		} else {
 			this.completeTour();
@@ -107,6 +109,7 @@ class TourState {
 	prevStep() {
 		if (this.currentStepIndex > 0) {
 			this.currentStepIndex--;
+			this.resetWindowScroll();
 			this.updateTargetRect();
 		}
 	}
@@ -114,6 +117,7 @@ class TourState {
 	skipTour() {
 		this.isActive = false;
 		this.targetRect = null;
+		this.resetWindowScroll();
 		if (typeof window !== 'undefined') {
 			localStorage.setItem('framora_tour_completed', 'true');
 			this.hasSeenTour = true;
@@ -123,14 +127,24 @@ class TourState {
 	completeTour() {
 		this.isActive = false;
 		this.targetRect = null;
+		this.resetWindowScroll();
 		if (typeof window !== 'undefined') {
 			localStorage.setItem('framora_tour_completed', 'true');
 			this.hasSeenTour = true;
 		}
 	}
 
+	resetWindowScroll() {
+		if (typeof window !== 'undefined') {
+			window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+			if (document.documentElement) document.documentElement.scrollLeft = 0;
+			if (document.body) document.body.scrollLeft = 0;
+		}
+	}
+
 	updateTargetRect() {
 		if (typeof window === 'undefined') return;
+		this.resetWindowScroll();
 		const step = this.currentStep;
 		if (!step) {
 			this.targetRect = null;
@@ -139,12 +153,12 @@ class TourState {
 
 		// Small delay to ensure DOM and drawer animations have settled
 		setTimeout(() => {
+			this.resetWindowScroll();
 			const el = document.querySelector(step.targetSelector);
 			if (el) {
 				const rect = el.getBoundingClientRect();
 				this.targetRect = rect;
 				this.botMood = step.botMood || 'guiding';
-				el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
 			} else {
 				this.targetRect = null;
 			}

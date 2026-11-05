@@ -25,6 +25,9 @@
 
 	// Load default sample clip on initial mount so workspace isn't empty on load
 	$effect(() => {
+		if (typeof window !== 'undefined') {
+			window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+		}
 		if (!editor.currentClip && editor.libraryClips.length > 0) {
 			editor.loadClip(editor.libraryClips[0]);
 		}
@@ -89,6 +92,8 @@
 
 <style>
 	.workspace-viewport {
+		position: fixed;
+		inset: 0;
 		width: 100vw;
 		height: 100vh;
 		background: #050508;
