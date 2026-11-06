@@ -50,9 +50,29 @@ except ImportError:
         MediaProcessingJob
     )
 
+import sqlalchemy as sa
+
 def init_database():
-    """Initializes all database tables defined in SQLAlchemy models."""
+    """Initializes all database tables defined in SQLAlchemy models and migrates missing columns."""
     Base.metadata.create_all(bind=engine)
+    try:
+        with engine.connect() as conn:
+            cursor = conn.execute(sa.text("PRAGMA table_info(media_segments);"))
+            existing_cols = {row[1] for row in cursor.fetchall()}
+            if existing_cols:
+                if "thumbnail_path" not in existing_cols:
+                    conn.execute(sa.text("ALTER TABLE media_segments ADD COLUMN thumbnail_path VARCHAR(512);"))
+                if "visual_description" not in existing_cols:
+                    conn.execute(sa.text("ALTER TABLE media_segments ADD COLUMN visual_description TEXT;"))
+                if "visual_tags" not in existing_cols:
+                    conn.execute(sa.text("ALTER TABLE media_segments ADD COLUMN visual_tags JSON;"))
+                if "motion_score" not in existing_cols:
+                    conn.execute(sa.text("ALTER TABLE media_segments ADD COLUMN motion_score FLOAT DEFAULT 0.0;"))
+                if "confidence_score" not in existing_cols:
+                    conn.execute(sa.text("ALTER TABLE media_segments ADD COLUMN confidence_score FLOAT DEFAULT 1.0;"))
+                conn.commit()
+    except Exception as e:
+        pass
     return True
 
 if __name__ == "__main__":

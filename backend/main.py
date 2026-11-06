@@ -3,8 +3,9 @@ import time
 import uuid
 import asyncio
 from typing import Dict, List, Optional
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -91,6 +92,11 @@ try:
 except ImportError:
     from .ai import ai_router
 
+try:
+    from intelligence import intelligence_router
+except ImportError:
+    from .intelligence import intelligence_router
+
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
 # ---------------------------------------------------------------------------
@@ -124,6 +130,9 @@ app.mount("/storage", StaticFiles(directory=STORAGE_DIR), name="storage")
 
 # Mount Phase 2D AI Edit Planner Router
 app.include_router(ai_router)
+
+# Mount Phase 2E Media Intelligence Router
+app.include_router(intelligence_router)
 
 @app.on_event("startup")
 def startup_db_init():
@@ -647,19 +656,121 @@ def cancel_job(job_id: str):
 
     return {"job_id": job_id, "status": "cancelled", "message": "Job cancelled successfully."}
 
-@app.get("/api/ingest/media/{job_id}")
-def get_media_stream(job_id: str):
-    job = jobs_db.get(job_id)
-    if not job or not job.get("file_path") or not os.path.exists(job["file_path"]):
-        # Return standard demo media if file was deleted or in dev mode
+def stream_video_with_range(file_path: str, range_header: Optional[str] = None, file_name: Optional[str] = None):
+    """Streams a video file supporting HTTP 206 Partial Content for byte-range seeking in browsers."""
+    if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Media file not found.")
 
-    from fastapi.responses import FileResponse
-    return FileResponse(
-        path=job["file_path"],
-        media_type="video/mp4",
-        filename=job["file_name"]
-    )
+    file_size = os.path.getsize(file_path)
+    content_type = "video/mp4"
+    lower_path = file_path.lower()
+    if lower_path.endswith(".webm"):
+        content_type = "video/webm"
+    elif lower_path.endswith(".mov"):
+        content_type = "video/quicktime"
+
+    if not range_header:
+        def iter_full():
+            with open(file_path, "rb") as f:
+                while True:
+                    chunk = f.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+
+        headers = {
+            "Content-Length": str(file_size),
+            "Accept-Ranges": "bytes",
+            "Content-Type": content_type,
+            "Cache-Control": "no-cache",
+        }
+        return StreamingResponse(iter_full(), status_code=200, headers=headers)
+
+    try:
+        byte_range = range_header.strip().lower().replace("bytes=", "")
+        parts = byte_range.split("-")
+        start = int(parts[0]) if parts[0] else 0
+        end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
+        end = min(end, file_size - 1)
+        if start > end or start >= file_size:
+            raise ValueError()
+    except Exception:
+        raise HTTPException(
+            status_code=416,
+            detail="Requested range not satisfiable",
+            headers={"Content-Range": f"bytes */{file_size}"}
+        )
+
+    content_length = end - start + 1
+
+    def iter_range():
+        with open(file_path, "rb") as f:
+            f.seek(start)
+            remaining = content_length
+            while remaining > 0:
+                read_size = min(1024 * 1024, remaining)
+                data = f.read(read_size)
+                if not data:
+                    break
+                remaining -= len(data)
+                yield data
+
+    headers = {
+        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(content_length),
+        "Content-Type": content_type,
+        "Cache-Control": "no-cache",
+    }
+    return StreamingResponse(iter_range(), status_code=206, headers=headers)
+
+@app.get("/api/ingest/media/{job_id}")
+def get_media_stream(job_id: str, request: Request):
+    range_header = request.headers.get("range")
+    file_path = None
+    file_name = "video.mp4"
+
+    # 1. Check in-memory jobs cache
+    job = jobs_db.get(job_id)
+    if job and job.get("file_path") and os.path.exists(job["file_path"]):
+        file_path = job["file_path"]
+        file_name = job.get("file_name", "video.mp4")
+
+    # 2. Check UPLOAD_DIR on disk
+    if not file_path and os.path.exists(UPLOAD_DIR):
+        for fname in os.listdir(UPLOAD_DIR):
+            if fname.startswith(f"{job_id}_") or fname.startswith(f"{job_id}."):
+                p = os.path.join(UPLOAD_DIR, fname)
+                if os.path.isfile(p):
+                    file_path = p
+                    file_name = fname.replace(f"{job_id}_", "")
+                    break
+
+    # 3. Check storage/uploads and storage/proxies
+    if not file_path:
+        for sub in ["uploads", "proxies"]:
+            dir_path = os.path.join(STORAGE_DIR, sub)
+            if os.path.exists(dir_path):
+                for fname in os.listdir(dir_path):
+                    if job_id in fname:
+                        p = os.path.join(dir_path, fname)
+                        if os.path.isfile(p):
+                            file_path = p
+                            file_name = fname
+                            break
+
+    # 4. Fallback to sample master if job_id refers to sample clip
+    if not file_path and ("sample" in job_id.lower() or "karpathy" in job_id.lower()):
+        root_dir = os.path.dirname(os.path.dirname(__file__))
+        sample_path = os.path.join(root_dir, "static", "sample_master.mp4")
+        if os.path.exists(sample_path):
+            file_path = sample_path
+            file_name = "sample_master.mp4"
+
+    if not file_path or not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="Media file not found.")
+
+    return stream_video_with_range(file_path, range_header, file_name)
 
 @app.get("/api/highlights/candidates/{job_id}", response_model=CandidatesResponse)
 def get_candidates_for_job(job_id: str):

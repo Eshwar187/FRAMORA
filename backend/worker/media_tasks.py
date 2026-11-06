@@ -27,12 +27,22 @@ except ImportError:
     from celery_app import celery_app
 
 from db.session import transactional_session, get_session
-from db.models import MediaAsset, MediaRepresentation, MediaProcessingJob
+from db.models import MediaAsset, MediaRepresentation, MediaProcessingJob, MediaSegment, VisualSceneEmbedding
 from db.repository import MediaAssetRepository, MediaProcessingJobRepository
 from ws_manager import notify_job_progress_sync
 from render_engine import ensure_ffmpeg_on_path
 from transcription import transcribe_video, compute_waveform_from_words
 from highlight_detector import generate_candidate_clips_from_segments
+from sqlalchemy import select, and_
+
+try:
+    from intelligence.scene_detector import SceneDetector
+    from intelligence.visual_analyzer import visual_analyzer
+    from intelligence.diarization import speaker_diarizer
+except ImportError:
+    from ..intelligence.scene_detector import SceneDetector
+    from ..intelligence.visual_analyzer import visual_analyzer
+    from ..intelligence.diarization import speaker_diarizer
 
 ensure_ffmpeg_on_path()
 
@@ -454,7 +464,55 @@ def process_media_asset_pipeline(self, job_id: str, project_id: str, asset_id: s
         if check_cancelled():
             return {"status": "cancelled"}
 
-        # 6. Transcription & Source-Stream PTS Word Indexing
+        # 6. Scene Boundary Detection & Visual Feature Indexing (Phase 2E)
+        update_job("scene_detection", 88, "Detecting visual scene boundaries and indexing keyframes...")
+        scene_det = SceneDetector(THUMBNAILS_DIR)
+        detected_scenes = scene_det.detect_scenes(
+            video_path=file_path,
+            asset_id=asset_id,
+            duration_seconds=probe_info["duration"],
+            timebase_num=probe_info["video_stream_timebase_num"],
+            timebase_den=probe_info["video_stream_timebase_den"]
+        )
+
+        with transactional_session() as s:
+            existing_scenes = s.execute(
+                select(MediaSegment).where(
+                    and_(MediaSegment.asset_id == asset_id, MediaSegment.segment_type == "visual_scene")
+                )
+            ).scalars().all()
+            if not existing_scenes:
+                for sc in detected_scenes:
+                    seg_id = str(uuid.uuid4())
+                    seg = MediaSegment(
+                        id=seg_id,
+                        asset_id=asset_id,
+                        segment_type="visual_scene",
+                        start_pts=sc["start_pts"],
+                        end_pts=sc["end_pts"],
+                        timebase_num=sc["timebase_num"],
+                        timebase_den=sc["timebase_den"],
+                        thumbnail_path=sc["thumbnail_uri"],
+                        visual_description=sc["visual_description"],
+                        visual_tags=sc["visual_tags"],
+                        motion_score=sc["motion_score"],
+                        confidence_score=1.0
+                    )
+                    s.add(seg)
+                    # Compute 512-dim visual scene vector embedding
+                    emb_vec = visual_analyzer.generate_image_embedding(sc["thumbnail_path"])
+                    v_emb = VisualSceneEmbedding(
+                        id=str(uuid.uuid4()),
+                        segment_id=seg_id,
+                        keyframe_pts=sc["keyframe_pts"],
+                        embedding=emb_vec
+                    )
+                    s.add(v_emb)
+
+        if check_cancelled():
+            return {"status": "cancelled"}
+
+        # 7. Transcription & Source-Stream PTS Word Indexing
         update_job("transcribing", 92, "Running Whisper speech recognition and sub-frame word alignment...")
         tx_result = transcribe_video(file_path)
 
@@ -473,13 +531,31 @@ def process_media_asset_pipeline(self, job_id: str, project_id: str, asset_id: s
                 "confidence": float(w.get("score", 1.0))
             })
 
+        # 8. Speaker Segmentation & Transcript Diarization (Phase 2E)
+        speaker_turns, updated_words = speaker_diarizer.segment_speakers(words_data, audio_wav_path=audio_path)
+
         with transactional_session() as s:
-            MediaAssetRepository.add_transcript_words(s, asset_id, words_data)
+            # Store speaker turns in media_segments
+            for turn in speaker_turns:
+                seg_id = str(uuid.uuid4())
+                s.add(MediaSegment(
+                    id=seg_id,
+                    asset_id=asset_id,
+                    segment_type="speaker_turn",
+                    start_pts=turn["start_pts"],
+                    end_pts=turn["end_pts"],
+                    timebase_num=turn["timebase_num"],
+                    timebase_den=turn["timebase_den"],
+                    speaker_id=turn["speaker_id"],
+                    transcript_text=turn["text"]
+                ))
+
+            MediaAssetRepository.add_transcript_words(s, asset_id, updated_words if updated_words else words_data)
             asset = MediaAssetRepository.get_media_asset(s, asset_id)
             if asset:
                 asset.indexing_status = "ready"
 
-        # 7. Candidate Highlights Detection
+        # 9. Candidate Highlights Detection
         candidates = generate_candidate_clips_from_segments(
             tx_result.get("segments", []),
             source_duration=probe_info["duration"]
@@ -495,6 +571,8 @@ def process_media_asset_pipeline(self, job_id: str, project_id: str, asset_id: s
             "waveform_peaks": peaks[:60],
             "word_count": len(words_data),
             "candidates_count": len(candidates),
+            "scenes_count": len(detected_scenes),
+            "speaker_turns_count": len(speaker_turns),
             "segments": tx_result.get("segments", [])
         }
 

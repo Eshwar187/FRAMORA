@@ -574,7 +574,7 @@
 				}
 			}}
 		>
-			<div class="tracks-stage-canvas" style="width: {Math.max(timelineTotalWidth + 240, 1400)}px;">
+			<div class="tracks-stage-canvas" style="width: {Math.max(timelineTotalWidth + 240, 800)}px; min-width: 100%;">
 				<!-- Time Ruler Track -->
 				<TimelineRuler totalWidth={timelineTotalWidth} />
 
@@ -763,6 +763,9 @@
 <style>
 	.timeline-panel {
 		height: 245px;
+		width: 100%;
+		max-width: 100vw;
+		min-width: 0;
 		background: #060609;
 		border-top: 1px solid var(--border-medium);
 		display: flex;
@@ -770,12 +773,15 @@
 		user-select: none;
 		position: relative;
 		z-index: 10;
+		overflow: hidden;
 		box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.7);
 	}
 
 	/* Top Toolbar */
 	.timeline-toolbar {
 		height: 38px;
+		width: 100%;
+		min-width: 0;
 		background: #09090e;
 		border-bottom: 1px solid var(--border-subtle);
 		display: flex;
@@ -783,6 +789,7 @@
 		justify-content: space-between;
 		padding: 0 0.85rem;
 		gap: 0.5rem;
+		overflow: hidden;
 	}
 
 	.toolbar-left-cluster {
@@ -957,6 +964,8 @@
 		display: flex;
 		overflow: hidden;
 		min-height: 0;
+		min-width: 0;
+		width: 100%;
 	}
 
 	/* Stationary Left Track Headers */
@@ -1065,6 +1074,8 @@
 	/* Scrollable Canvas */
 	.tracks-scroll-viewport {
 		flex: 1;
+		min-width: 0;
+		width: 100%;
 		overflow-x: auto;
 		overflow-y: hidden;
 		position: relative;

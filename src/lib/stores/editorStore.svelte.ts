@@ -44,6 +44,10 @@ import {
 	fetchSupportedIntents,
 	generateEditPlan,
 	applyEditPlan,
+	fetchAnalysisScenes,
+	fetchAnalysisStatus,
+	searchScenes,
+	searchTranscript,
 	type BackendSequenceSnapshot,
 	type BackendTimelineOperation,
 	type BackendOperationBatchRequest,
@@ -53,7 +57,10 @@ import {
 	type BackendEditOperation,
 	type BackendPlanPreview,
 	type BackendSupportedIntent,
-	type BackendPlanExecutionResult
+	type BackendPlanExecutionResult,
+	type BackendVisualScene,
+	type BackendTranscriptSearchItem,
+	type BackendAnalysisStatusResponse
 } from '$lib/api/timelineClient';
 
 class EditorState {
@@ -89,6 +96,15 @@ class EditorState {
 	isApplyingPlan = $state<boolean>(false);
 	aiPlanError = $state<string | null>(null);
 	supportedIntents = $state<BackendSupportedIntent[]>([]);
+
+	// Phase 2E: Multimodal Media Intelligence State
+	isIntelligenceModalOpen = $state<boolean>(false);
+	analyzedScenes = $state<BackendVisualScene[]>([]);
+	sceneSearchResults = $state<BackendVisualScene[]>([]);
+	transcriptSearchResults = $state<BackendTranscriptSearchItem[]>([]);
+	analysisStatus = $state<BackendAnalysisStatusResponse | null>(null);
+	isSearchingIntelligence = $state<boolean>(false);
+	isLoadingScenes = $state<boolean>(false);
 
 	// Active Loaded Media
 	currentClip = $state<VideoClip | null>(null);
@@ -1680,6 +1696,74 @@ class EditorState {
 	rejectCurrentAiPlan() {
 		this.activeEditPlan = null;
 		this.aiPlanError = null;
+	}
+
+	// ========================================================================
+	// Phase 2E: Multimodal Media Intelligence Methods
+	// ========================================================================
+
+	openIntelligenceModal() {
+		this.isIntelligenceModalOpen = true;
+		this.loadAnalysisData();
+	}
+
+	closeIntelligenceModal() {
+		this.isIntelligenceModalOpen = false;
+	}
+
+	async loadAnalysisData() {
+		try {
+			if (!this.backendProjectId) {
+				await this.initOrConnectBackendProject();
+			}
+			if (!this.backendProjectId) return;
+
+			this.isLoadingScenes = true;
+			const [scenes, status] = await Promise.all([
+				fetchAnalysisScenes(this.backendProjectId).catch(() => []),
+				fetchAnalysisStatus(this.backendProjectId).catch(() => null)
+			]);
+
+			this.analyzedScenes = scenes;
+			this.analysisStatus = status;
+		} catch (err: any) {
+			console.warn('[Media Intelligence] Failed to load analysis data:', err.message);
+		} finally {
+			this.isLoadingScenes = false;
+		}
+	}
+
+	async performIntelligenceSearch(query: string) {
+		if (!query || !query.trim() || !this.backendProjectId) {
+			this.sceneSearchResults = [];
+			this.transcriptSearchResults = [];
+			return;
+		}
+
+		this.isSearchingIntelligence = true;
+		try {
+			const [scenesResp, transcriptResp] = await Promise.all([
+				searchScenes(this.backendProjectId, query.trim(), 12, 0.0).catch(() => ({ results: [] })),
+				searchTranscript(this.backendProjectId, query.trim(), 20).catch(() => ({ results: [] }))
+			]);
+
+			this.sceneSearchResults = scenesResp.results || [];
+			this.transcriptSearchResults = transcriptResp.results || [];
+		} catch (err: any) {
+			console.warn('[Media Intelligence] Search failed:', err.message);
+		} finally {
+			this.isSearchingIntelligence = false;
+		}
+	}
+
+	seekToSourceTimestamp(seconds: number) {
+		const targetSec = Math.max(0, Math.min(seconds, this.duration || 9999));
+		this.currentTime = targetSec;
+		// Sync HTML5 video preview element if available
+		const videoEl = document.querySelector('video') as HTMLVideoElement | null;
+		if (videoEl) {
+			videoEl.currentTime = targetSec;
+		}
 	}
 
 	// Clean up tracked object URLs to prevent browser memory leaks

@@ -13,6 +13,7 @@
 	import VideoIngestModal from '$lib/components/ingest/VideoIngestModal.svelte';
 	import VersionHistoryModal from '$lib/components/editor/VersionHistoryModal.svelte';
 	import AiEditingModal from '$lib/components/editor/AiEditingModal.svelte';
+	import MediaIntelligenceModal from '$lib/components/editor/MediaIntelligenceModal.svelte';
 
 	let isExportModalOpen = $state(false);
 
@@ -38,7 +39,9 @@
 	// Load default sample clip on initial mount so workspace isn't empty on load
 	$effect(() => {
 		if (typeof window !== 'undefined') {
-			window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+			window.scrollTo(0, 0);
+			if (document.documentElement) document.documentElement.scrollLeft = 0;
+			if (document.body) document.body.scrollLeft = 0;
 		}
 		if (!editor.currentClip && editor.libraryClips.length > 0) {
 			editor.loadClip(editor.libraryClips[0]);
@@ -52,6 +55,32 @@
 			}, 600);
 			return () => clearTimeout(timer);
 		}
+	});
+
+	// Strictly lock window scroll coordinates to (0,0) in editor mode
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+
+		const forceScrollZero = () => {
+			if (window.scrollX !== 0 || window.scrollY !== 0) {
+				window.scrollTo(0, 0);
+			}
+			if (document.documentElement && document.documentElement.scrollLeft !== 0) {
+				document.documentElement.scrollLeft = 0;
+			}
+			if (document.body && document.body.scrollLeft !== 0) {
+				document.body.scrollLeft = 0;
+			}
+		};
+
+		forceScrollZero();
+		window.addEventListener('scroll', forceScrollZero, { passive: true });
+		window.addEventListener('resize', forceScrollZero, { passive: true });
+
+		return () => {
+			window.removeEventListener('scroll', forceScrollZero);
+			window.removeEventListener('resize', forceScrollZero);
+		};
 	});
 </script>
 
@@ -103,6 +132,9 @@
 
 	<!-- 8. Phase 2D AI Edit Planning Copilot Modal -->
 	<AiEditingModal />
+
+	<!-- 9. Phase 2E Multimodal Media Intelligence Modal -->
+	<MediaIntelligenceModal />
 </div>
 
 <svelte:window onkeydown={handleGlobalKeyDown} />

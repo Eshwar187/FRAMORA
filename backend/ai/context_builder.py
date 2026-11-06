@@ -200,6 +200,77 @@ class ProjectContext:
 
         return silences
 
+    def get_visual_scenes(self) -> List[MediaSegment]:
+        """Returns all visual scene segments ordered by start_pts."""
+        scenes = [s for s in self.segments if s.segment_type == "visual_scene"]
+        scenes.sort(key=lambda s: s.start_pts)
+        return scenes
+
+    def find_scenes_by_query(self, query: str) -> List[MediaSegment]:
+        """
+        Searches visual scenes whose tags or visual description match query terms.
+        Anchored in genuine media intelligence metadata.
+        """
+        import re
+        tokens = set(re.findall(r'\w+', query.lower()))
+        scenes = self.get_visual_scenes()
+        matches = []
+        for s in scenes:
+            tags = [t.lower() for t in (s.visual_tags or [])]
+            desc = (s.visual_description or "").lower()
+            if any(tok in tags or any(tok in t for t in tags) or tok in desc for tok in tokens):
+                matches.append(s)
+        return matches
+
+    def find_transcript_moment(self, query: str) -> Optional[Tuple[float, float, str, str, int, int]]:
+        """
+        Searches transcript segments or word tokens for a semantic topic or phrase.
+        Returns: (start_sec, end_sec, text, speaker_id, start_pts, end_pts)
+        """
+        import re
+        tokens = [re.sub(r"[^\w\s]", "", t).lower().strip() for t in query.split() if t.strip()]
+        if not tokens:
+            return None
+
+        # Search speaker turns / phrases first
+        speech_segs = [s for s in self.segments if s.segment_type in ("speech_phrase", "speaker_turn") and s.transcript_text]
+        for seg in speech_segs:
+            text_lower = seg.transcript_text.lower()
+            if any(tok in text_lower for tok in tokens):
+                tb_num = seg.timebase_num or 1
+                tb_den = seg.timebase_den or 48000
+                st_sec = (seg.start_pts * tb_num) / tb_den
+                en_sec = (seg.end_pts * tb_num) / tb_den
+                return (round(st_sec, 3), round(en_sec, 3), seg.transcript_text, seg.speaker_id, seg.start_pts, seg.end_pts)
+
+        # Fallback to transcript words
+        if self.words:
+            for i, w in enumerate(self.words):
+                if any(tok == w.cleaned_word for tok in tokens):
+                    tb_num = w.audio_timebase_num or 1
+                    tb_den = w.audio_timebase_den or 48000
+                    # Expand context to 3 words before and 5 words after
+                    start_idx = max(0, i - 2)
+                    end_idx = min(len(self.words), i + 6)
+                    window = self.words[start_idx:end_idx]
+                    st_pts = window[0].start_audio_pts
+                    en_pts = window[-1].end_audio_pts
+                    st_sec = (st_pts * tb_num) / tb_den
+                    en_sec = (en_pts * tb_num) / tb_den
+                    phrase = " ".join(item.word for item in window)
+                    speaker = getattr(w, "speaker_id", "Speaker 1")
+                    return (round(st_sec, 3), round(en_sec, 3), phrase, speaker, st_pts, en_pts)
+
+        return None
+
+    def get_most_visually_interesting_scenes(self, top_n: int = 3) -> List[MediaSegment]:
+        """Returns top_n visual scenes sorted by motion complexity & visual dynamics."""
+        scenes = self.get_visual_scenes()
+        if not scenes:
+            return []
+        sorted_scenes = sorted(scenes, key=lambda s: getattr(s, "motion_score", 0.0) or 0.0, reverse=True)
+        return sorted_scenes[:top_n]
+
 
 def build_project_context(session: Session, project_id: str) -> Optional[ProjectContext]:
     """Loads all relevant relational entities for a project and builds ProjectContext."""

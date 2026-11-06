@@ -881,3 +881,112 @@ export async function applyEditPlan(
 	return await res.json();
 }
 
+// ============================================================================
+// Phase 2E: Multimodal Media Intelligence Interfaces & API
+// ============================================================================
+
+export interface BackendVisualScene {
+	scene_id: string;
+	asset_id: string;
+	start_pts: number;
+	end_pts: number;
+	start_seconds: number;
+	end_seconds: number;
+	duration_seconds: number;
+	thumbnail_uri?: string | null;
+	visual_description?: string | null;
+	visual_tags: string[];
+	motion_score: number;
+	confidence_score: number;
+	similarity_score?: number | null;
+	timebase_num: number;
+	timebase_den: number;
+}
+
+export interface BackendTranscriptSearchItem {
+	segment_id?: string | null;
+	asset_id: string;
+	text: string;
+	start_seconds: number;
+	end_seconds: number;
+	duration_seconds: number;
+	start_pts: number;
+	end_pts: number;
+	speaker_id: string;
+	confidence: number;
+	similarity_score: number;
+	matched_words: string[];
+}
+
+export interface BackendCapabilityStatus {
+	name: string;
+	status: string; // 'active', 'fallback', 'unavailable'
+	provider: string;
+	description: string;
+	is_optional: boolean;
+}
+
+export interface BackendAnalysisStatusResponse {
+	project_id: string;
+	asset_id?: string | null;
+	is_analyzed: boolean;
+	scenes_detected: number;
+	transcript_segments_count: number;
+	words_count: number;
+	speakers_detected: string[];
+	capabilities: BackendCapabilityStatus[];
+	analyzed_at?: string | null;
+}
+
+export async function fetchAnalysisScenes(projectId: string): Promise<BackendVisualScene[]> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/scenes`);
+	if (!res.ok) {
+		throw new Error(`Failed to fetch visual scenes: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function fetchAnalysisStatus(projectId: string): Promise<BackendAnalysisStatusResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/status`);
+	if (!res.ok) {
+		throw new Error(`Failed to fetch analysis status: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function searchScenes(
+	projectId: string,
+	query: string,
+	limit = 10,
+	minScore = 0.0
+): Promise<{ query: string; results_count: number; results: BackendVisualScene[] }> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/scenes`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ query, limit, min_score: minScore })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to search visual scenes: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function searchTranscript(
+	projectId: string,
+	query: string,
+	limit = 20
+): Promise<{ query: string; results_count: number; results: BackendTranscriptSearchItem[] }> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/transcript`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ query, limit })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to search transcript: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+

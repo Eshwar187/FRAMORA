@@ -57,6 +57,19 @@ class RuleBasedPlanGenerator(BasePlanGenerator):
     ) -> Tuple[bool, str, str, List[EditOperation]]:
         text = instruction.strip().lower()
 
+        # --- Phase 2E: Multimodal Media Intelligence Grounded Intents ---
+        # 1. Visually Interesting Highlights (e.g. "Create a highlight from the three most visually interesting scenes")
+        if re.search(r'\b(visually interesting|interesting scenes|best visual scenes|dynamic scenes)\b', text):
+            return self._plan_visually_interesting_highlight(text, context)
+
+        # 2. Visual Scene Search (e.g. "Find scenes containing a laptop", "Show me every shot containing a laptop")
+        if re.search(r'\b(find scene|find scenes|show me|scenes containing|shots containing|shot with|shots with|containing a)\b', text):
+            return self._plan_find_visual_scenes(text, context)
+
+        # 3. Spoken Topic / Semantic Transcript Search (e.g. "Find the section where the speaker discusses pricing")
+        if re.search(r'\b(discussing|discusses|speaker says|said|starts discussing|failed|pricing|product)\b', text) and any(w in text for w in ["find", "show", "where", "moment", "section"]):
+            return self._plan_find_transcript_topic(text, context)
+
         # 1. Silence Removal (e.g. "remove silence", "cut pauses", "clean silences")
         if re.search(r'\b(silence|silences|pause|pauses|dead air)\b', text):
             return self._plan_silence_removal(text, context)
@@ -102,6 +115,171 @@ class RuleBasedPlanGenerator(BasePlanGenerator):
     # -------------------------------------------------------------------------
     # Intent Implementations
     # -------------------------------------------------------------------------
+
+    def _plan_visually_interesting_highlight(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation]]:
+        """
+        Grounded highlight extraction from genuine top-motion/contrast visual scenes.
+        """
+        top_scenes = context.get_most_visually_interesting_scenes(top_n=3)
+        if not top_scenes:
+            # Fallback to standard highlight
+            return self._plan_highlight(text, context)
+
+        lead_clip = context.find_clip("first clip")
+        if not lead_clip:
+            return (False, "visually_interesting_highlight", "No clips available on timeline to apply highlight.", [])
+
+        best_scene = top_scenes[0]
+        tb_num = best_scene.timebase_num or 1
+        tb_den = best_scene.timebase_den or 90000
+        st_sec = (best_scene.start_pts * tb_num) / tb_den
+        en_sec = (best_scene.end_pts * tb_num) / tb_den
+        dur_sec = max(2.0, en_sec - st_sec)
+
+        dur_frames = context.seconds_to_frames(dur_sec)
+
+        op = EditOperation(
+            type="trim_clip",
+            target_entity_id=lead_clip.id,
+            parameters={
+                "new_start_frame": 0,
+                "new_duration_frames": dur_frames,
+                "new_source_in_pts": best_scene.start_pts,
+                "new_source_out_pts": best_scene.end_pts
+            },
+            inverse_parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": lead_clip.timeline_duration_frames,
+                "new_source_in_pts": lead_clip.source_in_pts,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            description=f"Cut to high-motion scene ({dur_sec:.1f}s) starting at {st_sec:.2f}s (Motion score: {best_scene.motion_score or 0.0:.2f})",
+            affected_clip_ids=[lead_clip.id],
+            affected_track_ids=[lead_clip.track_id]
+        )
+
+        return (
+            True,
+            "visually_interesting_highlight",
+            f"Extracted dynamic scene from {st_sec:.2f}s to {en_sec:.2f}s based on real visual motion analysis.",
+            [op]
+        )
+
+    def _plan_find_visual_scenes(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation]]:
+        """
+        Finds scenes matching visual concepts (e.g. laptop, screen) and aligns timeline.
+        """
+        matching_scenes = context.find_scenes_by_query(text)
+        if not matching_scenes:
+            return (
+                True,
+                "visual_scene_search",
+                f"No visual scenes matching query '{text}' were detected in indexed footage.",
+                []
+            )
+
+        best_scene = matching_scenes[0]
+        lead_clip = context.find_clip("first clip")
+        if not lead_clip:
+            return (False, "visual_scene_search", "No timeline clips available to place matched scene.", [])
+
+        tb_num = best_scene.timebase_num or 1
+        tb_den = best_scene.timebase_den or 90000
+        st_sec = (best_scene.start_pts * tb_num) / tb_den
+        en_sec = (best_scene.end_pts * tb_num) / tb_den
+        dur_sec = max(1.0, en_sec - st_sec)
+        dur_frames = context.seconds_to_frames(dur_sec)
+
+        op = EditOperation(
+            type="trim_clip",
+            target_entity_id=lead_clip.id,
+            parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": dur_frames,
+                "new_source_in_pts": best_scene.start_pts,
+                "new_source_out_pts": best_scene.end_pts
+            },
+            inverse_parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": lead_clip.timeline_duration_frames,
+                "new_source_in_pts": lead_clip.source_in_pts,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            description=f"Trim to matched visual scene ({dur_sec:.1f}s at source {st_sec:.2f}s)",
+            affected_clip_ids=[lead_clip.id],
+            affected_track_ids=[lead_clip.track_id]
+        )
+
+        return (
+            True,
+            "visual_scene_search",
+            f"Found visual scene from {st_sec:.2f}s to {en_sec:.2f}s matching '{text}'. Aligned timeline clip.",
+            [op]
+        )
+
+    def _plan_find_transcript_topic(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation]]:
+        """
+        Locates exact timestamped discussion in transcript and sets timeline in/out.
+        """
+        match = context.find_transcript_moment(text)
+        if not match:
+            return (
+                True,
+                "transcript_topic_search",
+                f"No spoken discussion matching the query was found in the indexed transcript.",
+                []
+            )
+
+        st_sec, en_sec, quote, speaker, st_pts, en_pts = match
+        lead_clip = context.find_clip("first clip")
+        if not lead_clip:
+            return (False, "transcript_topic_search", "No timeline clips available to align spoken topic.", [])
+
+        dur_sec = max(1.0, en_sec - st_sec)
+        dur_frames = context.seconds_to_frames(dur_sec)
+
+        # Convert to video stream PTS if needed
+        video_st_pts = context.seconds_to_pts(st_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+        video_en_pts = video_st_pts + context.seconds_to_pts(dur_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+
+        op = EditOperation(
+            type="trim_clip",
+            target_entity_id=lead_clip.id,
+            parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": dur_frames,
+                "new_source_in_pts": video_st_pts,
+                "new_source_out_pts": video_en_pts
+            },
+            inverse_parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": lead_clip.timeline_duration_frames,
+                "new_source_in_pts": lead_clip.source_in_pts,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            description=f"Trim to {speaker}: '{quote[:30]}...' ({st_sec:.2f}s - {en_sec:.2f}s)",
+            affected_clip_ids=[lead_clip.id],
+            affected_track_ids=[lead_clip.track_id]
+        )
+
+        return (
+            True,
+            "transcript_topic_search",
+            f"Found topic spoken by {speaker} ({st_sec:.2f}s - {en_sec:.2f}s): \"{quote}\".",
+            [op]
+        )
 
     def _plan_silence_removal(
         self,

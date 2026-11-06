@@ -13,8 +13,8 @@
 		if (!tour.isActive || !tour.targetRect) return;
 		const rect = tour.targetRect;
 		const step = tour.currentStep;
-		const cardWidth = 360;
-		const cardHeight = 240;
+		const cardWidth = 380;
+		const cardHeight = 260;
 		const padding = 16;
 
 		let top = rect.bottom + padding;
@@ -34,15 +34,11 @@
 		}
 
 		// Prevent overflowing right/bottom/top/left of viewport
-		if (left + cardWidth > window.innerWidth - 20) {
-			left = window.innerWidth - cardWidth - 20;
-		}
-		if (left < 20) left = 20;
+		const maxLeft = Math.max(16, window.innerWidth - cardWidth - 24);
+		left = Math.max(16, Math.min(left, maxLeft));
 
-		if (top + cardHeight > window.innerHeight - 20) {
-			top = Math.max(20, rect.top - cardHeight - padding);
-		}
-		if (top < 20) top = 20;
+		const maxTop = Math.max(16, window.innerHeight - cardHeight - 24);
+		top = Math.max(16, Math.min(top, maxTop));
 
 		bubbleTop = top;
 		bubbleLeft = left;
@@ -175,9 +171,12 @@
 	.tour-backdrop-overlay {
 		position: fixed;
 		inset: 0;
+		width: 100vw;
+		height: 100vh;
 		background: rgba(0, 0, 0, 0.72);
 		z-index: 9990;
 		cursor: pointer;
+		overflow: hidden;
 		backdrop-filter: blur(2px);
 		-webkit-backdrop-filter: blur(2px);
 	}

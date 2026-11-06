@@ -136,9 +136,15 @@ class TourState {
 
 	resetWindowScroll() {
 		if (typeof window !== 'undefined') {
-			window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
-			if (document.documentElement) document.documentElement.scrollLeft = 0;
-			if (document.body) document.body.scrollLeft = 0;
+			window.scrollTo(0, 0);
+			if (document.documentElement) {
+				document.documentElement.scrollLeft = 0;
+				document.documentElement.scrollTop = 0;
+			}
+			if (document.body) {
+				document.body.scrollLeft = 0;
+				document.body.scrollTop = 0;
+			}
 		}
 	}
 

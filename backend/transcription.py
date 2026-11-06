@@ -207,12 +207,18 @@ def transcribe_video(file_path: str, allow_reference_fallback: bool = False) -> 
         requested_model = os.getenv("WHISPER_MODEL", "").strip().lower()
         if requested_model in ["small", "tiny", "base", "medium"]:
             preferred_models = [requested_model]
+        elif device == "cpu":
+            # On CPU, prioritize lightweight, cached models for real-time responsiveness
+            if tiny_cached:
+                preferred_models = ["tiny", "base", "small"]
+            else:
+                preferred_models = ["tiny", "base"]
         elif small_cached:
             preferred_models = ["small", "tiny", "base"]
         elif tiny_cached:
             preferred_models = ["tiny", "small", "base"]
         else:
-            preferred_models = ["small", "tiny", "base"]
+            preferred_models = ["tiny", "base", "small"]
         
         model = None
         model_name = preferred_models[0]

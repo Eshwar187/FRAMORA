@@ -128,6 +128,16 @@
 
 		<button
 			type="button"
+			class="intelligence-nav-btn"
+			onclick={() => editor.openIntelligenceModal()}
+			title="Open Multimodal Media Intelligence & Scene Search"
+		>
+			<Layers size={14} />
+			<span>INTELLIGENCE</span>
+		</button>
+
+		<button
+			type="button"
 			class="ingest-nav-btn"
 			onclick={() => ingest.openModal()}
 			title="Upload Master Video & Dispatch Ingestion Pipeline"
@@ -527,6 +537,28 @@
 		filter: drop-shadow(0 0 4px var(--color-lime));
 	}
 
+	.intelligence-nav-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		color: var(--text-primary);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 4px 9px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.15s ease;
+		white-space: nowrap;
+	}
+
+	.intelligence-nav-btn:hover {
+		border-color: var(--color-lime);
+		color: var(--color-lime);
+	}
+
 	.ingest-nav-btn {
 		display: flex;
 		align-items: center;
@@ -666,7 +698,8 @@
 			display: none;
 		}
 		.tour-guide-btn span,
-		.ai-planner-btn span {
+		.ai-planner-btn span,
+		.intelligence-nav-btn span {
 			display: none;
 		}
 		.project-title-input {
@@ -683,6 +716,7 @@
 		}
 		.tour-guide-btn span,
 		.ai-planner-btn span,
+		.intelligence-nav-btn span,
 		.ingest-nav-btn span,
 		.review-nav-btn span,
 		.caption-nav-btn span,

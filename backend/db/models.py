@@ -302,6 +302,11 @@ class MediaSegment(Base):
     timebase_den: Mapped[int] = mapped_column(Integer, nullable=False)
     speaker_id: Mapped[str] = mapped_column(String(64), nullable=False, default="SPEAKER_00")
     transcript_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    thumbnail_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    visual_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    visual_tags: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True)
+    motion_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True, default=0.0)
+    confidence_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True, default=1.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     __table_args__ = (

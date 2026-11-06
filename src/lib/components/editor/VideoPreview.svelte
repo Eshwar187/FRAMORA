@@ -527,9 +527,10 @@
 								type="button"
 								class="btn-primary error-retry-btn"
 								onclick={() => {
+									hasError = false;
+									errorMessage = '';
+									isLoading = true;
 									if (videoElement) {
-										hasError = false;
-										isLoading = true;
 										videoElement.load();
 									}
 								}}
@@ -540,7 +541,12 @@
 							<button
 								type="button"
 								class="btn-outline error-sample-btn"
-								onclick={() => editor.loadClip(editor.libraryClips[0])}
+								onclick={() => {
+									hasError = false;
+									errorMessage = '';
+									isLoading = false;
+									editor.loadClip(editor.libraryClips[0]);
+								}}
 							>
 								<Sparkles size={14} />
 								<span>Load Sample Master</span>
