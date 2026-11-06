@@ -12,8 +12,20 @@
 	import StudioBotGuide from '$lib/components/tour/StudioBotGuide.svelte';
 	import VideoIngestModal from '$lib/components/ingest/VideoIngestModal.svelte';
 	import VersionHistoryModal from '$lib/components/editor/VersionHistoryModal.svelte';
+	import AiEditingModal from '$lib/components/editor/AiEditingModal.svelte';
 
 	let isExportModalOpen = $state(false);
+
+	function handleGlobalKeyDown(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+			e.preventDefault();
+			if (editor.isAiPanelOpen) {
+				editor.closeAiPanel();
+			} else {
+				editor.openAiPanel();
+			}
+		}
+	}
 
 	// Initialize Phase 2C backend synchronization & WebSocket
 	$effect(() => {
@@ -88,7 +100,12 @@
 
 	<!-- 7. Phase 2C Timeline Version History Modal -->
 	<VersionHistoryModal />
+
+	<!-- 8. Phase 2D AI Edit Planning Copilot Modal -->
+	<AiEditingModal />
 </div>
+
+<svelte:window onkeydown={handleGlobalKeyDown} />
 
 <style>
 	.workspace-viewport {

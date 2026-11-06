@@ -41,11 +41,19 @@ import {
 	secondsToPts,
 	ptsToSeconds,
 	ProjectWebSocketClient,
+	fetchSupportedIntents,
+	generateEditPlan,
+	applyEditPlan,
 	type BackendSequenceSnapshot,
 	type BackendTimelineOperation,
 	type BackendOperationBatchRequest,
 	type BackendProjectVersionSummary,
-	type BackendMediaProcessingJob
+	type BackendMediaProcessingJob,
+	type BackendEditPlan,
+	type BackendEditOperation,
+	type BackendPlanPreview,
+	type BackendSupportedIntent,
+	type BackendPlanExecutionResult
 } from '$lib/api/timelineClient';
 
 class EditorState {
@@ -73,6 +81,14 @@ class EditorState {
 	activeBackgroundJobs = $state<Record<string, BackendMediaProcessingJob>>({});
 	wsConnected = $state<boolean>(false);
 	private wsClient: ProjectWebSocketClient | null = null;
+
+	// Phase 2D: AI Edit Assistant State
+	isAiPanelOpen = $state<boolean>(false);
+	activeEditPlan = $state<BackendEditPlan | null>(null);
+	isGeneratingPlan = $state<boolean>(false);
+	isApplyingPlan = $state<boolean>(false);
+	aiPlanError = $state<string | null>(null);
+	supportedIntents = $state<BackendSupportedIntent[]>([]);
 
 	// Active Loaded Media
 	currentClip = $state<VideoClip | null>(null);
@@ -1535,6 +1551,135 @@ class EditorState {
 			this.wsClient = null;
 			this.wsConnected = false;
 		}
+	}
+
+	// ========================================================================
+	// Phase 2D: AI Edit Planner Methods
+	// ========================================================================
+
+	openAiPanel() {
+		this.isAiPanelOpen = true;
+		this.aiPlanError = null;
+		if (this.supportedIntents.length === 0) {
+			this.loadSupportedIntents();
+		}
+	}
+
+	closeAiPanel() {
+		this.isAiPanelOpen = false;
+		this.aiPlanError = null;
+	}
+
+	async loadSupportedIntents() {
+		try {
+			if (!this.backendProjectId) {
+				await this.initOrConnectBackendProject();
+			}
+			if (this.backendProjectId) {
+				const intents = await fetchSupportedIntents(this.backendProjectId);
+				this.supportedIntents = intents;
+			}
+		} catch (err: any) {
+			console.warn('[AI Planner] Failed to load supported intents:', err.message);
+		}
+	}
+
+	async submitAiInstruction(instruction: string) {
+		if (!instruction || !instruction.trim()) return;
+
+		this.isGeneratingPlan = true;
+		this.aiPlanError = null;
+		this.activeEditPlan = null;
+
+		try {
+			if (!this.backendProjectId) {
+				await this.initOrConnectBackendProject();
+			}
+			if (!this.backendProjectId) {
+				throw new Error('Unable to connect to project database backend.');
+			}
+
+			// Ensure active state is saved to backend before generating plan
+			if (this.timelineClips.length > 0) {
+				await this.saveToBackend('Pre-AI plan state preservation');
+			}
+
+			const plan = await generateEditPlan(
+				this.backendProjectId,
+				instruction.trim(),
+				this.backendSequenceId || undefined
+			);
+
+			this.activeEditPlan = plan;
+
+			if (!plan.is_supported) {
+				this.aiPlanError = plan.explanation;
+			} else if (!plan.validation.is_valid && plan.validation.errors.length > 0) {
+				this.aiPlanError = `Validation failed: ${plan.validation.errors.join('; ')}`;
+			}
+		} catch (err: any) {
+			this.aiPlanError = err.message || 'Failed to generate AI edit plan';
+		} finally {
+			this.isGeneratingPlan = false;
+		}
+	}
+
+	async applyCurrentAiPlan() {
+		if (!this.activeEditPlan || this.isApplyingPlan) return;
+		if (!this.backendProjectId) return;
+
+		this.isApplyingPlan = true;
+		this.aiPlanError = null;
+
+		try {
+			// Save current state checkpoint to undo stack prior to applying
+			this.pushUndoSnapshot();
+
+			const result = await applyEditPlan(
+				this.backendProjectId,
+				this.activeEditPlan.plan_id,
+				this.backendVersionNumber
+			);
+
+			if (result.status === 'conflict') {
+				this.aiPlanError = result.conflict_reason || result.message;
+				// Refresh local state from backend to resolve conflict
+				await this.loadBackendProject(this.backendProjectId);
+				return;
+			}
+
+			if (result.status === 'applied') {
+				if (result.applied_version) {
+					this.backendVersionNumber = result.applied_version;
+				}
+
+				if (result.sequence_snapshot) {
+					const frontend = backendSnapshotToFrontend(result.sequence_snapshot);
+					this.timelineClips = frontend.clips;
+					this.tracks = frontend.tracks;
+					this.duration = frontend.duration;
+				} else {
+					// Fallback: reload state from backend
+					await this.loadBackendProject(this.backendProjectId);
+				}
+
+				this.activeEditPlan = null;
+				this.syncStatus = 'synced';
+				this.lastSyncedAt = new Date();
+				this.isAiPanelOpen = false;
+			} else {
+				throw new Error(result.message || 'Failed to execute proposed plan');
+			}
+		} catch (err: any) {
+			this.aiPlanError = err.message || 'Failed to apply AI edit plan';
+		} finally {
+			this.isApplyingPlan = false;
+		}
+	}
+
+	rejectCurrentAiPlan() {
+		this.activeEditPlan = null;
+		this.aiPlanError = null;
 	}
 
 	// Clean up tracked object URLs to prevent browser memory leaks

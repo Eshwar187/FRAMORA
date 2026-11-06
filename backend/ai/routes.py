@@ -1,0 +1,110 @@
+"""
+FRAMORA AI Edit Planner REST Routes (Phase 2D).
+Provides endpoints to submit natural language instructions, retrieve proposed edit plans,
+inspect supported capabilities, and apply approved plans to the persistent timeline.
+"""
+
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+try:
+    from db.session import get_session, transactional_session
+    from ai.schemas import (
+        EditPlan, PlanGenerateRequest, PlanApplyRequest,
+        PlanExecutionResult, SupportedIntent
+    )
+    from ai.context_builder import build_project_context
+    from ai.planner import ai_planner_service
+except ImportError:
+    from ..db.session import get_session, transactional_session
+    from .schemas import (
+        EditPlan, PlanGenerateRequest, PlanApplyRequest,
+        PlanExecutionResult, SupportedIntent
+    )
+    from .context_builder import build_project_context
+    from .planner import ai_planner_service
+
+
+router = APIRouter(
+    prefix="/api/v2/projects/{project_id}/ai",
+    tags=["Phase 2D: AI Edit Planner"]
+)
+
+
+@router.get("/supported-intents", response_model=List[SupportedIntent])
+def get_supported_intents(project_id: str):
+    """
+    Returns the catalog of supported natural-language editing capabilities,
+    intents, and actionable prompt suggestions.
+    """
+    return ai_planner_service.get_supported_intents()
+
+
+@router.post("/plan", response_model=EditPlan)
+def generate_edit_plan(
+    project_id: str,
+    request: PlanGenerateRequest,
+    session: Session = Depends(get_session)
+):
+    """
+    Accepts a natural language editing instruction and builds a validated,
+    structured timeline EditPlan with before/after previews without mutating state.
+    """
+    if request.project_id != project_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Route project_id does not match request body project_id"
+        )
+
+    context = build_project_context(session, project_id)
+    if not context:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Project '{project_id}' or its active sequence was not found"
+        )
+
+    plan = ai_planner_service.create_edit_plan(
+        instruction=request.instruction,
+        context=context
+    )
+    return plan
+
+
+@router.post("/plan/{plan_id}/apply", response_model=PlanExecutionResult)
+def apply_edit_plan(
+    project_id: str,
+    plan_id: str,
+    request: PlanApplyRequest,
+    session: Session = Depends(get_session)
+):
+    """
+    Atomically applies an approved AI EditPlan to the persistent PostgreSQL timeline.
+    Checks base_version for optimistic concurrency (returns 409 Conflict if modified).
+    Creates an immutable version checkpoint on success.
+    """
+    if request.plan_id != plan_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Route plan_id does not match request body plan_id"
+        )
+
+    result = ai_planner_service.apply_plan(
+        session=session,
+        plan_id=plan_id,
+        base_version=request.base_version,
+        client_mutation_id=request.client_mutation_id
+    )
+
+    if result.status == "rejected":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=result.message
+        )
+    elif result.status == "conflict":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=result.conflict_reason or result.message
+        )
+
+    return result

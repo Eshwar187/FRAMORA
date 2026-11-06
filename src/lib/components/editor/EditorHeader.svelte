@@ -118,6 +118,16 @@
 
 		<button
 			type="button"
+			class="ai-planner-btn"
+			onclick={() => editor.openAiPanel()}
+			title="Open AI Timeline Copilot (Natural-Language Operations) [Ctrl+K]"
+		>
+			<Sparkles size={14} class="sparkles-icon" />
+			<span>AI COPILOT</span>
+		</button>
+
+		<button
+			type="button"
 			class="ingest-nav-btn"
 			onclick={() => ingest.openModal()}
 			title="Upload Master Video & Dispatch Ingestion Pipeline"
@@ -485,6 +495,34 @@
 		transform: translateY(-1px);
 	}
 
+	.ai-planner-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		background: rgba(204, 255, 0, 0.1);
+		border: 1px solid rgba(204, 255, 0, 0.4);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 4px 10px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+		white-space: nowrap;
+	}
+
+	.ai-planner-btn:hover {
+		background: var(--color-lime);
+		color: #000;
+		box-shadow: 0 0 16px rgba(204, 255, 0, 0.5);
+		transform: translateY(-1px);
+	}
+
+	:global(.sparkles-icon) {
+		filter: drop-shadow(0 0 4px var(--color-lime));
+	}
+
 	:global(.bot-icon-glow) {
 		filter: drop-shadow(0 0 4px var(--color-lime));
 	}
@@ -627,7 +665,8 @@
 		.clip-telemetry-pills {
 			display: none;
 		}
-		.tour-guide-btn span {
+		.tour-guide-btn span,
+		.ai-planner-btn span {
 			display: none;
 		}
 		.project-title-input {
@@ -643,6 +682,7 @@
 			width: 110px;
 		}
 		.tour-guide-btn span,
+		.ai-planner-btn span,
 		.ingest-nav-btn span,
 		.review-nav-btn span,
 		.caption-nav-btn span,

@@ -86,6 +86,11 @@ except ImportError:
     from .worker.media_tasks import process_media_asset_pipeline
     from .ws_manager import ws_manager, notify_job_progress_sync
 
+try:
+    from ai import ai_router
+except ImportError:
+    from .ai import ai_router
+
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
 # ---------------------------------------------------------------------------
@@ -116,6 +121,9 @@ app.add_middleware(
 )
 
 app.mount("/storage", StaticFiles(directory=STORAGE_DIR), name="storage")
+
+# Mount Phase 2D AI Edit Planner Router
+app.include_router(ai_router)
 
 @app.on_event("startup")
 def startup_db_init():

@@ -727,3 +727,157 @@ export class ProjectWebSocketClient {
 		}
 	}
 }
+
+// ============================================================================
+// Phase 2D: AI Edit Planner Interfaces & API
+// ============================================================================
+
+export interface BackendEditOperation {
+	operation_id: string;
+	type:
+		| 'split_clip'
+		| 'trim_clip'
+		| 'move_clip'
+		| 'delete_clip'
+		| 'insert_clip'
+		| 'set_transform'
+		| 'set_audio_volume'
+		| 'ripple_trim';
+	target_entity_id: string;
+	parameters: Record<string, any>;
+	inverse_parameters?: Record<string, any>;
+	description: string;
+	affected_clip_ids: string[];
+	affected_track_ids: string[];
+}
+
+export interface BackendBeforeAfterDetail {
+	entity_id: string;
+	entity_type: 'clip' | 'track' | 'sequence';
+	name: string;
+	before_summary: string;
+	after_summary: string;
+}
+
+export interface BackendPlanPreview {
+	summary: string;
+	affected_clip_ids: string[];
+	affected_track_ids: string[];
+	initial_duration_frames: number;
+	proposed_duration_frames: number;
+	initial_duration_seconds: number;
+	proposed_duration_seconds: number;
+	net_duration_change_seconds: number;
+	operations_count: number;
+	before_after_descriptions: BackendBeforeAfterDetail[];
+}
+
+export interface BackendPlanValidationResult {
+	is_valid: boolean;
+	errors: string[];
+	warnings: string[];
+}
+
+export interface BackendEditPlan {
+	plan_id: string;
+	instruction: string;
+	project_id: string;
+	sequence_id: string;
+	base_version: number;
+	is_supported: boolean;
+	intent_detected: string;
+	explanation: string;
+	operations: BackendEditOperation[];
+	preview: BackendPlanPreview;
+	validation: BackendPlanValidationResult;
+	created_at: string;
+}
+
+export interface BackendSupportedIntent {
+	intent_id: string;
+	title: string;
+	description: string;
+	examples: string[];
+}
+
+export interface BackendPlanExecutionResult {
+	status: 'applied' | 'conflict' | 'rejected' | 'failed';
+	applied_version?: number | null;
+	operations_count: number;
+	message: string;
+	sequence_snapshot?: BackendSequenceSnapshot | null;
+	conflict_reason?: string | null;
+}
+
+/**
+ * Fetches the supported AI natural-language editing capabilities and prompt suggestions.
+ */
+export async function fetchSupportedIntents(projectId: string): Promise<BackendSupportedIntent[]> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/supported-intents`);
+	if (!res.ok) {
+		throw new Error(`Failed to fetch supported AI intents: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+/**
+ * Submits a natural language editing instruction to generate a validated, non-destructive EditPlan.
+ */
+export async function generateEditPlan(
+	projectId: string,
+	instruction: string,
+	sequenceId?: string
+): Promise<BackendEditPlan> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			project_id: projectId,
+			instruction,
+			sequence_id: sequenceId || null
+		})
+	});
+
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to generate AI edit plan: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+/**
+ * Atomically applies an approved AI EditPlan to the persistent timeline.
+ */
+export async function applyEditPlan(
+	projectId: string,
+	planId: string,
+	baseVersion: number,
+	clientMutationId?: string
+): Promise<BackendPlanExecutionResult> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan/${planId}/apply`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			plan_id: planId,
+			base_version: baseVersion,
+			client_mutation_id: clientMutationId || null
+		})
+	});
+
+	if (res.status === 409) {
+		const err = await res.json().catch(() => ({ detail: 'Version conflict' }));
+		return {
+			status: 'conflict',
+			operations_count: 0,
+			message: err.detail || 'Timeline was modified concurrently. Please review the updated timeline.',
+			conflict_reason: err.detail
+		};
+	}
+
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to apply AI edit plan: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
