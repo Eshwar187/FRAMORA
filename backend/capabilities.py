@@ -85,14 +85,15 @@ class SystemCapabilities(BaseModel):
 
 def ensure_ffmpeg_on_path():
     """Ensures FFmpeg executable directory is in PATH if present in standard locations."""
-    if not shutil.which("ffmpeg"):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         candidates = [
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links"),
             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Kdenlive", "bin"),
             r"C:\ffmpeg\bin",
             os.path.join(os.environ.get("PROGRAMFILES", ""), "ffmpeg", "bin")
         ]
         for c in candidates:
-            if os.path.exists(os.path.join(c, "ffmpeg.exe")):
+            if c and os.path.exists(os.path.join(c, "ffmpeg.exe")):
                 os.environ["PATH"] = c + os.pathsep + os.environ["PATH"]
                 break
 
