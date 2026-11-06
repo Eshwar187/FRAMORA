@@ -5,7 +5,7 @@
 	import { system } from '$lib/stores/systemStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
-	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame, Type, History, RefreshCw } from 'lucide-svelte';
+	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame, Type, History, RefreshCw, Wand2 } from 'lucide-svelte';
 
 	interface Props {
 		onExportClick: () => void;
@@ -134,6 +134,16 @@
 		>
 			<Layers size={14} />
 			<span>INTELLIGENCE</span>
+		</button>
+
+		<button
+			type="button"
+			class="workflows-nav-btn"
+			onclick={() => editor.openWorkflowsModal()}
+			title="Open Intelligent Workflows (Auto Shorts, Silence Removal, Hook Optimizer, B-Roll, Export)"
+		>
+			<Wand2 size={14} class="wand-glow-icon" />
+			<span>WORKFLOWS</span>
 		</button>
 
 		<button
@@ -557,6 +567,33 @@
 	.intelligence-nav-btn:hover {
 		border-color: var(--color-lime);
 		color: var(--color-lime);
+	}
+
+	.workflows-nav-btn {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		background: rgba(204, 255, 0, 0.08);
+		border: 1px solid rgba(204, 255, 0, 0.3);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 4px 9px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: all 0.15s ease;
+		white-space: nowrap;
+	}
+
+	.workflows-nav-btn:hover {
+		background: rgba(204, 255, 0, 0.18);
+		border-color: var(--color-lime);
+		box-shadow: 0 0 10px rgba(204, 255, 0, 0.25);
+	}
+
+	:global(.wand-glow-icon) {
+		filter: drop-shadow(0 0 4px var(--color-lime));
 	}
 
 	.ingest-nav-btn {

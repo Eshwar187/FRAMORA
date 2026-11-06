@@ -989,4 +989,307 @@ export async function searchTranscript(
 	return await res.json();
 }
 
+// ============================================================================
+// Phase 2F: Intelligent Editing Workflows Types & APIs
+// ============================================================================
+
+export interface BackendHighlightCandidate {
+	candidate_id: string;
+	start_seconds: number;
+	end_seconds: number;
+	duration_seconds: number;
+	transcript_excerpt: string;
+	scene_references: Array<{
+		scene_id: string;
+		start_seconds: number;
+		end_seconds: number;
+		thumbnail_uri?: string | null;
+		motion_score: number;
+		visual_description?: string | null;
+	}>;
+	relevance_score: number;
+	engagement_score: number;
+	total_score: number;
+	explanation: string;
+	suggested_hook: string;
+	suggested_ending: string;
+	word_count: number;
+	words_per_second: number;
+	average_motion_score: number;
+	sentence_cleanliness: number;
+}
+
+export interface BackendShortEditSuggestion {
+	short_index: number;
+	title: string;
+	candidate: BackendHighlightCandidate;
+	aspect_ratio: string;
+	edit_plan: BackendEditPlan;
+	sequence_preview_summary: string;
+}
+
+export interface BackendShortsGenerationResponse {
+	project_id: string;
+	asset_id: string;
+	source_duration_seconds: number;
+	target_duration: number;
+	aspect_ratio: string;
+	candidates_count: number;
+	shorts: BackendShortEditSuggestion[];
+}
+
+export interface BackendMaterializeShortResponse {
+	sequence_id: string;
+	sequence_name: string;
+	version_number: number;
+	duration_frames: number;
+	duration_seconds: number;
+	width: number;
+	height: number;
+	snapshot: BackendSequenceSnapshot;
+}
+
+export interface BackendSilenceInterval {
+	interval_id: string;
+	start_seconds: number;
+	end_seconds: number;
+	duration_seconds: number;
+	preceding_word?: string | null;
+	next_word?: string | null;
+	safe_cut_start: number;
+	safe_cut_end: number;
+}
+
+export interface BackendSilenceDetectionResponse {
+	initial_duration_seconds: number;
+	total_silence_seconds: number;
+	projected_duration_seconds: number;
+	intervals_count: number;
+	intervals: BackendSilenceInterval[];
+	proposed_plan?: BackendEditPlan | null;
+}
+
+export interface BackendHookAlternative {
+	hook_id: string;
+	hook_type: 'cold_open' | 'question_lead' | 'direct_problem';
+	title: string;
+	hook_text: string;
+	source_timestamp_seconds: number;
+	hook_duration_seconds: number;
+	rationale: string;
+	edit_plan: BackendEditPlan;
+}
+
+export interface BackendHookEvaluationResponse {
+	original_opening_text: string;
+	original_assessment: string;
+	hook_alternatives: BackendHookAlternative[];
+}
+
+export interface BackendBRollSuggestionItem {
+	suggestion_id: string;
+	scene_id: string;
+	target_timeline_start_seconds: number;
+	target_duration_seconds: number;
+	source_start_seconds: number;
+	source_end_seconds: number;
+	thumbnail_uri?: string | null;
+	topic_matched: string;
+	visual_description: string;
+	relevance_explanation: string;
+	score: number;
+}
+
+export interface BackendBRollSuggestionResponse {
+	has_suggestions: boolean;
+	message: string;
+	suggestions: BackendBRollSuggestionItem[];
+}
+
+export interface BackendWorkflowExportResponse {
+	job_id: string;
+	project_id: string;
+	status: string;
+	preset: string;
+	quality: string;
+	target_resolution: string;
+	message: string;
+}
+
+export async function generateWorkflowShorts(
+	projectId: string,
+	options: {
+		target_duration?: 15 | 30 | 45 | 60;
+		count?: number;
+		aspect_ratio?: '9:16' | '1:1' | '16:9';
+		include_captions?: boolean;
+	} = {}
+): Promise<BackendShortsGenerationResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/generate`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			target_duration: options.target_duration ?? 30,
+			count: options.count ?? 3,
+			aspect_ratio: options.aspect_ratio ?? '9:16',
+			include_captions: options.include_captions ?? true
+		})
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to generate shorts: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function materializeWorkflowShort(
+	projectId: string,
+	options: {
+		candidate_id: string;
+		sequence_name: string;
+		aspect_ratio?: '9:16' | '1:1' | '16:9';
+		include_captions?: boolean;
+	}
+): Promise<BackendMaterializeShortResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/materialize`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			candidate_id: options.candidate_id,
+			sequence_name: options.sequence_name,
+			aspect_ratio: options.aspect_ratio ?? '9:16',
+			include_captions: options.include_captions ?? true
+		})
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to materialize short sequence: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function detectWorkflowSilence(
+	projectId: string,
+	thresholdSeconds = 0.6,
+	paddingMs = 120
+): Promise<BackendSilenceDetectionResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/silence/detect`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			threshold_seconds: thresholdSeconds,
+			padding_ms: paddingMs
+		})
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to detect silence: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function evaluateWorkflowHooks(
+	projectId: string,
+	openingWindowSeconds = 20.0
+): Promise<BackendHookEvaluationResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/hooks/evaluate`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ opening_window_seconds: openingWindowSeconds })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to evaluate hooks: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function suggestWorkflowBRoll(
+	projectId: string,
+	maxSuggestions = 4
+): Promise<BackendBRollSuggestionResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/suggest`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ max_suggestions: maxSuggestions })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to suggest B-roll: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function applyWorkflowBRoll(
+	projectId: string,
+	item: {
+		suggestion_id: string;
+		scene_id: string;
+		target_timeline_start_seconds: number;
+		duration_seconds: number;
+		source_start_seconds: number;
+		source_end_seconds: number;
+	}
+): Promise<BackendEditPlan> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/apply`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(item)
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to apply B-roll plan: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function exportWorkflowTimeline(
+	projectId: string,
+	options: {
+		preset?: '9:16_vertical' | '1:1_square' | '16:9_landscape';
+		quality?: 'preview' | 'final_master';
+		burn_captions?: boolean;
+		caption_style?: string;
+		fps?: number;
+	} = {}
+): Promise<BackendWorkflowExportResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/export`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			preset: options.preset ?? '9:16_vertical',
+			quality: options.quality ?? 'final_master',
+			burn_captions: options.burn_captions ?? true,
+			caption_style: options.caption_style ?? 'bold_yellow',
+			fps: options.fps ?? 30
+		})
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to export timeline: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function getWorkflowExportStatus(
+	projectId: string,
+	jobId: string
+): Promise<{
+	job_id: string;
+	project_id: string;
+	status: string;
+	progress_percent: number;
+	current_stage: string;
+	output_uri?: string | null;
+	actual_size_bytes?: number | null;
+	error_message?: string | null;
+}> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/export/${jobId}`);
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to fetch export status: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
 

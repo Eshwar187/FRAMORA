@@ -97,6 +97,11 @@ try:
 except ImportError:
     from .intelligence import intelligence_router
 
+try:
+    from workflows import workflows_router
+except ImportError:
+    from .workflows import workflows_router
+
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
 # ---------------------------------------------------------------------------
@@ -127,12 +132,16 @@ app.add_middleware(
 )
 
 app.mount("/storage", StaticFiles(directory=STORAGE_DIR), name="storage")
+app.mount("/renders", StaticFiles(directory=RENDER_OUTPUT_DIR), name="renders")
 
 # Mount Phase 2D AI Edit Planner Router
 app.include_router(ai_router)
 
 # Mount Phase 2E Media Intelligence Router
 app.include_router(intelligence_router)
+
+# Mount Phase 2F Intelligent Editing Workflows Router
+app.include_router(workflows_router)
 
 @app.on_event("startup")
 def startup_db_init():

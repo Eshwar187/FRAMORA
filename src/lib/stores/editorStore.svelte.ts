@@ -48,6 +48,14 @@ import {
 	fetchAnalysisStatus,
 	searchScenes,
 	searchTranscript,
+	generateWorkflowShorts,
+	materializeWorkflowShort,
+	detectWorkflowSilence,
+	evaluateWorkflowHooks,
+	suggestWorkflowBRoll,
+	applyWorkflowBRoll,
+	exportWorkflowTimeline,
+	getWorkflowExportStatus,
 	type BackendSequenceSnapshot,
 	type BackendTimelineOperation,
 	type BackendOperationBatchRequest,
@@ -60,7 +68,12 @@ import {
 	type BackendPlanExecutionResult,
 	type BackendVisualScene,
 	type BackendTranscriptSearchItem,
-	type BackendAnalysisStatusResponse
+	type BackendAnalysisStatusResponse,
+	type BackendShortEditSuggestion,
+	type BackendSilenceDetectionResponse,
+	type BackendHookEvaluationResponse,
+	type BackendBRollSuggestionItem,
+	type BackendWorkflowExportResponse
 } from '$lib/api/timelineClient';
 
 class EditorState {
@@ -105,6 +118,21 @@ class EditorState {
 	analysisStatus = $state<BackendAnalysisStatusResponse | null>(null);
 	isSearchingIntelligence = $state<boolean>(false);
 	isLoadingScenes = $state<boolean>(false);
+
+	// Phase 2F: Intelligent Editing Workflows State
+	isWorkflowsModalOpen = $state<boolean>(false);
+	activeWorkflowTab = $state<'shorts' | 'silence' | 'hooks' | 'broll' | 'export'>('shorts');
+	isGeneratingShorts = $state<boolean>(false);
+	generatedShorts = $state<BackendShortEditSuggestion[]>([]);
+	isDetectingSilence = $state<boolean>(false);
+	silenceDetectionResult = $state<BackendSilenceDetectionResponse | null>(null);
+	isEvaluatingHooks = $state<boolean>(false);
+	hookEvaluationResult = $state<BackendHookEvaluationResponse | null>(null);
+	isFindingBRoll = $state<boolean>(false);
+	brollSuggestions = $state<BackendBRollSuggestionItem[]>([]);
+	isExportingWorkflow = $state<boolean>(false);
+	activeExportJob = $state<any | null>(null);
+	workflowError = $state<string | null>(null);
 
 	// Active Loaded Media
 	currentClip = $state<VideoClip | null>(null);
@@ -1763,6 +1791,174 @@ class EditorState {
 		const videoEl = document.querySelector('video') as HTMLVideoElement | null;
 		if (videoEl) {
 			videoEl.currentTime = targetSec;
+		}
+	}
+
+	// Phase 2F: Workflows Methods
+	openWorkflowsModal(tab: 'shorts' | 'silence' | 'hooks' | 'broll' | 'export' = 'shorts') {
+		this.activeWorkflowTab = tab;
+		this.isWorkflowsModalOpen = true;
+		this.workflowError = null;
+		if (!this.backendProjectId) {
+			this.initOrConnectBackendProject();
+		}
+	}
+
+	closeWorkflowsModal() {
+		this.isWorkflowsModalOpen = false;
+	}
+
+	async runShortsGeneration(
+		targetDuration: 15 | 30 | 45 | 60 = 30,
+		count = 3,
+		aspectRatio: '9:16' | '1:1' | '16:9' = '9:16',
+		includeCaptions = true
+	) {
+		if (!this.backendProjectId) {
+			await this.initOrConnectBackendProject();
+		}
+		if (!this.backendProjectId) return;
+
+		this.isGeneratingShorts = true;
+		this.workflowError = null;
+		try {
+			const res = await generateWorkflowShorts(this.backendProjectId, {
+				target_duration: targetDuration,
+				count,
+				aspect_ratio: aspectRatio,
+				include_captions: includeCaptions
+			});
+			this.generatedShorts = res.shorts || [];
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to generate shorts.';
+		} finally {
+			this.isGeneratingShorts = false;
+		}
+	}
+
+	async materializeShortAsSequence(candidateId: string, sequenceName: string, aspectRatio: '9:16' | '1:1' | '16:9' = '9:16') {
+		if (!this.backendProjectId) return;
+		try {
+			const res = await materializeWorkflowShort(this.backendProjectId, {
+				candidate_id: candidateId,
+				sequence_name: sequenceName,
+				aspect_ratio: aspectRatio
+			});
+			if (res && res.snapshot) {
+				const fallbackUrl = this.currentClip?.url || '';
+				const converted = backendSnapshotToFrontend(res.snapshot, fallbackUrl);
+				this.tracks = converted.tracks;
+				this.timelineClips = converted.clips;
+				this.duration = converted.duration;
+				this.backendVersionNumber = res.version_number;
+				this.syncStatus = 'synced';
+				this.closeWorkflowsModal();
+			}
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to materialize sequence.';
+		}
+	}
+
+	async runSilenceDetection(thresholdSeconds = 0.6, paddingMs = 120) {
+		if (!this.backendProjectId) {
+			await this.initOrConnectBackendProject();
+		}
+		if (!this.backendProjectId) return;
+
+		this.isDetectingSilence = true;
+		this.workflowError = null;
+		try {
+			const res = await detectWorkflowSilence(this.backendProjectId, thresholdSeconds, paddingMs);
+			this.silenceDetectionResult = res;
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to detect silence.';
+		} finally {
+			this.isDetectingSilence = false;
+		}
+	}
+
+	async runHookEvaluation(windowSeconds = 20.0) {
+		if (!this.backendProjectId) {
+			await this.initOrConnectBackendProject();
+		}
+		if (!this.backendProjectId) return;
+
+		this.isEvaluatingHooks = true;
+		this.workflowError = null;
+		try {
+			const res = await evaluateWorkflowHooks(this.backendProjectId, windowSeconds);
+			this.hookEvaluationResult = res;
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to evaluate hooks.';
+		} finally {
+			this.isEvaluatingHooks = false;
+		}
+	}
+
+	async runBRollSuggestion(maxSuggestions = 4) {
+		if (!this.backendProjectId) {
+			await this.initOrConnectBackendProject();
+		}
+		if (!this.backendProjectId) return;
+
+		this.isFindingBRoll = true;
+		this.workflowError = null;
+		try {
+			const res = await suggestWorkflowBRoll(this.backendProjectId, maxSuggestions);
+			this.brollSuggestions = res.suggestions || [];
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to find B-roll suggestions.';
+		} finally {
+			this.isFindingBRoll = false;
+		}
+	}
+
+	async applyBRollItem(item: BackendBRollSuggestionItem) {
+		if (!this.backendProjectId) return;
+		try {
+			const plan = await applyWorkflowBRoll(this.backendProjectId, {
+				suggestion_id: item.suggestion_id,
+				scene_id: item.scene_id,
+				target_timeline_start_seconds: item.target_timeline_start_seconds,
+				duration_seconds: item.target_duration_seconds,
+				source_start_seconds: item.source_start_seconds,
+				source_end_seconds: item.source_end_seconds
+			});
+			if (plan) {
+				this.activeEditPlan = plan;
+				this.closeWorkflowsModal();
+				this.openAiPanel();
+			}
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to apply B-roll plan.';
+		}
+	}
+
+	async triggerWorkflowExport(
+		preset: '9:16_vertical' | '1:1_square' | '16:9_landscape' = '9:16_vertical',
+		quality: 'preview' | 'final_master' = 'final_master',
+		burnCaptions = true
+	) {
+		if (!this.backendProjectId) {
+			await this.initOrConnectBackendProject();
+		}
+		if (!this.backendProjectId) return;
+
+		this.isExportingWorkflow = true;
+		this.workflowError = null;
+		try {
+			const res = await exportWorkflowTimeline(this.backendProjectId, {
+				preset,
+				quality,
+				burn_captions: burnCaptions,
+				caption_style: 'bold_yellow',
+				fps: 30
+			});
+			this.activeExportJob = res;
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to start export.';
+		} finally {
+			this.isExportingWorkflow = false;
 		}
 	}
 

@@ -14,6 +14,7 @@
 	import VersionHistoryModal from '$lib/components/editor/VersionHistoryModal.svelte';
 	import AiEditingModal from '$lib/components/editor/AiEditingModal.svelte';
 	import MediaIntelligenceModal from '$lib/components/editor/MediaIntelligenceModal.svelte';
+	import IntelligentWorkflowsModal from '$lib/components/editor/IntelligentWorkflowsModal.svelte';
 
 	let isExportModalOpen = $state(false);
 
@@ -135,6 +136,9 @@
 
 	<!-- 9. Phase 2E Multimodal Media Intelligence Modal -->
 	<MediaIntelligenceModal />
+
+	<!-- 10. Phase 2F Intelligent Editing Workflows Modal -->
+	<IntelligentWorkflowsModal />
 </div>
 
 <svelte:window onkeydown={handleGlobalKeyDown} />
