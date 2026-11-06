@@ -27,8 +27,19 @@
 </script>
 
 {#if editor.isWorkflowsModalOpen}
-	<div class="modal-backdrop" role="presentation" onclick={() => editor.closeWorkflowsModal()}>
-		<div class="modal-card" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()}>
+	<div
+		class="modal-backdrop"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="workflows-modal-title"
+	>
+		<button
+			type="button"
+			class="backdrop-dismiss"
+			aria-label="Close modal backdrop"
+			onclick={() => editor.closeWorkflowsModal()}
+		></button>
+		<div class="modal-card">
 			<!-- Header -->
 			<div class="modal-header">
 				<div class="header-title-group">
@@ -36,7 +47,7 @@
 						<Wand2 size={16} class="wand-icon" />
 					</div>
 					<div>
-						<h2>INTELLIGENT EDITING WORKFLOWS</h2>
+						<h2 id="workflows-modal-title">INTELLIGENT EDITING WORKFLOWS</h2>
 						<p class="subtitle">Multi-factor Shorts generation, silence extraction, hook optimization & B-roll orchestration</p>
 					</div>
 				</div>
@@ -656,7 +667,19 @@
 		padding: 24px;
 	}
 
+	.backdrop-dismiss {
+		position: absolute;
+		inset: 0;
+		background: transparent;
+		border: none;
+		padding: 0;
+		margin: 0;
+		cursor: default;
+	}
+
 	.modal-card {
+		position: relative;
+		z-index: 1;
 		background: #0d0d14;
 		border: 1px solid rgba(255, 255, 255, 0.12);
 		border-radius: 12px;

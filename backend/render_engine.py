@@ -46,11 +46,14 @@ def escape_ffmpeg_path(path: str) -> str:
 def build_filter_complex(
     aspect_ratio: str,
     target_res: str,
-    ass_path: Optional[str] = None
+    ass_path: Optional[str] = None,
+    has_broll: bool = False,
+    broll_start: float = 0.0,
+    broll_duration: float = 0.0
 ) -> str:
     """
     Constructs the filtergraph for 9:16 blurred background or other aspect ratios,
-    with optional ASS subtitle burn-in.
+    with optional B-roll overlay on Track V2 and optional ASS subtitle burn-in.
     """
     # Parse target resolution, default to 1080x1920
     try:
@@ -61,34 +64,44 @@ def build_filter_complex(
         
     has_subtitles = ass_path is not None and os.path.exists(ass_path)
     
+    # 1. Base video framing
     if aspect_ratio == "9:16":
         # Colab vertical pipeline: blurred background + scaled foreground
         bg_filter = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=25:5[bg]"
         fg_filter = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease[fg]"
-        overlay = f"[bg][fg]overlay=(W-w)/2:(H-h)/2"
-        
-        if has_subtitles:
-            escaped_ass = escape_ffmpeg_path(ass_path)
-            return f"{bg_filter}; {fg_filter}; {overlay}[base]; [base]subtitles='{escaped_ass}'[v]"
-        else:
-            return f"{bg_filter}; {fg_filter}; {overlay}[v]"
-            
+        base_chain = f"{bg_filter}; {fg_filter}; [bg][fg]overlay=(W-w)/2:(H-h)/2"
     elif aspect_ratio == "16:9":
         # Landscape scaling
-        scale = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
-        if has_subtitles:
-            escaped_ass = escape_ffmpeg_path(ass_path)
-            return f"[0:v]{scale}[base]; [base]subtitles='{escaped_ass}'[v]"
-        else:
-            return f"[0:v]{scale}[v]"
-            
+        base_chain = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+    elif aspect_ratio == "1:1":
+        # Square scaling with center crop
+        base_chain = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
     else:
-        # Source or 1:1 / 4:5
-        if has_subtitles:
-            escaped_ass = escape_ffmpeg_path(ass_path)
-            return f"[0:v]subtitles='{escaped_ass}'[v]"
-        else:
-            return f"[0:v]null[v]"
+        # Source fallback
+        base_chain = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+
+    current_node = "[v_base]"
+    filter_parts = [f"{base_chain}{current_node}"]
+
+    # 2. B-roll overlay if present
+    if has_broll:
+        b_end = broll_start + broll_duration
+        filter_parts.append(
+            f"[1:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}[v_broll]"
+        )
+        filter_parts.append(
+            f"{current_node}[v_broll]overlay=0:0:enable='between(t,{broll_start:.2f},{b_end:.2f})'[v_comp]"
+        )
+        current_node = "[v_comp]"
+
+    # 3. Subtitles burn-in if present
+    if has_subtitles:
+        escaped_ass = escape_ffmpeg_path(ass_path)
+        filter_parts.append(f"{current_node}subtitles='{escaped_ass}'[v]")
+    else:
+        filter_parts.append(f"{current_node}null[v]")
+
+    return "; ".join(filter_parts)
 
 
 def execute_ffmpeg_render(
@@ -100,7 +113,10 @@ def execute_ffmpeg_render(
     resolution: str = "1080x1920",
     fps: int = 60,
     ass_subtitle_path: Optional[str] = None,
-    log_callback: Optional[Callable[[str, str], None]] = None
+    log_callback: Optional[Callable[[str, str], None]] = None,
+    broll_video: Optional[str] = None,
+    broll_start: float = 0.0,
+    broll_duration: float = 0.0
 ) -> Tuple[bool, str]:
     """
     Executes the FFmpeg render job according to the Colab pipeline specifications.
@@ -143,14 +159,27 @@ def execute_ffmpeg_render(
         codec_args = ["-c:v", vcodec, "-preset", "fast", "-crf", "22"]
         log("Utilizing CPU software encoder (libx264).", "info")
 
-    filter_str = build_filter_complex(aspect_ratio, resolution, ass_subtitle_path)
+    has_broll = bool(broll_video and os.path.exists(broll_video) and broll_duration > 0)
+    filter_str = build_filter_complex(
+        aspect_ratio,
+        resolution,
+        ass_subtitle_path,
+        has_broll=has_broll,
+        broll_start=broll_start,
+        broll_duration=broll_duration
+    )
     duration = max(0.5, end_time - start_time)
 
     cmd = [
         ffmpeg_bin, "-y",
         "-ss", f"{start_time:.3f}",
         "-t", f"{duration:.3f}",
-        "-i", input_video,
+        "-i", input_video
+    ]
+    if has_broll and broll_video:
+        cmd.extend(["-i", broll_video])
+
+    cmd.extend([
         "-filter_complex", filter_str,
         "-map", "[v]",
         "-map", "0:a?",
@@ -161,7 +190,7 @@ def execute_ffmpeg_render(
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
         output_path
-    ]
+    ])
 
     log(f"Spawning FFmpeg process: {os.path.basename(output_path)}", "info")
     

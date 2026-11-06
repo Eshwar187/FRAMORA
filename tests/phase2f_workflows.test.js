@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * FRAMORA Phase 2F Intelligent Editing Workflows Node Test Suite.
  * Validates highlight scoring constraints, IoU non-duplicate suppression,

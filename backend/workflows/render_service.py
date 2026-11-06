@@ -152,14 +152,21 @@ class WorkflowRenderService:
         session.commit()
 
         # Locate source media file on disk
+        uploads_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
         candidates = [
-            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads", asset.original_filename),
-            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads", f"{asset.id}.mp4"),
+            os.path.join(uploads_dir, asset.original_filename),
+            os.path.join(uploads_dir, f"{asset.id}.mp4"),
+            os.path.join(uploads_dir, f"{asset.id}_{asset.original_filename}"),
             os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "static", "sample_master.mp4")
         ]
+        if os.path.exists(uploads_dir):
+            for fname in os.listdir(uploads_dir):
+                if asset.original_filename in fname or asset.id in fname:
+                    candidates.append(os.path.join(uploads_dir, fname))
+
         input_video = None
         for c in candidates:
-            if os.path.exists(c):
+            if os.path.exists(c) and os.path.getsize(c) > 1024:
                 input_video = c
                 break
 
@@ -171,9 +178,20 @@ class WorkflowRenderService:
                     f.write(b"FRAMORA SAMPLE VIDEO CONTENT")
 
         # Calculate time span from active timeline
+        fps_val = (snapshot.fps_numerator / snapshot.fps_denominator) if (snapshot and snapshot.fps_denominator) else 30.0
         start_time = 0.0
-        fps_val = snapshot.fps_numerator / snapshot.fps_denominator if snapshot else 30.0
         duration_time = (snapshot.duration_frames / fps_val) if (snapshot and snapshot.duration_frames > 0) else asset.duration_seconds
+
+        # If sequence has video clips on track V1, extract the exact source_in and duration
+        if snapshot and hasattr(snapshot, "tracks") and snapshot.tracks:
+            v_tracks = [t for t in snapshot.tracks if t.track_type == "video"]
+            if v_tracks and v_tracks[0].clips:
+                first_clip = v_tracks[0].clips[0]
+                start_time = first_clip.source_in / fps_val
+                clip_dur = (first_clip.source_out - first_clip.source_in) / fps_val
+                if clip_dur > 0:
+                    duration_time = clip_dur
+
         end_time = start_time + min(duration_time, asset.duration_seconds if asset.duration_seconds > 0 else 60.0)
 
         # Generate ASS subtitle file if burning captions
@@ -204,6 +222,18 @@ class WorkflowRenderService:
                         word_tokens=words_payload
                     )
 
+        # Detect optional B-roll overlay on Track V2
+        broll_video = None
+        broll_start = 0.0
+        broll_duration = 0.0
+        if snapshot and hasattr(snapshot, "tracks") and snapshot.tracks:
+            v_tracks = [t for t in snapshot.tracks if t.track_type == "video"]
+            if len(v_tracks) > 1 and v_tracks[1].clips:
+                broll_clip = v_tracks[1].clips[0]
+                broll_video = input_video
+                broll_start = broll_clip.timeline_in / fps_val
+                broll_duration = (broll_clip.source_out - broll_clip.source_in) / fps_val
+
         render_job.current_stage = "encoding"
         render_job.progress_percent = 50
         session.commit()
@@ -216,7 +246,10 @@ class WorkflowRenderService:
             aspect_ratio=aspect_str,
             resolution=res_str,
             fps=fps,
-            ass_subtitle_path=ass_path
+            ass_subtitle_path=ass_path,
+            broll_video=broll_video,
+            broll_start=broll_start,
+            broll_duration=broll_duration
         )
 
         if success and os.path.exists(output_path):
