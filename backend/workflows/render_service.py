@@ -77,7 +77,8 @@ class WorkflowRenderService:
         ).scalar_one_or_none()
 
         job_id = str(uuid.uuid4())
-        output_filename = f"export_{project_id[:8]}_{job_id[:8]}_{request.preset}.mp4"
+        safe_preset = request.preset.replace(":", "_")
+        output_filename = f"export_{project_id[:8]}_{job_id[:8]}_{safe_preset}.mp4"
         output_path = str(RENDERS_DIR / output_filename)
 
         render_config = {
