@@ -173,7 +173,7 @@ class TestRenderEngine(unittest.TestCase):
                 end_time=5.0,
                 aspect_ratio="9:16"
             )
-            self.assertTrue(success)
+            self.assertTrue(success, msg)
             self.assertTrue(os.path.exists(out_mp4))
 
     def test_execute_ffmpeg_render_real_video(self):
@@ -189,7 +189,7 @@ class TestRenderEngine(unittest.TestCase):
                 end_time=1.0,
                 aspect_ratio="9:16"
             )
-            self.assertTrue(success)
+            self.assertTrue(success, msg)
             self.assertTrue(os.path.exists(out_mp4))
             self.assertGreater(os.path.getsize(out_mp4), 1000)
 

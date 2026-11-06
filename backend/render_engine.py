@@ -80,6 +80,10 @@ def build_filter_complex(
         # Source fallback
         base_chain = f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
 
+    if not has_broll and not has_subtitles:
+        return f"{base_chain}[v]"
+
+    # If chaining overlays or subtitles:
     current_node = "[v_base]"
     filter_parts = [f"{base_chain}{current_node}"]
 
@@ -89,8 +93,9 @@ def build_filter_complex(
         filter_parts.append(
             f"[1:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}[v_broll]"
         )
+        next_node = "[v_comp]" if has_subtitles else "[v]"
         filter_parts.append(
-            f"{current_node}[v_broll]overlay=0:0:enable='between(t,{broll_start:.2f},{b_end:.2f})'[v_comp]"
+            f"{current_node}[v_broll]overlay=0:0:enable='between(t,{broll_start:.2f},{b_end:.2f})'{next_node}"
         )
         current_node = "[v_comp]"
 
@@ -98,8 +103,6 @@ def build_filter_complex(
     if has_subtitles:
         escaped_ass = escape_ffmpeg_path(ass_path)
         filter_parts.append(f"{current_node}subtitles='{escaped_ass}'[v]")
-    else:
-        filter_parts.append(f"{current_node}null[v]")
 
     return "; ".join(filter_parts)
 
@@ -156,7 +159,7 @@ def execute_ffmpeg_render(
         log("Utilizing NVIDIA NVENC hardware acceleration.", "info")
     else:
         vcodec = "libx264"
-        codec_args = ["-c:v", vcodec, "-preset", "fast", "-crf", "22"]
+        codec_args = ["-c:v", vcodec, "-preset", "fast", "-crf", "22", "-threads", "1"]
         log("Utilizing CPU software encoder (libx264).", "info")
 
     has_broll = bool(broll_video and os.path.exists(broll_video) and broll_duration > 0)
@@ -168,7 +171,7 @@ def execute_ffmpeg_render(
         broll_start=broll_start,
         broll_duration=broll_duration
     )
-    duration = max(0.5, end_time - start_time)
+    duration = max(2.0, end_time - start_time)
 
     cmd = [
         ffmpeg_bin, "-y",
@@ -186,7 +189,7 @@ def execute_ffmpeg_render(
         *codec_args,
         "-r", str(fps),
         "-c:a", "aac",
-        "-b:a", "192k",
+        "-b:a", "128k",
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
         output_path
@@ -207,7 +210,7 @@ def execute_ffmpeg_render(
         else:
             err_output = proc.stderr.decode("utf-8", errors="ignore")[-400:]
             log(f"FFmpeg render failed: {err_output}", "error")
-            return False, f"FFmpeg failed with exit code {proc.returncode}."
+            return False, f"FFmpeg failed with exit code {proc.returncode}. Stderr: {err_output}"
     except Exception as exc:
         log(f"FFmpeg execution exception: {str(exc)}", "error")
         return False, str(exc)
