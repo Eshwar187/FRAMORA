@@ -16,9 +16,18 @@ if str(BACKEND_DIR) not in sys.path:
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
-def is_redis_available(url: str, timeout: float = 1.0) -> bool:
-    """Probes Redis connection health."""
+def is_redis_available(url: str, timeout: float = 0.2) -> bool:
+    """Probes Redis connection health quickly using fast socket probe."""
     try:
+        import socket
+        from urllib.parse import urlparse
+        parsed = urlparse(url)
+        host = parsed.hostname or "127.0.0.1"
+        if host == "localhost":
+            host = "127.0.0.1"
+        port = parsed.port or 6379
+        s = socket.create_connection((host, port), timeout=timeout)
+        s.close()
         import redis
         client = redis.from_url(url, socket_timeout=timeout, socket_connect_timeout=timeout)
         client.ping()
@@ -28,7 +37,19 @@ def is_redis_available(url: str, timeout: float = 1.0) -> bool:
         return False
 
 REDIS_CONNECTED = is_redis_available(REDIS_URL)
-EAGER_MODE = os.getenv("CELERY_TASK_ALWAYS_EAGER", "").lower() in ("true", "1") or not REDIS_CONNECTED
+
+APP_ENV = os.getenv("APP_ENV", os.getenv("ENV", "development")).lower()
+IS_PRODUCTION = APP_ENV in ("production", "prod")
+
+if IS_PRODUCTION:
+    if not REDIS_CONNECTED and not os.getenv("ALLOW_SYNC_FALLBACK_IN_PROD", "").lower() in ("true", "1"):
+        raise RuntimeError(
+            f"Production Mode Failure: Redis broker at '{REDIS_URL}' is unreachable. "
+            f"Silent synchronous fallback is strictly prohibited in production mode."
+        )
+    EAGER_MODE = False
+else:
+    EAGER_MODE = os.getenv("CELERY_TASK_ALWAYS_EAGER", "").lower() in ("true", "1") or not REDIS_CONNECTED
 
 if EAGER_MODE:
     broker = "memory://"
@@ -58,6 +79,16 @@ celery_app.conf.update(
     worker_concurrency=int(os.getenv("CELERY_CONCURRENCY", "4")),
     task_always_eager=EAGER_MODE,
     task_eager_propagates=EAGER_MODE,
+    task_annotations={
+        "backend.worker.media_tasks.*": {
+            "max_retries": 3,
+            "default_retry_delay": 5,
+        },
+        "backend.worker.render_tasks.*": {
+            "max_retries": 2,
+            "default_retry_delay": 10,
+        }
+    },
     task_routes={
         "backend.worker.media_tasks.*": {"queue": "media_processing"},
         "backend.worker.render_tasks.*": {"queue": "rendering"},

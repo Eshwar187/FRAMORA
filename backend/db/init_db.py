@@ -6,6 +6,8 @@ Creates tables from SQLAlchemy 2.0 metadata and validates schema readiness.
 try:
     from .config import engine, Base
     from .models import (
+        User,
+        TokenRevocation,
         Project,
         ProjectVersion,
         Sequence,
@@ -29,6 +31,8 @@ try:
 except ImportError:
     from config import engine, Base
     from models import (
+        User,
+        TokenRevocation,
         Project,
         ProjectVersion,
         Sequence,
@@ -70,7 +74,15 @@ def init_database():
                     conn.execute(sa.text("ALTER TABLE media_segments ADD COLUMN motion_score FLOAT DEFAULT 0.0;"))
                 if "confidence_score" not in existing_cols:
                     conn.execute(sa.text("ALTER TABLE media_segments ADD COLUMN confidence_score FLOAT DEFAULT 1.0;"))
-                conn.commit()
+
+            # Check and add user_id across tenancy-scoped tables for backward compatibility
+            for table_name in ["projects", "media_assets", "upload_sessions", "render_jobs", "media_processing_jobs"]:
+                c = conn.execute(sa.text(f"PRAGMA table_info({table_name});"))
+                cols = {row[1] for row in c.fetchall()}
+                if cols and "user_id" not in cols:
+                    conn.execute(sa.text(f"ALTER TABLE {table_name} ADD COLUMN user_id VARCHAR(36);"))
+
+            conn.commit()
     except Exception as e:
         pass
     return True

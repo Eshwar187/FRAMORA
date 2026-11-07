@@ -36,6 +36,48 @@ def utc_now() -> datetime:
 
 
 # ============================================================================
+# 0. IDENTITY, AUTHENTICATION & ACCESS CONTROL (PHASE 2H)
+# ============================================================================
+
+class User(Base):
+    """
+    Authoritative user model for identity, access control, and storage quotas.
+    """
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    full_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    storage_quota_bytes: Mapped[int] = mapped_column(BigInteger, default=5368709120, nullable=False)  # 5 GB
+    used_storage_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    # Relationships
+    projects: Mapped[List["Project"]] = relationship("Project", back_populates="owner", cascade="all, delete-orphan")
+    revoked_tokens: Mapped[List["TokenRevocation"]] = relationship("TokenRevocation", back_populates="user", cascade="all, delete-orphan")
+
+
+class TokenRevocation(Base):
+    """
+    Tracks invalidated JWT access and refresh tokens upon logout or revocation.
+    """
+    __tablename__ = "token_revocations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    jti: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    token_type: Mapped[str] = mapped_column(String(16), nullable=False)  # "access" or "refresh"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    user: Mapped["User"] = relationship("User", back_populates="revoked_tokens")
+
+
+# ============================================================================
 # 1. TENANCY, PROJECTS & IMMUTABLE VERSIONS
 # ============================================================================
 
@@ -43,6 +85,7 @@ class Project(Base):
     __tablename__ = "projects"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     current_version_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
@@ -50,6 +93,7 @@ class Project(Base):
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Relationships
+    owner: Mapped[Optional["User"]] = relationship("User", back_populates="projects")
     versions: Mapped[List["ProjectVersion"]] = relationship(
         "ProjectVersion",
         back_populates="project",
@@ -201,6 +245,7 @@ class MediaAsset(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     original_filename: Mapped[str] = mapped_column(String(512), nullable=False)
     content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -498,6 +543,7 @@ class UploadSession(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     total_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     chunk_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=5242880) # 5 MB
@@ -519,6 +565,7 @@ class RenderJob(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     version_id: Mapped[str] = mapped_column(String(36), ForeignKey("project_versions.id", ondelete="RESTRICT"), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued") # 'queued', 'running', 'retrying', 'completed', 'failed', 'cancelled'
     progress_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -556,6 +603,7 @@ class MediaProcessingJob(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     asset_id: Mapped[str] = mapped_column(String(36), ForeignKey("media_assets.id", ondelete="CASCADE"), nullable=False)
     job_type: Mapped[str] = mapped_column(String(64), nullable=False, default="ingest_pipeline")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued") # 'queued', 'running', 'completed', 'failed', 'retrying', 'cancelled'

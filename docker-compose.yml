@@ -1,0 +1,121 @@
+version: "3.8"
+
+services:
+  # --------------------------------------------------------------------------
+  # Relational Database: PostgreSQL 16
+  # --------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: framora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-framora}
+      POSTGRES_USER: ${POSTGRES_USER:-framora_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-framora_secure_password_123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-framora_user} -d ${POSTGRES_DB:-framora}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # --------------------------------------------------------------------------
+  # In-Memory Cache & Message Broker: Redis 7
+  # --------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: framora-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # --------------------------------------------------------------------------
+  # Backend API: FastAPI Monolith
+  # --------------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: framora-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: development
+      PORT: 8000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-framora_user}:${POSTGRES_PASSWORD:-framora_secure_password_123}@postgres:5432/${POSTGRES_DB:-framora}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-framora-super-secret-development-key-minimum-32-bytes}
+      MAX_UPLOAD_SIZE_MB: 500
+    ports:
+      - "8000:8000"
+    volumes:
+      - storage_data:/app/backend/storage
+      - renders_data:/app/backend/renders
+      - uploads_data:/app/backend/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # --------------------------------------------------------------------------
+  # Asynchronous Background Worker: Celery
+  # --------------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: framora-worker
+    restart: unless-stopped
+    command: ["python", "-m", "worker.entrypoint"]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-framora_user}:${POSTGRES_PASSWORD:-framora_secure_password_123}@postgres:5432/${POSTGRES_DB:-framora}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-framora-super-secret-development-key-minimum-32-bytes}
+    volumes:
+      - storage_data:/app/backend/storage
+      - renders_data:/app/backend/renders
+      - uploads_data:/app/backend/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
+  # --------------------------------------------------------------------------
+  # Frontend Web Client: SvelteKit 2
+  # --------------------------------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: framora-frontend
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      HOST: 0.0.0.0
+      VITE_API_BASE_URL: http://backend:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data:
+  storage_data:
+  renders_data:
+  uploads_data:

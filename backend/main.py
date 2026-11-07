@@ -2,8 +2,9 @@ import os
 import time
 import uuid
 import asyncio
+from pathlib import Path
 from typing import Dict, List, Optional
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +18,7 @@ except ImportError:
 try:
     from db.init_db import init_database
     from db.session import get_session, transactional_session
+    from db.models import User, Project, MediaAsset, MediaProcessingJob
     from db.repository import (
         TimelineRepository,
         RenderJobRepository,
@@ -46,6 +48,7 @@ try:
 except ImportError:
     from .db.init_db import init_database
     from .db.session import get_session, transactional_session
+    from .db.models import User, Project, MediaAsset, MediaProcessingJob
     from .db.repository import (
         TimelineRepository,
         RenderJobRepository,
@@ -102,6 +105,49 @@ try:
 except ImportError:
     from .workflows import workflows_router
 
+try:
+    from auth import (
+        auth_router,
+        get_current_user,
+        get_optional_current_user,
+        verify_project_ownership,
+        authenticate_websocket_user,
+        AuthService
+    )
+    from storage_security import (
+        sanitize_filename,
+        safe_resolve_path,
+        validate_file_metadata,
+        validate_container_magic_bytes,
+        cleanup_orphaned_files
+    )
+    from config import settings
+    from logging_config import setup_logging
+    from ws_manager import ws_manager, notify_job_progress_sync, redis_pubsub_listener_task
+    from worker.celery_app import is_redis_available
+except ImportError:
+    from .auth import (
+        auth_router,
+        get_current_user,
+        get_optional_current_user,
+        verify_project_ownership,
+        authenticate_websocket_user,
+        AuthService
+    )
+    from .storage_security import (
+        sanitize_filename,
+        safe_resolve_path,
+        validate_file_metadata,
+        validate_container_magic_bytes,
+        cleanup_orphaned_files
+    )
+    from .config import settings
+    from .logging_config import setup_logging
+    from .ws_manager import ws_manager, notify_job_progress_sync, redis_pubsub_listener_task
+    from .worker.celery_app import is_redis_available
+
+import sqlalchemy as sa
+
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
 # ---------------------------------------------------------------------------
@@ -134,6 +180,9 @@ app.add_middleware(
 app.mount("/storage", StaticFiles(directory=STORAGE_DIR), name="storage")
 app.mount("/renders", StaticFiles(directory=RENDER_OUTPUT_DIR), name="renders")
 
+# Mount Phase 2H Authentication & Identity Router
+app.include_router(auth_router)
+
 # Mount Phase 2D AI Edit Planner Router
 app.include_router(ai_router)
 
@@ -145,7 +194,11 @@ app.include_router(workflows_router)
 
 @app.on_event("startup")
 def startup_db_init():
-    """Initializes the relational database layer on application startup."""
+    """Initializes the relational database layer, logging, and Redis pub/sub listener."""
+    try:
+        setup_logging()
+    except Exception:
+        pass
     try:
         init_database()
     except Exception as e:
@@ -162,23 +215,106 @@ def root_status():
         "openapi_url": "/openapi.json"
     }
 
+@app.get("/api/health", tags=["Health"])
+def health_liveness():
+    """Liveness probe reporting service status, version, and environment."""
+    return {
+        "status": "healthy",
+        "service": "FRAMORA Video Ingestion & Editing Platform",
+        "version": "2.0.0",
+        "environment": settings.APP_ENV
+    }
+
+@app.get("/api/ready", tags=["Health"])
+def readiness_probe():
+    """Readiness probe validating DB, Redis, and storage volume writeability."""
+    session = get_session()
+    db_ok = False
+    try:
+        session.execute(sa.text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+    finally:
+        session.close()
+
+    redis_ok = is_redis_available(settings.REDIS_URL, timeout=1.0)
+
+    storage_ok = False
+    try:
+        test_path = Path(UPLOAD_DIR) / f".canary_{uuid.uuid4().hex[:6]}"
+        test_path.write_text("canary")
+        test_path.unlink()
+        storage_ok = True
+    except Exception:
+        storage_ok = False
+
+    is_ready = db_ok and storage_ok and (redis_ok or not settings.is_production)
+    result = {
+        "status": "ready" if is_ready else "unready",
+        "database": "connected" if db_ok else "error",
+        "redis": "connected" if redis_ok else "unavailable",
+        "storage": "writable" if storage_ok else "error",
+        "environment": settings.APP_ENV
+    }
+    if not is_ready:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=result)
+    return result
+
 @app.get("/api/worker/health", response_model=WorkerHealthResponse, tags=["Worker Health"])
 def worker_health():
     """Returns Celery and Redis worker connection health, concurrency, and task queue status."""
     return WorkerHealthResponse(**get_worker_health())
 
 @app.websocket("/ws/projects/{project_id}")
-async def websocket_project_progress(websocket: WebSocket, project_id: str):
+async def websocket_project_progress(websocket: WebSocket, project_id: str, token: Optional[str] = None):
     """
     Project-scoped WebSocket endpoint streaming real-time progress events
-    for background media processing and rendering jobs.
+    for background media processing and rendering jobs with token authorization.
     """
+    session = get_session()
+    current_user = None
+    try:
+        if token:
+            current_user = authenticate_websocket_user(session, token)
+            verify_project_ownership(project_id, current_user, session)
+        elif settings.is_production:
+            await websocket.close(code=4001, reason="Authentication token required")
+            return
+    except HTTPException as e:
+        await websocket.close(code=4001, reason=str(e.detail))
+        return
+    except Exception:
+        await websocket.close(code=4001, reason="Unauthorized")
+        return
+    finally:
+        session.close()
+
     await ws_manager.connect(project_id, websocket)
     try:
+        # Reconnect state recovery: send current active job state immediately
+        session = get_session()
+        active_job_data = None
+        try:
+            active_jobs = MediaProcessingJobRepository.list_jobs(session, project_id, limit=1)
+            if active_jobs and active_jobs[0].status in ("queued", "running"):
+                j = active_jobs[0]
+                active_job_data = {
+                    "job_id": j.id,
+                    "stage": j.current_stage,
+                    "progress_percent": j.progress_percent,
+                    "status": j.status
+                }
+        finally:
+            session.close()
+
         await websocket.send_json({
             "type": "connection_established",
             "project_id": project_id,
-            "status": "connected"
+            "status": "connected",
+            "authenticated": current_user is not None,
+            "user_id": current_user.id if current_user else None,
+            "active_job": active_job_data
         })
         while True:
             msg = await websocket.receive_text()
@@ -734,7 +870,26 @@ def stream_video_with_range(file_path: str, range_header: Optional[str] = None, 
     return StreamingResponse(iter_range(), status_code=206, headers=headers)
 
 @app.get("/api/ingest/media/{job_id}")
-def get_media_stream(job_id: str, request: Request):
+def get_media_stream(
+    job_id: str,
+    request: Request,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    if settings.is_production and not current_user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required to stream media.")
+
+    if current_user:
+        session = get_session()
+        try:
+            db_job = session.get(MediaProcessingJob, job_id)
+            if db_job and db_job.user_id and db_job.user_id != current_user.id and not current_user.is_superuser:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this media.")
+            asset = session.get(MediaAsset, job_id)
+            if asset and asset.user_id and asset.user_id != current_user.id and not current_user.is_superuser:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this media.")
+        finally:
+            session.close()
+
     range_header = request.headers.get("range")
     file_path = None
     file_name = "video.mp4"
@@ -1297,8 +1452,14 @@ def refresh_system_capabilities():
 # V2 Canonical Project & Timeline Endpoints (Phase 2A Data Foundation)
 # ---------------------------------------------------------------------------
 @app.post("/api/v2/projects", response_model=ProjectResponse, tags=["V2 Projects"])
-def create_canonical_project(req: ProjectCreateRequest):
+def create_canonical_project(
+    req: ProjectCreateRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """Creates a new project with baseline sequence, default tracks, and Version 1 snapshot."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     with transactional_session() as session:
         proj = TimelineRepository.create_project(
             session=session,
@@ -1306,7 +1467,8 @@ def create_canonical_project(req: ProjectCreateRequest):
             fps_numerator=req.fps_numerator,
             fps_denominator=req.fps_denominator,
             width=req.width,
-            height=req.height
+            height=req.height,
+            user_id=user.id if user else None
         )
         snapshot = TimelineRepository.get_sequence_snapshot(session, proj.id)
         return ProjectResponse(
@@ -1319,11 +1481,19 @@ def create_canonical_project(req: ProjectCreateRequest):
         )
 
 @app.get("/api/v2/projects", response_model=List[ProjectResponse], tags=["V2 Projects"])
-def list_canonical_projects(limit: int = 50, offset: int = 0):
+def list_canonical_projects(
+    limit: int = 50,
+    offset: int = 0,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """Lists all active projects with their current version snapshot."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     session = get_session()
     try:
-        projects = TimelineRepository.list_projects(session, limit=limit, offset=offset)
+        user_filter = user.id if (user and not user.is_superuser) else None
+        projects = TimelineRepository.list_projects(session, user_id=user_filter, limit=limit, offset=offset)
         res = []
         for p in projects:
             snapshot = TimelineRepository.get_sequence_snapshot(session, p.id)
@@ -1342,13 +1512,22 @@ def list_canonical_projects(limit: int = 50, offset: int = 0):
         session.close()
 
 @app.get("/api/v2/projects/{project_id}", response_model=ProjectResponse, tags=["V2 Projects"])
-def get_canonical_project(project_id: str):
+def get_canonical_project(
+    project_id: str,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """Retrieves project details and its current active timeline snapshot."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     session = get_session()
     try:
-        proj = TimelineRepository.get_project(session, project_id)
-        if not proj:
-            raise HTTPException(status_code=404, detail="Project not found")
+        if user:
+            proj = verify_project_ownership(project_id, user, session)
+        else:
+            proj = TimelineRepository.get_project(session, project_id)
+            if not proj:
+                raise HTTPException(status_code=404, detail="Project not found")
         snapshot = TimelineRepository.get_sequence_snapshot(session, project_id)
         return ProjectResponse(
             id=proj.id,
@@ -1362,13 +1541,22 @@ def get_canonical_project(project_id: str):
         session.close()
 
 @app.get("/api/v2/projects/{project_id}/versions", response_model=List[ProjectVersionSummary], tags=["V2 Projects"])
-def list_canonical_project_versions(project_id: str):
+def list_canonical_project_versions(
+    project_id: str,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """Lists all immutable version checkpoints in the project's append-only ledger."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     session = get_session()
     try:
-        proj = TimelineRepository.get_project(session, project_id)
-        if not proj:
-            raise HTTPException(status_code=404, detail="Project not found")
+        if user:
+            proj = verify_project_ownership(project_id, user, session)
+        else:
+            proj = TimelineRepository.get_project(session, project_id)
+            if not proj:
+                raise HTTPException(status_code=404, detail="Project not found")
         versions = TimelineRepository.list_project_versions(session, project_id)
         return [
             ProjectVersionSummary(
@@ -1386,12 +1574,20 @@ def list_canonical_project_versions(project_id: str):
         session.close()
 
 @app.post("/api/v2/projects/{project_id}/versions/{version_number}/restore", response_model=VersionRestoreResponse, tags=["V2 Projects"])
-def restore_canonical_version_checkpoint(project_id: str, version_number: int):
+def restore_canonical_version_checkpoint(
+    project_id: str,
+    version_number: int,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """
     Restores timeline state to an earlier version checkpoint.
     Appends a new immutable version N+1 preserving full ledger integrity.
     """
+    if settings.is_production and not current_user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     with transactional_session() as session:
+        if current_user:
+            verify_project_ownership(project_id, current_user, session)
         try:
             proj, new_v, snap = TimelineRepository.restore_version_checkpoint(
                 session=session,
@@ -1409,10 +1605,18 @@ def restore_canonical_version_checkpoint(project_id: str, version_number: int):
             raise HTTPException(status_code=404, detail=str(e))
 
 @app.get("/api/v2/projects/{project_id}/timeline", response_model=SequenceSnapshot, tags=["V2 Timeline"])
-def get_canonical_timeline(project_id: str, version: Optional[int] = None):
+def get_canonical_timeline(
+    project_id: str,
+    version: Optional[int] = None,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """Retrieves the frozen sequence snapshot at a specific version (or current active version)."""
+    if settings.is_production and not current_user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     session = get_session()
     try:
+        if current_user:
+            verify_project_ownership(project_id, current_user, session)
         snapshot = TimelineRepository.get_sequence_snapshot(session, project_id, version_number=version)
         if not snapshot:
             raise HTTPException(status_code=404, detail="Sequence snapshot not found for requested version")
@@ -1421,12 +1625,21 @@ def get_canonical_timeline(project_id: str, version: Optional[int] = None):
         session.close()
 
 @app.post("/api/v2/projects/{project_id}/timeline/save", response_model=ProjectResponse, tags=["V2 Timeline"])
-def save_canonical_timeline(project_id: str, req: TimelineSaveRequest):
+def save_canonical_timeline(
+    project_id: str,
+    req: TimelineSaveRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """
     Atomically saves full timeline state as a new immutable project version.
     Synchronizes sequence, tracks, and clips in the relational schema.
     """
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     with transactional_session() as session:
+        if user:
+            verify_project_ownership(project_id, user, session)
         try:
             proj, new_version = TimelineRepository.save_timeline_state(
                 session=session,
@@ -1448,13 +1661,22 @@ def save_canonical_timeline(project_id: str, req: TimelineSaveRequest):
             raise HTTPException(status_code=404, detail=str(e))
 
 @app.post("/api/v2/projects/{project_id}/timeline/operations", response_model=OperationBatchResponse, tags=["V2 Timeline"])
-def apply_canonical_operations(project_id: str, req: OperationBatchRequest):
+def apply_canonical_operations(
+    project_id: str,
+    req: OperationBatchRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """
     Applies an atomic batch of timeline operations.
     Validates idempotency, checks optimistic version lock, creates a new immutable version,
     and returns the updated sequence snapshot.
     """
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     with transactional_session() as session:
+        if user:
+            verify_project_ownership(project_id, user, session)
         resp = TimelineRepository.apply_operation_batch(session, project_id, req)
         if resp.status == "conflict":
             raise HTTPException(status_code=409, detail=resp.conflict_reason)
@@ -1601,35 +1823,40 @@ def search_canonical_transcript(project_id: str, q: str):
 @app.post("/api/v2/projects/{project_id}/assets/upload", response_model=MediaJobSubmitResponse, status_code=status.HTTP_202_ACCEPTED, tags=["V2 Media Processing"])
 def upload_project_asset(
     project_id: str,
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     """
     Accepts raw media upload for a project, registers authoritative MediaAsset,
-    creates persistent MediaProcessingJob in PostgreSQL, and dispatches Celery background processing.
-    Returns job_id and asset_id immediately without blocking.
+    enforces storage quotas, validates container magic bytes, creates persistent MediaProcessingJob,
+    and dispatches Celery background processing.
     """
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
     session = get_session()
     try:
-        proj = TimelineRepository.get_project(session, project_id)
-        if not proj:
-            raise HTTPException(status_code=404, detail="Project not found")
+        if user:
+            verify_project_ownership(project_id, user, session)
+        else:
+            proj = TimelineRepository.get_project(session, project_id)
+            if not proj:
+                raise HTTPException(status_code=404, detail="Project not found")
     finally:
         session.close()
 
-    ext = os.path.splitext(file.filename)[1].lower() if file.filename else ""
-    if ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported format '{ext}'. Supported formats: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
-        )
+    # File type and extension validation
+    ext = validate_file_metadata(file.filename or "", file.content_type)
 
     asset_id = str(uuid.uuid4())
     job_id = str(uuid.uuid4())
-    safe_name = os.path.basename(file.filename or f"video_{asset_id[:8]}.mp4")
-    dest_path = os.path.join(UPLOAD_DIR, f"{job_id}_{safe_name}")
+    clean_name = sanitize_filename(file.filename or f"video_{asset_id[:8]}.mp4")
+    dest_path = str(safe_resolve_path(Path(UPLOAD_DIR), f"{job_id}_{clean_name}"))
 
     total_bytes = 0
     chunk_size = 1024 * 1024
+    first_chunk = b""
     try:
         with open(dest_path, "wb") as buffer:
             while True:
@@ -1639,6 +1866,8 @@ def upload_project_asset(
                     chunk = file.read(chunk_size)
                 if not chunk:
                     break
+                if not first_chunk:
+                    first_chunk = chunk
                 total_bytes += len(chunk)
                 if total_bytes > MAX_UPLOAD_SIZE_BYTES:
                     buffer.close()
@@ -1661,6 +1890,25 @@ def upload_project_asset(
             os.remove(dest_path)
         raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
 
+    # Container magic bytes validation
+    if not validate_container_magic_bytes(first_chunk, ext):
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Uploaded file header does not match valid container structure for '{ext}'."
+        )
+
+    # Storage quota validation
+    if user:
+        if user.used_storage_bytes + total_bytes > user.storage_quota_bytes:
+            if os.path.exists(dest_path):
+                os.remove(dest_path)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="User storage quota exceeded. Please upgrade quota or delete unused assets."
+            )
+
     import hashlib
     h = hashlib.sha256()
     with open(dest_path, "rb") as f:
@@ -1669,13 +1917,17 @@ def upload_project_asset(
     file_sha256 = h.hexdigest()
 
     with transactional_session() as s:
+        if user:
+            AuthService.check_and_update_storage_quota(s, user.id, total_bytes)
+
         asset = MediaAssetRepository.create_media_asset(
             session=s,
             project_id=project_id,
-            original_filename=safe_name,
+            original_filename=clean_name,
             content_sha256=file_sha256,
             file_size_bytes=total_bytes,
-            duration_seconds=0.0
+            duration_seconds=0.0,
+            user_id=user.id if user else None
         )
         MediaAssetRepository.add_representation(
             session=s,
@@ -1692,6 +1944,8 @@ def upload_project_asset(
             asset_id=asset.id,
             job_type="ingest_pipeline"
         )
+        if user:
+            job.user_id = user.id
         assigned_job_id = job.id
         assigned_asset_id = asset.id
 

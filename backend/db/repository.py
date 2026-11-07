@@ -86,7 +86,8 @@ class TimelineRepository:
         fps_denominator: int = 1,
         width: int = 1080,
         height: int = 1920,
-        sample_rate: int = 48000
+        sample_rate: int = 48000,
+        user_id: Optional[str] = None
     ) -> Project:
         """Creates a new Project, its Version 1 snapshot, default tracks, and sequence."""
         project_id = str(uuid.uuid4())
@@ -95,6 +96,7 @@ class TimelineRepository:
 
         project = Project(
             id=project_id,
+            user_id=user_id,
             title=title,
             current_version_number=1,
             created_at=utc_now(),
@@ -196,13 +198,14 @@ class TimelineRepository:
         ).scalar_one_or_none()
 
     @staticmethod
-    def list_projects(session: Session, limit: int = 50, offset: int = 0) -> List[Project]:
-        """Lists active (non-deleted) projects ordered by updated_at desc."""
+    def list_projects(session: Session, user_id: Optional[str] = None, limit: int = 50, offset: int = 0) -> List[Project]:
+        """Lists active (non-deleted) projects ordered by updated_at desc, optionally filtered by user_id."""
+        query = select(Project).where(Project.deleted_at.is_(None))
+        if user_id:
+            query = query.where(Project.user_id == user_id)
         return list(
             session.execute(
-                select(Project)
-                .where(Project.deleted_at.is_(None))
-                .order_by(desc(Project.updated_at))
+                query.order_by(desc(Project.updated_at))
                 .limit(limit)
                 .offset(offset)
             ).scalars().all()
@@ -918,12 +921,14 @@ class MediaAssetRepository:
         audio_stream_timebase_den: Optional[int] = 48000,
         audio_sample_rate: Optional[int] = 48000,
         audio_channels: Optional[int] = 2,
-        has_alpha: bool = False
+        has_alpha: bool = False,
+        user_id: Optional[str] = None
     ) -> MediaAsset:
         asset_id = str(uuid.uuid4())
         asset = MediaAsset(
             id=asset_id,
             project_id=project_id,
+            user_id=user_id,
             original_filename=original_filename,
             content_sha256=content_sha256,
             file_size_bytes=file_size_bytes,

@@ -1,0 +1,61 @@
+# ============================================================================
+# FRAMORA Backend Multi-Stage Production Dockerfile
+# ============================================================================
+
+# Stage 1: Dependency Builder
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    curl \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir --user -r requirements.txt
+
+# Stage 2: Runtime Production Image
+FROM python:3.11-slim AS runtime
+
+LABEL maintainer="FRAMORA Core Engineering <eng@framora.ai>"
+LABEL description="FRAMORA AI-native video creation & rendering monolith service"
+
+WORKDIR /app
+
+# Install system runtime dependencies: FFmpeg, libass, fontconfig, and standard fonts
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    libass9 \
+    fontconfig \
+    fonts-dejavu-core \
+    fonts-freefont-ttf \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create unprivileged application user
+RUN groupadd -g 1000 framora && \
+    useradd -u 1000 -g framora -s /bin/bash -m framora
+
+# Copy installed Python packages from builder
+COPY --from=builder /root/.local /home/framora/.local
+ENV PATH=/home/framora/.local/bin:$PATH
+ENV PYTHONPATH=/app/backend:$PYTHONPATH
+
+# Copy application backend codebase
+COPY --chown=framora:framora backend /app/backend
+
+# Create runtime directories for storage, uploads, renders, and SQLite fallback
+RUN mkdir -p /app/backend/storage /app/backend/uploads /app/backend/renders /app/backend/data && \
+    chown -R framora:framora /app/backend
+
+USER framora
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -f http://localhost:8000/api/health || exit 1
+
+ENTRYPOINT ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
