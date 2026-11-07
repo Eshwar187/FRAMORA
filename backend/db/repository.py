@@ -7,7 +7,7 @@ referential integrity enforcement, and distributed render leases.
 import uuid
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import select, update, and_, desc
+from sqlalchemy import select, update, and_, desc, or_
 from sqlalchemy.orm import Session
 
 try:
@@ -813,14 +813,22 @@ class RenderJobRepository:
         Returns the unique lease_token if successful, or None if already claimed.
         """
         lease_token = str(uuid.uuid4())
-        expires = utc_now() + timedelta(seconds=lease_duration_seconds)
+        now = utc_now()
+        expires = now + timedelta(seconds=lease_duration_seconds)
 
         stmt = (
             update(RenderJob)
             .where(
                 and_(
                     RenderJob.id == job_id,
-                    RenderJob.status.in_(["queued", "retrying"])
+                    or_(
+                        RenderJob.status.in_(["queued", "retrying"]),
+                        and_(
+                            RenderJob.status == "running",
+                            RenderJob.lease_expires_at != None,
+                            RenderJob.lease_expires_at < now
+                        )
+                    )
                 )
             )
             .values(
@@ -828,8 +836,9 @@ class RenderJobRepository:
                 locked_by_worker_id=worker_id,
                 lease_token=lease_token,
                 lease_expires_at=expires,
-                started_at=utc_now()
+                started_at=now
             )
+            .execution_options(synchronize_session=False)
         )
         res = session.execute(stmt)
         session.flush()

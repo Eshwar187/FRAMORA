@@ -1,0 +1,36 @@
+{
+  "timestamp": "2026-11-07T12:44:51.471785+00:00",
+  "docker_available": false,
+  "environment_mode": "production",
+  "auth_tests": {
+    "missing_token_401": true,
+    "expired_token_401": true,
+    "token_refresh": true,
+    "refresh_token_rotation_implemented": false,
+    "refresh_token_replay_risk": true,
+    "revoked_token_rejected_401": true
+  },
+  "isolation_tests": {
+    "cross_read_403": true,
+    "cross_save_403": true,
+    "list_isolation": true,
+    "cross_ws_403": true
+  },
+  "media_tests": {
+    "render_export_verified": true
+  },
+  "worker_recovery_tests": {
+    "stale_worker_recovery": true
+  },
+  "persistence_tests": {
+    "data_persisted": true
+  },
+  "security_findings": [],
+  "readiness": {
+    "status": "unready",
+    "database": "connected",
+    "redis": "unavailable",
+    "storage": "writable",
+    "environment": "production"
+  }
+}
