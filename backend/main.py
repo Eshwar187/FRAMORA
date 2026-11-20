@@ -4,7 +4,8 @@ import uuid
 import asyncio
 from pathlib import Path
 from typing import Dict, List, Optional
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request, Depends
+from sqlalchemy.orm import Session
+from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request, Depends, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -177,9 +178,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/storage", StaticFiles(directory=STORAGE_DIR), name="storage")
-app.mount("/renders", StaticFiles(directory=RENDER_OUTPUT_DIR), name="renders")
-
 # Mount Phase 2H Authentication & Identity Router
 app.include_router(auth_router)
 
@@ -194,11 +192,17 @@ app.include_router(workflows_router)
 
 @app.on_event("startup")
 def startup_db_init():
-    """Initializes the relational database layer, logging, and Redis pub/sub listener."""
+    """Initializes the relational database layer, logging, security validation, and Redis pub/sub listener."""
     try:
         setup_logging()
     except Exception:
         pass
+    try:
+        settings.validate_production_configuration()
+    except Exception as e:
+        if settings.is_production:
+            raise
+        print(f"[Config] Security validation notice: {e}")
     try:
         init_database()
     except Exception as e:
@@ -802,7 +806,7 @@ def cancel_job(job_id: str):
     return {"job_id": job_id, "status": "cancelled", "message": "Job cancelled successfully."}
 
 def stream_video_with_range(file_path: str, range_header: Optional[str] = None, file_name: Optional[str] = None):
-    """Streams a video file supporting HTTP 206 Partial Content for byte-range seeking in browsers."""
+    """Streams a video or media file supporting HTTP 206 Partial Content for byte-range seeking in browsers and downloads."""
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Media file not found.")
 
@@ -813,6 +817,18 @@ def stream_video_with_range(file_path: str, range_header: Optional[str] = None, 
         content_type = "video/webm"
     elif lower_path.endswith(".mov"):
         content_type = "video/quicktime"
+    elif lower_path.endswith(".png"):
+        content_type = "image/png"
+    elif lower_path.endswith(".jpg") or lower_path.endswith(".jpeg"):
+        content_type = "image/jpeg"
+    elif lower_path.endswith(".wav"):
+        content_type = "audio/wav"
+    elif lower_path.endswith(".mp3"):
+        content_type = "audio/mpeg"
+    elif lower_path.endswith(".json"):
+        content_type = "application/json"
+    elif lower_path.endswith(".zip"):
+        content_type = "application/zip"
 
     if not range_header:
         def iter_full():
@@ -935,6 +951,312 @@ def get_media_stream(
         raise HTTPException(status_code=404, detail="Media file not found.")
 
     return stream_video_with_range(file_path, range_header, file_name)
+
+
+# ---------------------------------------------------------------------------
+# Phase 2H.2: Secure Private Media Access Routes
+# ---------------------------------------------------------------------------
+
+def extract_media_user(
+    authorization: Optional[str] = None,
+    token_query: Optional[str] = None,
+    session: Optional[Session] = None
+) -> Optional[User]:
+    """
+    Authenticates a media stream or download request using either the
+    standard Authorization: Bearer header OR a ?token= query parameter (for HTML5 <video> / <img> tags).
+    """
+    token = None
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ")[1].strip()
+    elif token_query:
+        token = token_query.strip()
+
+    if not token:
+        return None
+
+    try:
+        from auth.security import decode_token
+        payload = decode_token(token)
+        if payload.get("type") != "access":
+            return None
+
+        jti = payload.get("jti")
+        if session and AuthService.is_token_revoked(session, jti):
+            return None
+
+        user_id = payload.get("sub")
+        if not user_id:
+            return None
+
+        if session:
+            user = AuthService.get_user_by_id(session, user_id)
+            if not user or not user.is_active:
+                return None
+            return user
+        return None
+    except Exception:
+        return None
+
+
+def verify_storage_file_ownership(session: Session, filename: str, user: User) -> bool:
+    """
+    Verifies that the requested storage file belongs to a media asset, representation,
+    scene thumbnail, or processing job owned by the authenticated user.
+    """
+    if user.is_superuser:
+        return True
+
+    from sqlalchemy import select, or_
+    from db.models import MediaRepresentation, MediaAsset, Project, MediaProcessingJob
+
+    clean_name = os.path.basename(filename)
+
+    # 1. Search in MediaRepresentation
+    try:
+        rep = session.execute(
+            select(MediaRepresentation)
+            .join(MediaAsset, MediaRepresentation.asset_id == MediaAsset.id)
+            .where(MediaRepresentation.storage_uri.like(f"%{clean_name}%"))
+        ).scalars().first()
+        if rep:
+            asset = session.get(MediaAsset, rep.asset_id)
+            if asset:
+                if asset.user_id:
+                    return asset.user_id == user.id
+                project = session.get(Project, asset.project_id)
+                if project and project.user_id:
+                    return project.user_id == user.id
+            return True
+    except Exception:
+        pass
+
+    # 2. Search in MediaAsset
+    try:
+        asset = session.execute(
+            select(MediaAsset).where(
+                or_(
+                    MediaAsset.original_filename == clean_name,
+                    MediaAsset.id.like(f"%{clean_name[:8]}%") if len(clean_name) >= 8 else False
+                )
+            )
+        ).scalars().first()
+        if asset:
+            if asset.user_id:
+                return asset.user_id == user.id
+            project = session.get(Project, asset.project_id)
+            if project and project.user_id:
+                return project.user_id == user.id
+            return True
+    except Exception:
+        pass
+
+    # 3. Search in MediaProcessingJob
+    try:
+        job = session.execute(
+            select(MediaProcessingJob).where(
+                MediaProcessingJob.file_path.like(f"%{clean_name}%")
+            )
+        ).scalars().first()
+        if job:
+            if job.user_id:
+                return job.user_id == user.id
+            project = session.get(Project, job.project_id)
+            if project and project.user_id:
+                return project.user_id == user.id
+            return True
+    except Exception:
+        pass
+
+    # 4. Search in SceneSegment
+    try:
+        from intelligence.scene_detector import SceneSegment
+        seg = session.execute(
+            select(SceneSegment).where(SceneSegment.thumbnail_path.like(f"%{clean_name}%"))
+        ).scalars().first()
+        if seg:
+            asset = session.get(MediaAsset, seg.asset_id)
+            if asset:
+                if asset.user_id:
+                    return asset.user_id == user.id
+                project = session.get(Project, asset.project_id)
+                if project and project.user_id:
+                    return project.user_id == user.id
+            return True
+    except Exception:
+        pass
+
+    # 5. Check prefix UUIDs (e.g., "{asset_id}_{filename}" or "{job_id}_{filename}")
+    if "_" in clean_name:
+        prefix = clean_name.split("_")[0]
+        if len(prefix) == 36:
+            p_asset = session.get(MediaAsset, prefix)
+            if p_asset:
+                if p_asset.user_id:
+                    return p_asset.user_id == user.id
+                project = session.get(Project, p_asset.project_id)
+                if project and project.user_id:
+                    return project.user_id == user.id
+            p_job = session.get(MediaProcessingJob, prefix)
+            if p_job:
+                if p_job.user_id:
+                    return p_job.user_id == user.id
+                project = session.get(Project, p_job.project_id)
+                if project and project.user_id:
+                    return project.user_id == user.id
+            project = session.get(Project, prefix)
+            if project and project.user_id:
+                return project.user_id == user.id
+
+    return False
+
+
+def verify_render_file_ownership(session: Session, filename: str, user: User) -> bool:
+    """
+    Verifies that the requested render output belongs to a RenderJob
+    owned by the authenticated user or in a project owned by the user.
+    """
+    if user.is_superuser:
+        return True
+
+    from sqlalchemy import select
+    from db.models import RenderJob, Project
+
+    clean_name = os.path.basename(filename)
+
+    # 1. Search in RenderJob output_uri
+    try:
+        render_job = session.execute(
+            select(RenderJob).where(RenderJob.output_uri.like(f"%{clean_name}%"))
+        ).scalars().first()
+        if render_job:
+            if render_job.user_id:
+                return render_job.user_id == user.id
+            project = session.get(Project, render_job.project_id)
+            if project and project.user_id:
+                return project.user_id == user.id
+            return True
+    except Exception:
+        pass
+
+    # 2. Check export naming convention: export_{project_id[:8]}_{version_id[:8]}_...
+    if clean_name.startswith("export_"):
+        parts = clean_name.split("_")
+        if len(parts) >= 2:
+            proj_prefix = parts[1]
+            try:
+                project = session.execute(
+                    select(Project).where(Project.id.like(f"{proj_prefix}%"))
+                ).scalars().first()
+                if project and project.user_id:
+                    return project.user_id == user.id
+            except Exception:
+                pass
+
+    return False
+
+
+@app.get("/storage/{file_path:path}", tags=["Secure Media Storage"])
+def get_secure_storage_file(
+    file_path: str,
+    request: Request,
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+    session: Session = Depends(get_session)
+):
+    """
+    Serves private project media assets with authentication, ownership verification,
+    path traversal prevention, and HTTP 206 Partial Content byte-range streaming.
+    """
+    # 1. Authenticate caller (Header or Query token for video players)
+    current_user = extract_media_user(authorization=authorization, token_query=token, session=session)
+    if not current_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to access private project media.",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    # 2. Prevent path traversal
+    base_dir = Path(STORAGE_DIR).resolve()
+    try:
+        clean_rel = file_path.lstrip("/\\")
+        target_path = (base_dir / clean_rel).resolve()
+        target_path.relative_to(base_dir)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Path traversal detected.")
+
+    if not target_path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Storage asset not found.")
+
+    # 3. Verify resource ownership
+    if not verify_storage_file_ownership(session=session, filename=target_path.name, user=current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: You do not have permission to access this media asset."
+        )
+
+    # 4. Stream with byte-range support
+    range_header = request.headers.get("range")
+    return stream_video_with_range(str(target_path), range_header=range_header, file_name=target_path.name)
+
+
+@app.get("/renders/{file_path:path}", tags=["Secure Renders"])
+def get_secure_render_file(
+    file_path: str,
+    request: Request,
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+    session: Session = Depends(get_session)
+):
+    """
+    Serves private rendered video exports with authentication, ownership verification,
+    path traversal prevention, and HTTP 206 Partial Content byte-range streaming.
+    """
+    # 1. Authenticate caller
+    current_user = extract_media_user(authorization=authorization, token_query=token, session=session)
+    if not current_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to access private render exports.",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    # 2. Prevent path traversal
+    base_dir = Path(RENDER_OUTPUT_DIR).resolve()
+    target_path = None
+    try:
+        clean_rel = file_path.lstrip("/\\")
+        cand_path = (base_dir / clean_rel).resolve()
+        cand_path.relative_to(base_dir)
+        if cand_path.is_file():
+            target_path = cand_path
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Path traversal detected.")
+
+    # Fallback to storage/renders if not in renders/
+    if not target_path:
+        storage_renders = (Path(STORAGE_DIR).resolve() / "renders" / clean_rel).resolve()
+        try:
+            storage_renders.relative_to(Path(STORAGE_DIR).resolve())
+            if storage_renders.is_file():
+                target_path = storage_renders
+        except Exception:
+            pass
+
+    if not target_path or not target_path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Render export not found.")
+
+    # 3. Verify resource ownership
+    if not verify_render_file_ownership(session=session, filename=target_path.name, user=current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: You do not have permission to access this render export."
+        )
+
+    # 4. Stream with byte-range support
+    range_header = request.headers.get("range")
+    return stream_video_with_range(str(target_path), range_header=range_header, file_name=target_path.name)
 
 @app.get("/api/highlights/candidates/{job_id}", response_model=CandidatesResponse)
 def get_candidates_for_job(job_id: str):

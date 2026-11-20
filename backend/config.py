@@ -50,9 +50,20 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://0.0.0.0:5173"
+        "http://127.0.0.1:3000"
     ]
+
+    # Insecure secrets blocklist
+    INSECURE_SECRET_KEYS: set = {
+        "framora-production-super-secret-cryptographic-signing-key-minimum-32-bytes",
+        "framora-super-secret-development-key-minimum-32-bytes",
+        "secret",
+        "changeme",
+        "default",
+        "test",
+        "admin",
+        "password"
+    }
 
     # Logging
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").upper()
@@ -68,6 +79,39 @@ class Settings(BaseSettings):
     @property
     def default_storage_quota_bytes(self) -> int:
         return self.DEFAULT_STORAGE_QUOTA_MB * 1024 * 1024
+
+    def validate_production_configuration(self) -> None:
+        """
+        Enforces strict cryptographic and operational security in production environments.
+        Raises ValueError if any insecure default or configuration risk is detected.
+        """
+        if not self.is_production:
+            return
+
+        # 1. Require strong, non-default JWT secret
+        if self.JWT_SECRET_KEY in self.INSECURE_SECRET_KEYS or len(self.JWT_SECRET_KEY.strip()) < 32:
+            raise ValueError(
+                "Production Configuration Security Error: Insecure or default JWT_SECRET_KEY. "
+                "Production environment requires a unique, cryptographically random secret of at least 32 characters."
+            )
+
+        # 2. Prohibit DEBUG mode
+        if self.DEBUG:
+            raise ValueError(
+                "Production Configuration Security Error: DEBUG mode must be disabled in production."
+            )
+
+        # 3. Prohibit wildcard or 0.0.0.0 CORS origins
+        for origin in self.ALLOWED_ORIGINS:
+            if origin == "*" or "0.0.0.0" in origin:
+                raise ValueError(
+                    f"Production Configuration Security Error: Insecure CORS origin '{origin}' is forbidden in production."
+                )
+
+        # 4. Storage paths must exist and be accessible
+        storage_p = BACKEND_DIR / "storage"
+        if not storage_p.exists():
+            storage_p.mkdir(parents=True, exist_ok=True)
 
 
 settings = Settings()

@@ -3,12 +3,13 @@ FRAMORA Authentication & Authorization Service Layer.
 Manages user accounts, credential verification, token lifecycles, and storage quotas.
 """
 
+import uuid
 from datetime import datetime, timezone
 from typing import Optional, Tuple, Dict, Any
-from sqlalchemy.orm import Session
-from sqlalchemy import select, and_
+from sqlalchemy.orm import Session, object_session
+from sqlalchemy import select, and_, update, or_
 
-from db.models import User, TokenRevocation
+from db.models import User, TokenRevocation, RefreshToken
 from auth.security import (
     hash_password,
     verify_password,
@@ -76,10 +77,40 @@ class AuthService:
         return user
 
     @staticmethod
-    def issue_tokens(user: User) -> Dict[str, Any]:
-        """Creates an access token and a refresh token for an authenticated user."""
+    def issue_tokens(
+        user: User,
+        session: Optional[Session] = None,
+        family_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Creates an access token and a refresh token for an authenticated user,
+        tracking the refresh token in the database under a token family.
+        """
         access = create_access_token(user.id, is_superuser=user.is_superuser)
-        refresh = create_refresh_token(user.id)
+        refresh = create_refresh_token(user.id, family_id=family_id)
+
+        sess = session or object_session(user)
+        should_close = False
+        if not sess:
+            from db.session import get_session
+            sess = get_session()
+            should_close = True
+
+        try:
+            refresh_record = RefreshToken(
+                jti=refresh["jti"],
+                family_id=refresh["family_id"],
+                user_id=user.id,
+                is_revoked=False,
+                is_used=False,
+                expires_at=refresh["expires_at"]
+            )
+            sess.add(refresh_record)
+            sess.commit()
+        finally:
+            if should_close:
+                sess.close()
+
         return {
             "access_token": access["token"],
             "refresh_token": refresh["token"],
@@ -89,15 +120,26 @@ class AuthService:
 
     @staticmethod
     def is_token_revoked(session: Session, jti: str) -> bool:
-        """Checks if a token's jti is present in the token revocation blocklist."""
-        stmt = select(TokenRevocation).where(TokenRevocation.jti == jti)
-        return session.execute(stmt).scalars().first() is not None
+        """Checks if a token's jti is present in the token revocation blocklist or marked revoked in refresh_tokens."""
+        rev = session.execute(
+            select(TokenRevocation).where(TokenRevocation.jti == jti)
+        ).scalars().first()
+        if rev:
+            return True
+
+        ref = session.execute(
+            select(RefreshToken).where(RefreshToken.jti == jti)
+        ).scalars().first()
+        if ref and ref.is_revoked:
+            return True
+
+        return False
 
     @staticmethod
     def revoke_token(session: Session, token_str: str) -> bool:
         """
-        Decodes a token and records its jti in TokenRevocation table
-        until its natural expiration time.
+        Decodes a token and records its jti in TokenRevocation table.
+        If it is a refresh token with a family_id, revokes the entire token family.
         """
         try:
             payload = decode_token(token_str)
@@ -105,22 +147,32 @@ class AuthService:
             user_id = payload.get("sub")
             exp = payload.get("exp")
             token_type = payload.get("type", "access")
+            family_id = payload.get("family_id")
+            now = datetime.now(timezone.utc)
 
             if not jti or not user_id or not exp:
                 return False
 
-            if AuthService.is_token_revoked(session, jti):
-                return True
+            # If refresh token has family_id, revoke entire family
+            if family_id:
+                session.execute(
+                    update(RefreshToken)
+                    .where(RefreshToken.family_id == family_id)
+                    .values(is_revoked=True)
+                    .execution_options(synchronize_session=False)
+                )
 
-            expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
-            revocation = TokenRevocation(
-                jti=jti,
-                token_type=token_type,
-                user_id=user_id,
-                expires_at=expires_at,
-                revoked_at=datetime.now(timezone.utc)
-            )
-            session.add(revocation)
+            if not AuthService.is_token_revoked(session, jti):
+                expires_at = datetime.fromtimestamp(exp, tz=timezone.utc)
+                revocation = TokenRevocation(
+                    jti=jti,
+                    token_type=token_type,
+                    user_id=user_id,
+                    expires_at=expires_at,
+                    revoked_at=now
+                )
+                session.add(revocation)
+
             session.commit()
             return True
         except Exception:
@@ -129,29 +181,113 @@ class AuthService:
     @staticmethod
     def refresh_access_token(session: Session, refresh_token_str: str) -> Dict[str, Any]:
         """
-        Validates a refresh token, ensures it is not revoked,
-        and returns a fresh access token.
+        Validates a refresh token, performs single-use rotation, tracks token families,
+        and revokes the entire token family upon detected replay attack.
         """
         payload = decode_token(refresh_token_str)
         if payload.get("type") != "refresh":
             raise ValueError("Token is not a valid refresh token.")
 
         jti = payload.get("jti")
+        family_id = payload.get("family_id")
+        user_id = payload.get("sub")
+        now = datetime.now(timezone.utc)
+
+        if not jti or not user_id:
+            raise ValueError("Invalid refresh token payload.")
+
+        # 1. Check if token is directly in TokenRevocation blocklist
         if AuthService.is_token_revoked(session, jti):
             raise ValueError("Refresh token has been revoked.")
 
-        user_id = payload.get("sub")
         user = AuthService.get_user_by_id(session, user_id)
         if not user or not user.is_active:
             raise ValueError("User account is inactive or not found.")
 
-        # Issue new access token
-        access = create_access_token(user.id, is_superuser=user.is_superuser)
+        # 2. Check RefreshToken state in DB
+        token_record = session.execute(
+            select(RefreshToken).where(RefreshToken.jti == jti)
+        ).scalars().first()
+
+        # If family exists, check if the family is already marked revoked
+        if family_id:
+            family_revoked = session.execute(
+                select(RefreshToken).where(
+                    and_(RefreshToken.family_id == family_id, RefreshToken.is_revoked == True)
+                )
+            ).scalars().first()
+            if family_revoked:
+                raise ValueError("Token family has been revoked due to detected replay or logout.")
+
+        # 3. Replay Detection: If token is already used, trigger family-wide revocation!
+        if token_record and token_record.is_used:
+            target_family = token_record.family_id or family_id
+            if target_family:
+                session.execute(
+                    update(RefreshToken)
+                    .where(RefreshToken.family_id == target_family)
+                    .values(is_revoked=True)
+                    .execution_options(synchronize_session=False)
+                )
+            session.add(
+                TokenRevocation(
+                    jti=jti,
+                    token_type="refresh",
+                    user_id=user_id,
+                    expires_at=token_record.expires_at,
+                    revoked_at=now
+                )
+            )
+            session.commit()
+            raise ValueError("Refresh token reuse detected. Entire token family has been revoked for security.")
+
+        if token_record and token_record.is_revoked:
+            raise ValueError("Refresh token has been revoked.")
+
+        # Check expiration
+        exp_timestamp = payload.get("exp")
+        if exp_timestamp and datetime.fromtimestamp(exp_timestamp, tz=timezone.utc) < now:
+            raise ValueError("Refresh token has expired.")
+
+        # 4. Atomic conditional rotation: create new refresh token in the same family
+        actual_family = family_id or (token_record.family_id if token_record else str(uuid.uuid4()))
+        new_refresh = create_refresh_token(user.id, family_id=actual_family)
+        new_access = create_access_token(user.id, is_superuser=user.is_superuser)
+
+        if token_record:
+            token_record.is_used = True
+            token_record.rotated_at = now
+            token_record.replaced_by_jti = new_refresh["jti"]
+        else:
+            token_record = RefreshToken(
+                jti=jti,
+                family_id=actual_family,
+                user_id=user.id,
+                is_revoked=False,
+                is_used=True,
+                rotated_at=now,
+                replaced_by_jti=new_refresh["jti"],
+                expires_at=datetime.fromtimestamp(payload.get("exp", now.timestamp() + 86400 * 7), tz=timezone.utc)
+            )
+            session.add(token_record)
+
+        # 5. Persist the newly issued refresh token in the same family
+        new_record = RefreshToken(
+            jti=new_refresh["jti"],
+            family_id=actual_family,
+            user_id=user.id,
+            is_revoked=False,
+            is_used=False,
+            expires_at=new_refresh["expires_at"]
+        )
+        session.add(new_record)
+        session.commit()
+
         return {
-            "access_token": access["token"],
-            "refresh_token": refresh_token_str, # Retain refresh token until expiry
+            "access_token": new_access["token"],
+            "refresh_token": new_refresh["token"],
             "token_type": "bearer",
-            "expires_in_seconds": int((access["expires_at"] - datetime.now(timezone.utc)).total_seconds())
+            "expires_in_seconds": int((new_access["expires_at"] - now).total_seconds())
         }
 
     @staticmethod

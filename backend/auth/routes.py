@@ -6,6 +6,7 @@ Provides registration, login, token refresh, logout revocation, and profile endp
 from fastapi import APIRouter, Depends, HTTPException, status, Header
 from sqlalchemy.orm import Session
 from typing import Optional
+import jwt
 
 from db.session import get_session
 from db.models import User
@@ -65,7 +66,7 @@ def login(
             headers={"WWW-Authenticate": "Bearer"}
         )
 
-    tokens = AuthService.issue_tokens(user)
+    tokens = AuthService.issue_tokens(user, session=session)
     return tokens
 
 
@@ -82,7 +83,7 @@ def refresh_token(
     try:
         tokens = AuthService.refresh_access_token(session, req.refresh_token)
         return tokens
-    except ValueError as e:
+    except (ValueError, jwt.PyJWTError) as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
 

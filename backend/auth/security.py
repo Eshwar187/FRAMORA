@@ -14,10 +14,16 @@ from passlib.context import CryptContext
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
 # JWT configuration
-JWT_SECRET_KEY = os.getenv(
-    "JWT_SECRET_KEY",
-    "framora-production-super-secret-cryptographic-signing-key-minimum-32-bytes"
-)
+def get_jwt_secret_key() -> str:
+    try:
+        from config import settings
+        return settings.JWT_SECRET_KEY
+    except Exception:
+        return os.getenv(
+            "JWT_SECRET_KEY",
+            "framora-production-super-secret-cryptographic-signing-key-minimum-32-bytes"
+        )
+
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
@@ -54,7 +60,7 @@ def create_token(
     if additional_claims:
         payload.update(additional_claims)
 
-    encoded = jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+    encoded = jwt.encode(payload, get_jwt_secret_key(), algorithm=JWT_ALGORITHM)
     return {
         "token": encoded,
         "jti": jti,
@@ -74,14 +80,18 @@ def create_access_token(user_id: str, is_superuser: bool = False) -> Dict[str, A
     )
 
 
-def create_refresh_token(user_id: str) -> Dict[str, Any]:
-    """Generates a long-lived refresh token (default 7 days)."""
+def create_refresh_token(user_id: str, family_id: Optional[str] = None) -> Dict[str, Any]:
+    """Generates a long-lived refresh token (default 7 days) tied to a token family."""
     delta = timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-    return create_token(
+    family = family_id or str(uuid.uuid4())
+    res = create_token(
         subject=user_id,
         token_type="refresh",
-        expires_delta=delta
+        expires_delta=delta,
+        additional_claims={"family_id": family}
     )
+    res["family_id"] = family
+    return res
 
 
 def decode_token(token: str) -> Dict[str, Any]:
@@ -91,7 +101,7 @@ def decode_token(token: str) -> Dict[str, Any]:
     """
     return jwt.decode(
         token,
-        JWT_SECRET_KEY,
+        get_jwt_secret_key(),
         algorithms=[JWT_ALGORITHM],
         options={"require": ["exp", "iat", "sub", "jti", "type"]}
     )
