@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 import jwt
 
+from config import settings
 from db.session import get_session
 from db.models import User
 from auth.schemas import (
@@ -17,7 +18,12 @@ from auth.schemas import (
     RefreshTokenRequest,
     LogoutRequest,
     UserResponse,
-    MessageResponse
+    MessageResponse,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    ValidateResetTokenRequest,
+    ValidateResetTokenResponse,
+    ResetPasswordRequest
 )
 from auth.service import AuthService
 from auth.dependencies import get_current_user
@@ -136,3 +142,68 @@ def get_current_user_profile(
         updated_at=current_user.updated_at
     )
     return resp
+
+
+@auth_router.post(
+    "/forgot-password",
+    response_model=ForgotPasswordResponse,
+    summary="Request a password reset link"
+)
+def forgot_password(
+    req: ForgotPasswordRequest,
+    session: Session = Depends(get_session)
+):
+    """
+    Initiates password recovery for an account.
+    Returns a generic message to prevent email enumeration.
+    In development environments, returns dev_reset_token for ease of local testing.
+    """
+    user = AuthService.get_user_by_email(session, req.email)
+    dev_token = None
+    if user and user.is_active:
+        token = AuthService.create_password_reset_token(user)
+        # Development mode delivery: return token in response only when not in production
+        if not settings.is_production:
+            dev_token = token
+
+    return ForgotPasswordResponse(
+        message="If an account with that email exists, password reset instructions have been dispatched.",
+        dev_reset_token=dev_token
+    )
+
+
+@auth_router.post(
+    "/validate-reset-token",
+    response_model=ValidateResetTokenResponse,
+    summary="Verify if a password reset token is valid"
+)
+def validate_reset_token(
+    req: ValidateResetTokenRequest,
+    session: Session = Depends(get_session)
+):
+    """Validates the signature, expiration, and revocation status of a reset token."""
+    is_valid, user, msg = AuthService.validate_password_reset_token(session, req.token)
+    return ValidateResetTokenResponse(
+        valid=is_valid,
+        email=user.email if user else None,
+        message=msg
+    )
+
+
+@auth_router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    summary="Set a new password using a reset token"
+)
+def reset_password(
+    req: ResetPasswordRequest,
+    session: Session = Depends(get_session)
+):
+    """Updates account password, revokes the reset token, and invalidates active refresh tokens."""
+    try:
+        AuthService.reset_password_with_token(session, req.token, req.new_password)
+        return MessageResponse(
+            message="Your password has been successfully reset. You may now sign in with your new credentials."
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

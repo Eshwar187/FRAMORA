@@ -51,3 +51,28 @@ class UserResponse(BaseModel):
 class MessageResponse(BaseModel):
     message: str
     status: str = "success"
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr = Field(..., description="Email address associated with the account")
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str
+    status: str = "success"
+    dev_reset_token: Optional[str] = Field(None, description="Reset token provided only in non-production environments for local development and testing")
+
+
+class ValidateResetTokenRequest(BaseModel):
+    token: str = Field(..., description="Password reset token to validate")
+
+
+class ValidateResetTokenResponse(BaseModel):
+    valid: bool
+    email: Optional[str] = None
+    message: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., description="Valid password reset token")
+    new_password: str = Field(..., min_length=8, max_length=128, description="New password with minimum 8 characters")

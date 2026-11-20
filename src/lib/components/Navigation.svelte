@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { BRAND } from '$lib/config/brand';
 	import Logo from './Logo.svelte';
-	import { ArrowUpRight, Menu, X, ChevronDown, Layers, Sparkles, Film, Type, Download, UploadCloud, Cpu } from 'lucide-svelte';
+	import { ArrowUpRight, Menu, X, ChevronDown, Layers, Sparkles, Film, Type, Download, UploadCloud, Cpu, LogOut, HardDrive, User as UserIcon } from 'lucide-svelte';
 	import { system } from '$lib/stores/systemStore.svelte';
+	import { auth } from '$lib/stores/authStore.svelte';
 	import HardwareModal from '$lib/components/system/HardwareModal.svelte';
 
 	let mobileMenuOpen = $state(false);
 	let studiosDropdownOpen = $state(false);
+	let userMenuOpen = $state(false);
 	let timecode = $state('00:00:00:00');
 
 	// Real-time micro timecode counter for studio atmosphere
@@ -144,10 +146,72 @@
 				<span class="hw-text">{system.encoderLabel}</span>
 			</button>
 
-			<a href="/editor" class="btn-primary open-editor-btn" onclick={closeStudios}>
-				<span>Open Editor</span>
-				<ArrowUpRight size={16} strokeWidth={2.4} />
-			</a>
+			{#if auth.isAuthenticated}
+				<div
+					class="user-menu-wrapper"
+					role="group"
+					aria-label="User Account Menu"
+					onmouseenter={() => (userMenuOpen = true)}
+					onmouseleave={() => (userMenuOpen = false)}
+				>
+					<button
+						type="button"
+						class="user-badge-btn"
+						onclick={() => (userMenuOpen = !userMenuOpen)}
+						aria-expanded={userMenuOpen}
+						aria-haspopup="true"
+					>
+						<span class="user-avatar">{auth.userInitials}</span>
+						<span class="user-meta-name">{auth.user?.full_name || auth.user?.email.split('@')[0]}</span>
+						<span class="chevron-icon-wrapper" class:rotated={userMenuOpen}>
+							<ChevronDown size={13} />
+						</span>
+					</button>
+
+					{#if userMenuOpen}
+						<div class="user-popover" role="menu">
+							<div class="user-popover-header">
+								<span class="user-full-email">{auth.user?.email}</span>
+								<div class="quota-row">
+									<HardDrive size={12} class="quota-icon" />
+									<span class="quota-text">Storage: {auth.storageUsedFormatted} / {auth.storageQuotaFormatted}</span>
+								</div>
+								<div class="quota-bar-track">
+									<div class="quota-bar-fill" style="width: {Math.min(100, auth.user?.storage_usage_percent || 0)}%;"></div>
+								</div>
+							</div>
+							<div class="user-popover-actions">
+								<a href="/editor" class="user-menu-item" onclick={() => (userMenuOpen = false)}>
+									<Film size={14} />
+									<span>Editor Studio</span>
+								</a>
+								<button
+									type="button"
+									class="user-menu-item logout-btn"
+									onclick={() => { userMenuOpen = false; auth.logout(); }}
+								>
+									<LogOut size={14} />
+									<span>Sign Out</span>
+								</button>
+							</div>
+						</div>
+					{/if}
+				</div>
+
+				<a href="/editor" class="btn-primary open-editor-btn" onclick={closeStudios}>
+					<span>Open Editor</span>
+					<ArrowUpRight size={16} strokeWidth={2.4} />
+				</a>
+			{:else}
+				<a href="/login" class="nav-signin-link" onclick={closeStudios}>
+					<span>Sign In</span>
+				</a>
+
+				<a href="/register" class="btn-primary open-editor-btn" onclick={closeStudios}>
+					<span>Create Account</span>
+					<ArrowUpRight size={16} strokeWidth={2.4} />
+				</a>
+			{/if}
 
 			<button
 				type="button"
@@ -217,14 +281,45 @@
 			</div>
 
 			<div class="drawer-footer">
-				<a
-					href="/editor"
-					class="btn-primary drawer-editor-btn"
-					onclick={() => (mobileMenuOpen = false)}
-				>
-					<span>Launch Creative Studio</span>
-					<ArrowUpRight size={16} />
-				</a>
+				{#if auth.isAuthenticated}
+					<div class="drawer-user-info">
+						<span class="drawer-user-email">{auth.user?.email}</span>
+						<button
+							type="button"
+							class="drawer-logout-btn"
+							onclick={() => { mobileMenuOpen = false; auth.logout(); }}
+						>
+							<LogOut size={14} />
+							<span>Sign Out</span>
+						</button>
+					</div>
+					<a
+						href="/editor"
+						class="btn-primary drawer-editor-btn"
+						onclick={() => (mobileMenuOpen = false)}
+					>
+						<span>Open Editor Studio</span>
+						<ArrowUpRight size={16} />
+					</a>
+				{:else}
+					<div class="drawer-auth-buttons">
+						<a
+							href="/login"
+							class="drawer-signin-btn"
+							onclick={() => (mobileMenuOpen = false)}
+						>
+							<span>Sign In</span>
+						</a>
+						<a
+							href="/register"
+							class="btn-primary drawer-editor-btn"
+							onclick={() => (mobileMenuOpen = false)}
+						>
+							<span>Create Studio Account</span>
+							<ArrowUpRight size={16} />
+						</a>
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}
@@ -580,6 +675,169 @@
 		}
 	}
 
+	.nav-signin-link {
+		color: var(--text-secondary);
+		text-decoration: none;
+		font-family: var(--font-mono);
+		font-size: 0.78rem;
+		letter-spacing: 0.06em;
+		padding: 6px 12px;
+		border-radius: var(--radius-xs);
+		transition: color var(--duration-fast);
+	}
+
+	.nav-signin-link:hover {
+		color: var(--color-lime);
+	}
+
+	.user-menu-wrapper {
+		position: relative;
+	}
+
+	.user-badge-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		background: var(--bg-surface);
+		border: 1px solid var(--border-medium);
+		padding: 3px 8px 3px 4px;
+		border-radius: var(--radius-xs);
+		cursor: pointer;
+		transition: border-color var(--duration-fast);
+	}
+
+	.user-badge-btn:hover {
+		border-color: var(--color-lime);
+	}
+
+	.user-avatar {
+		width: 24px;
+		height: 24px;
+		border-radius: 2px;
+		background: var(--bg-surface-elevated);
+		border: 1px solid var(--color-lime);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		font-weight: 700;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.user-meta-name {
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		color: var(--text-primary);
+		max-width: 110px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	:global(.user-chevron) {
+		color: var(--text-muted);
+		transition: transform var(--duration-fast);
+	}
+
+	:global(.user-chevron.rotated) {
+		transform: rotate(180deg);
+	}
+
+	.user-popover {
+		position: absolute;
+		top: calc(100% + 8px);
+		right: 0;
+		width: 230px;
+		background: var(--bg-surface-elevated);
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-xs);
+		box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7);
+		z-index: 1001;
+		overflow: hidden;
+		animation: popover-fade 0.18s ease-out;
+	}
+
+	.user-popover-header {
+		padding: var(--space-3) var(--space-4);
+		border-bottom: 1px solid var(--border-subtle);
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.user-full-email {
+		font-family: var(--font-mono);
+		font-size: 0.7rem;
+		color: var(--text-secondary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.quota-row {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+	}
+
+	:global(.quota-icon) {
+		color: var(--color-lime);
+		flex-shrink: 0;
+	}
+
+	.quota-text {
+		font-family: var(--font-mono);
+		font-size: 0.64rem;
+		color: var(--text-muted);
+	}
+
+	.quota-bar-track {
+		width: 100%;
+		height: 3px;
+		background: var(--bg-surface);
+		border-radius: 1px;
+		overflow: hidden;
+	}
+
+	.quota-bar-fill {
+		height: 100%;
+		background: var(--color-lime);
+	}
+
+	.user-popover-actions {
+		padding: 4px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.user-menu-item {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 10px;
+		border-radius: var(--radius-xs);
+		font-size: 0.78rem;
+		color: var(--text-secondary);
+		background: transparent;
+		border: none;
+		width: 100%;
+		text-align: left;
+		text-decoration: none;
+		cursor: pointer;
+		transition: background var(--duration-fast), color var(--duration-fast);
+	}
+
+	.user-menu-item:hover {
+		background: var(--bg-surface);
+		color: var(--text-primary);
+	}
+
+	.user-menu-item.logout-btn:hover {
+		color: #ef4444;
+	}
+
 	.open-editor-btn {
 		font-size: 0.82rem;
 		padding: 0.45rem 1rem;
@@ -748,5 +1006,55 @@
 		justify-content: center;
 		gap: 0.5rem;
 		font-size: 0.85rem;
+	}
+
+	.drawer-user-info {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.5rem 0;
+		margin-bottom: 0.5rem;
+		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.drawer-user-email {
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		color: var(--text-secondary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.drawer-logout-btn {
+		background: transparent;
+		border: 1px solid var(--border-medium);
+		color: #ef4444;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 4px 8px;
+		border-radius: var(--radius-xs);
+		font-size: 0.75rem;
+		cursor: pointer;
+	}
+
+	.drawer-auth-buttons {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	.drawer-signin-btn {
+		width: 100%;
+		padding: 0.7rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid var(--border-medium);
+		color: var(--text-primary);
+		text-decoration: none;
+		border-radius: var(--radius-xs);
+		font-size: 0.85rem;
+		font-family: var(--font-mono);
 	}
 </style>

@@ -4,7 +4,7 @@ Manages user accounts, credential verification, token lifecycles, and storage qu
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional, Tuple, Dict, Any
 from sqlalchemy.orm import Session, object_session
 from sqlalchemy import select, and_, update, or_
@@ -314,3 +314,83 @@ class AuthService:
         if user:
             user.used_storage_bytes = max(0, user.used_storage_bytes - freed_bytes)
             session.commit()
+
+    @staticmethod
+    def create_password_reset_token(user: User) -> str:
+        """Generates a secure, 15-minute password reset JWT."""
+        from auth.security import create_token
+        res = create_token(
+            subject=user.id,
+            token_type="password_reset",
+            expires_delta=timedelta(minutes=15),
+            additional_claims={"email": user.email}
+        )
+        return res["token"]
+
+    @staticmethod
+    def validate_password_reset_token(session: Session, token_str: str) -> Tuple[bool, Optional[User], str]:
+        """
+        Validates a password reset token.
+        Returns (is_valid, user_or_none, message).
+        """
+        try:
+            payload = decode_token(token_str)
+        except Exception:
+            return False, None, "The password reset link is invalid or has expired."
+
+        if payload.get("type") != "password_reset":
+            return False, None, "Invalid token type."
+
+        jti = payload.get("jti")
+        if not jti or AuthService.is_token_revoked(session, jti):
+            return False, None, "This password reset link has already been used or revoked."
+
+        user_id = payload.get("sub")
+        if not user_id:
+            return False, None, "Invalid token subject."
+
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user or not user.is_active:
+            return False, None, "Account is disabled or does not exist."
+
+        return True, user, "Token is valid."
+
+    @staticmethod
+    def reset_password_with_token(session: Session, token_str: str, new_password: str) -> User:
+        """
+        Resets user password using a verified reset token.
+        Revokes the reset token and all active refresh tokens for the user.
+        """
+        is_valid, user, msg = AuthService.validate_password_reset_token(session, token_str)
+        if not is_valid or not user:
+            raise ValueError(msg)
+
+        if len(new_password) < 8:
+            raise ValueError("Password must be at least 8 characters long.")
+
+        # Update password
+        user.hashed_password = hash_password(new_password)
+        user.updated_at = datetime.now(timezone.utc)
+
+        # Revoke the reset token
+        payload = decode_token(token_str)
+        jti = payload.get("jti")
+        if jti:
+            rev = TokenRevocation(
+                jti=jti,
+                token_type="password_reset",
+                user_id=user.id,
+                expires_at=datetime.fromtimestamp(payload.get("exp", 0), tz=timezone.utc)
+            )
+            session.add(rev)
+
+        # Invalidate all active refresh tokens for this user
+        session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user.id)
+            .values(is_revoked=True)
+        )
+
+        session.commit()
+        session.refresh(user)
+        return user

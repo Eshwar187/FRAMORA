@@ -1,0 +1,20 @@
+import { redirect, type Handle } from '@sveltejs/kit';
+
+const PROTECTED_PREFIXES = ['/editor', '/review', '/captions', '/export', '/ingest'];
+
+export const handle: Handle = async ({ event, resolve }) => {
+	const pathname = event.url.pathname;
+	const isProtectedRoute = PROTECTED_PREFIXES.some(
+		(prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+	);
+
+	if (isProtectedRoute) {
+		const refreshToken = event.cookies.get('framora_refresh_token');
+		if (!refreshToken) {
+			const redirectTarget = encodeURIComponent(pathname + event.url.search);
+			throw redirect(303, `/login?redirect=${redirectTarget}`);
+		}
+	}
+
+	return await resolve(event);
+};
