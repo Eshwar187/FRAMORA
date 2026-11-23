@@ -171,18 +171,15 @@
 
 						<div class="dropdown-divider"></div>
 
-						<button
-							type="button"
+						<a
+							href="/settings"
 							class="dropdown-item"
-							onclick={() => {
-								closeUserMenu();
-								workspace.openSettingsModal();
-							}}
+							onclick={closeUserMenu}
 							role="menuitem"
 						>
 							<Settings size={15} />
 							<span>Studio Settings</span>
-						</button>
+						</a>
 
 						<button
 							type="button"

@@ -53,6 +53,9 @@ class User(Base):
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     storage_quota_bytes: Mapped[int] = mapped_column(BigInteger, default=5368709120, nullable=False)  # 5 GB
     used_storage_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    preferences_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=dict)
+    password_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 

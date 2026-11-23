@@ -5,8 +5,19 @@ import type {
 	LoginResponse,
 	ForgotPasswordResponse,
 	ValidateResetTokenResponse,
-	ResetPasswordRequest
+	ResetPasswordRequest,
+	UserPreferences,
+	AccountSecurityInfo,
+	AuthoritativeStorage,
+	UpdateProfilePayload,
+	ChangePasswordPayload,
+	DeleteAccountPayload
 } from '$lib/types/auth';
+
+const API_BASE =
+	typeof window !== 'undefined' && window.location.hostname === 'localhost'
+		? 'http://localhost:8000'
+		: 'http://localhost:8000';
 
 /**
  * Authentication Client
@@ -144,6 +155,162 @@ export class AuthClient {
 		const data = await res.json();
 		if (!res.ok) {
 			throw new Error(data.detail || data.message || 'Failed to reset password.');
+		}
+		return data;
+	}
+
+	/**
+	 * Update creator/studio name and metadata.
+	 */
+	static async updateProfile(payload: UpdateProfilePayload, token?: string | null): Promise<User> {
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/profile`, {
+			method: 'PATCH',
+			headers,
+			body: JSON.stringify(payload)
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Failed to update profile.');
+		}
+		return data;
+	}
+
+	/**
+	 * Change password after verifying current credentials.
+	 */
+	static async changePassword(payload: ChangePasswordPayload, token?: string | null): Promise<{ message: string }> {
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/change-password`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify(payload)
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Password update failed.');
+		}
+		return data;
+	}
+
+	/**
+	 * Revoke all active sessions across devices.
+	 */
+	static async revokeAllSessions(token?: string | null): Promise<{ message: string }> {
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/revoke-all-sessions`, {
+			method: 'POST',
+			headers
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Failed to revoke sessions.');
+		}
+		return data;
+	}
+
+	/**
+	 * Retrieve security metrics and session telemetry.
+	 */
+	static async getSecurityInfo(token?: string | null): Promise<AccountSecurityInfo> {
+		const headers: Record<string, string> = {};
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/security`, {
+			headers
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Failed to retrieve security info.');
+		}
+		return data;
+	}
+
+	/**
+	 * Retrieve persisted preferences merged with defaults.
+	 */
+	static async getPreferences(token?: string | null): Promise<UserPreferences> {
+		const headers: Record<string, string> = {};
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/preferences`, {
+			headers
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Failed to retrieve preferences.');
+		}
+		return data;
+	}
+
+	/**
+	 * Update and persist studio & editor preferences.
+	 */
+	static async updatePreferences(
+		preferences: Partial<UserPreferences>,
+		token?: string | null
+	): Promise<UserPreferences> {
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/preferences`, {
+			method: 'PATCH',
+			headers,
+			body: JSON.stringify({ preferences })
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Failed to update preferences.');
+		}
+		return data;
+	}
+
+	/**
+	 * Fetch authoritative storage usage calculations.
+	 */
+	static async getAuthoritativeStorage(token?: string | null): Promise<AuthoritativeStorage> {
+		const headers: Record<string, string> = {};
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/storage`, {
+			headers
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Failed to retrieve storage metrics.');
+		}
+		return data;
+	}
+
+	/**
+	 * Safely deactivate account and revoke access.
+	 */
+	static async deleteAccount(payload: DeleteAccountPayload, token?: string | null): Promise<{ message: string }> {
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
+		const res = await fetch(`${API_BASE}/api/auth/account/delete`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify(payload)
+		});
+
+		const data = await res.json();
+		if (!res.ok) {
+			throw new Error(data.detail || data.message || 'Failed to deactivate account.');
 		}
 		return data;
 	}

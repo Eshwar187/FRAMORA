@@ -1,9 +1,22 @@
 import { AuthClient } from '$lib/api/authClient';
-import type { User, LoginRequest, RegisterRequest } from '$lib/types/auth';
+import type {
+	User,
+	LoginRequest,
+	RegisterRequest,
+	UserPreferences,
+	AccountSecurityInfo,
+	AuthoritativeStorage,
+	UpdateProfilePayload,
+	ChangePasswordPayload,
+	DeleteAccountPayload
+} from '$lib/types/auth';
 
 class AuthStore {
 	user = $state<User | null>(null);
 	accessToken = $state<string | null>(null);
+	preferences = $state<UserPreferences | null>(null);
+	security = $state<AccountSecurityInfo | null>(null);
+	storageMetrics = $state<AuthoritativeStorage | null>(null);
 	isLoading = $state(true);
 	isInitialized = $state(false);
 	error = $state<string | null>(null);
@@ -50,6 +63,9 @@ class AuthStore {
 			const session = await AuthClient.getSession();
 			this.user = session.user;
 			this.accessToken = session.access_token;
+			if (this.user) {
+				this.loadPreferences().catch(() => {});
+			}
 		} catch (err: any) {
 			this.user = null;
 			this.accessToken = null;
@@ -71,6 +87,9 @@ class AuthStore {
 			const response = await AuthClient.login(credentials);
 			this.accessToken = response.access_token;
 			this.user = response.user || null;
+			if (this.user) {
+				this.loadPreferences().catch(() => {});
+			}
 		} catch (err: any) {
 			this.error = err?.message || 'Invalid email or password.';
 			throw err;
@@ -145,6 +164,105 @@ class AuthStore {
 
 	clearError(): void {
 		this.error = null;
+	}
+
+	/**
+	 * Fetch and cache user preferences.
+	 */
+	async loadPreferences(): Promise<UserPreferences | null> {
+		try {
+			const token = await this.getValidAccessToken();
+			const prefs = await AuthClient.getPreferences(token);
+			this.preferences = prefs;
+			return prefs;
+		} catch (err: any) {
+			console.error('Failed to load user preferences:', err);
+			return null;
+		}
+	}
+
+	/**
+	 * Persist updated preferences and update local state.
+	 */
+	async savePreferences(partial: Partial<UserPreferences>): Promise<UserPreferences> {
+		const token = await this.getValidAccessToken();
+		const updated = await AuthClient.updatePreferences(partial, token);
+		this.preferences = updated;
+		return updated;
+	}
+
+	/**
+	 * Fetch security information and session counts.
+	 */
+	async loadSecurityInfo(): Promise<AccountSecurityInfo | null> {
+		try {
+			const token = await this.getValidAccessToken();
+			const sec = await AuthClient.getSecurityInfo(token);
+			this.security = sec;
+			return sec;
+		} catch (err: any) {
+			console.error('Failed to load security info:', err);
+			return null;
+		}
+	}
+
+	/**
+	 * Fetch authoritative storage utilization calculations.
+	 */
+	async loadAuthoritativeStorage(): Promise<AuthoritativeStorage | null> {
+		try {
+			const token = await this.getValidAccessToken();
+			const storage = await AuthClient.getAuthoritativeStorage(token);
+			this.storageMetrics = storage;
+			if (this.user) {
+				this.user.used_storage_bytes = storage.total_used_bytes;
+				this.user.storage_quota_bytes = storage.total_quota_bytes;
+				this.user.storage_usage_percent = storage.percent_used;
+			}
+			return storage;
+		} catch (err: any) {
+			console.error('Failed to load authoritative storage:', err);
+			return null;
+		}
+	}
+
+	/**
+	 * Update profile creator name and metadata.
+	 */
+	async updateProfile(payload: UpdateProfilePayload): Promise<User> {
+		const token = await this.getValidAccessToken();
+		const updatedUser = await AuthClient.updateProfile(payload, token);
+		this.user = updatedUser;
+		return updatedUser;
+	}
+
+	/**
+	 * Change password after verifying current credentials.
+	 */
+	async changePassword(payload: ChangePasswordPayload): Promise<string> {
+		const token = await this.getValidAccessToken();
+		const res = await AuthClient.changePassword(payload, token);
+		return res.message;
+	}
+
+	/**
+	 * Revoke all active sessions across devices.
+	 */
+	async revokeAllSessions(): Promise<string> {
+		const token = await this.getValidAccessToken();
+		const res = await AuthClient.revokeAllSessions(token);
+		await this.loadSecurityInfo();
+		return res.message;
+	}
+
+	/**
+	 * Deactivate account with password verification and phrase confirmation.
+	 */
+	async deleteAccount(payload: DeleteAccountPayload): Promise<string> {
+		const token = await this.getValidAccessToken();
+		const res = await AuthClient.deleteAccount(payload, token);
+		await this.logout();
+		return res.message;
 	}
 }
 

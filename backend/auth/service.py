@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Tuple, Dict, Any
 from sqlalchemy.orm import Session, object_session
-from sqlalchemy import select, and_, update, or_
+from sqlalchemy import select, and_, update, or_, func
 
 from db.models import User, TokenRevocation, RefreshToken
 from auth.security import (
@@ -394,3 +394,240 @@ class AuthService:
         session.commit()
         session.refresh(user)
         return user
+
+    @staticmethod
+    def update_profile(
+        session: Session,
+        user_id: str,
+        full_name: Optional[str] = None,
+        bio: Optional[str] = None,
+        studio_handle: Optional[str] = None
+    ) -> User:
+        """Updates user profile information."""
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user or not user.is_active:
+            raise ValueError("User not found or account is deactivated.")
+
+        if full_name is not None:
+            user.full_name = full_name.strip() if full_name.strip() else None
+
+        # Update metadata in preferences_json
+        current_prefs = dict(user.preferences_json or {})
+        if bio is not None:
+            current_prefs["bio"] = bio.strip()
+        if studio_handle is not None:
+            current_prefs["studio_handle"] = studio_handle.strip().lower()
+        user.preferences_json = current_prefs
+        user.updated_at = datetime.now(timezone.utc)
+
+        session.commit()
+        session.refresh(user)
+        return user
+
+    @staticmethod
+    def change_password(
+        session: Session,
+        user_id: str,
+        current_password: str,
+        new_password: str
+    ) -> User:
+        """
+        Changes user password after verifying current credentials.
+        Revokes all existing refresh tokens for security.
+        """
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user or not user.is_active:
+            raise ValueError("User not found or account is deactivated.")
+
+        if not verify_password(current_password, user.hashed_password):
+            raise ValueError("Current password verification failed.")
+
+        if len(new_password) < 8:
+            raise ValueError("New password must be at least 8 characters long.")
+
+        if current_password == new_password:
+            raise ValueError("New password must be distinct from current password.")
+
+        now = datetime.now(timezone.utc)
+        user.hashed_password = hash_password(new_password)
+        user.password_changed_at = now
+        user.updated_at = now
+
+        # Invalidate all active refresh tokens for this user
+        session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user.id)
+            .values(is_revoked=True)
+        )
+
+        session.commit()
+        session.refresh(user)
+        return user
+
+    @staticmethod
+    def revoke_all_user_sessions(session: Session, user_id: str) -> bool:
+        """
+        Revokes all active refresh tokens for the user and records
+        revocations to blocklist.
+        """
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user:
+            raise ValueError("User not found.")
+
+        now = datetime.now(timezone.utc)
+        active_tokens = session.execute(
+            select(RefreshToken).where(
+                and_(
+                    RefreshToken.user_id == user_id,
+                    RefreshToken.is_revoked == False
+                )
+            )
+        ).scalars().all()
+
+        for tok in active_tokens:
+            tok.is_revoked = True
+            session.add(
+                TokenRevocation(
+                    jti=tok.jti,
+                    token_type="refresh",
+                    user_id=user_id,
+                    expires_at=tok.expires_at,
+                    revoked_at=now
+                )
+            )
+
+        session.commit()
+        return True
+
+    @staticmethod
+    def get_security_summary(session: Session, user_id: str) -> Dict[str, Any]:
+        """Provides security metadata including session counts and password change records."""
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user:
+            raise ValueError("User not found.")
+
+        now = datetime.now(timezone.utc)
+        active_count = session.execute(
+            select(func.count(RefreshToken.id)).where(
+                and_(
+                    RefreshToken.user_id == user_id,
+                    RefreshToken.is_revoked == False,
+                    RefreshToken.expires_at > now
+                )
+            )
+        ).scalar() or 0
+
+        # At least 1 active session since the user is authenticated making this request
+        active_count = max(1, active_count)
+
+        return {
+            "password_last_changed": user.password_changed_at,
+            "active_sessions_count": active_count,
+            "created_at": user.created_at,
+            "two_factor_recommended": True,
+            "security_standard": "Argon2id + Single-Use Refresh Token Family Rotation"
+        }
+
+    @staticmethod
+    def get_user_preferences(session: Session, user_id: str) -> Dict[str, Any]:
+        """Retrieves persisted user preferences merged with studio defaults."""
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user:
+            raise ValueError("User not found.")
+
+        defaults = {
+            "default_aspect_ratio": "16:9",
+            "default_fps": 30,
+            "preferred_preview_quality": "720p",
+            "default_export_preset": "h264_high",
+            "snap_to_grid": True,
+            "auto_save_interval_sec": 30
+        }
+
+        if user.preferences_json and isinstance(user.preferences_json, dict):
+            defaults.update(user.preferences_json)
+
+        return defaults
+
+    @staticmethod
+    def update_user_preferences(session: Session, user_id: str, new_preferences: Dict[str, Any]) -> Dict[str, Any]:
+        """Updates and persists user preferences in database."""
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user or not user.is_active:
+            raise ValueError("User not found or account is deactivated.")
+
+        current = AuthService.get_user_preferences(session, user_id)
+        current.update(new_preferences)
+        user.preferences_json = current
+        user.updated_at = datetime.now(timezone.utc)
+
+        session.commit()
+        session.refresh(user)
+        return current
+
+    @staticmethod
+    def get_authoritative_storage(session: Session, user_id: str) -> Dict[str, Any]:
+        """Returns authoritative storage quota and usage breakdown."""
+        from db.repository import MediaAssetRepository
+        metrics = MediaAssetRepository.get_user_storage_metrics(session, user_id)
+        return {
+            "total_quota_bytes": metrics["quota_bytes"],
+            "quota_bytes": metrics["quota_bytes"],
+            "used_asset_bytes": metrics["asset_storage_bytes"],
+            "asset_storage_bytes": metrics["asset_storage_bytes"],
+            "used_render_bytes": metrics["render_storage_bytes"],
+            "render_storage_bytes": metrics["render_storage_bytes"],
+            "total_used_bytes": metrics["total_used_bytes"],
+            "available_bytes": metrics["available_bytes"],
+            "percent_used": metrics["usage_percent"],
+            "usage_percent": metrics["usage_percent"],
+            "asset_count": metrics["asset_count"],
+            "render_count": metrics["render_count"]
+        }
+
+    @staticmethod
+    def deactivate_user_account(
+        session: Session,
+        user_id: str,
+        current_password: str,
+        confirmation_text: str
+    ) -> bool:
+        """
+        Safely deactivates user account, terminates all active sessions,
+        and marks associated projects as deleted.
+        """
+        user = AuthService.get_user_by_id(session, user_id)
+        if not user:
+            raise ValueError("User not found.")
+
+        if not verify_password(current_password, user.hashed_password):
+            raise ValueError("Incorrect password provided for account deactivation.")
+
+        if confirmation_text.strip() != "DELETE MY STUDIO ACCOUNT":
+            raise ValueError("Confirmation text must exactly match 'DELETE MY STUDIO ACCOUNT'.")
+
+        now = datetime.now(timezone.utc)
+        user.is_active = False
+        user.deleted_at = now
+        user.updated_at = now
+
+        # Invalidate all active refresh tokens
+        session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user.id)
+            .values(is_revoked=True)
+        )
+
+        # Soft-delete user projects to preserve foreign key integrity
+        try:
+            from db.models import Project
+            session.execute(
+                update(Project)
+                .where(Project.user_id == user.id)
+                .values(deleted_at=now)
+            )
+        except Exception:
+            pass
+
+        session.commit()
+        return True

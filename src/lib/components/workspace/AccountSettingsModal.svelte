@@ -118,6 +118,14 @@
 		</div>
 
 		<div class="modal-footer">
+			<a
+				href="/settings"
+				class="manage-settings-btn"
+				onclick={() => workspace.closeSettingsModal()}
+			>
+				<span>Open Full Studio Settings</span>
+			</a>
+
 			<button
 				type="button"
 				class="logout-action-btn"
@@ -125,15 +133,7 @@
 				disabled={isLoggingOut}
 			>
 				<LogOut size={15} />
-				<span>{isLoggingOut ? 'Signing out…' : 'Sign Out of Studio'}</span>
-			</button>
-
-			<button
-				type="button"
-				class="done-btn"
-				onclick={() => workspace.closeSettingsModal()}
-			>
-				Done
+				<span>{isLoggingOut ? 'Signing out…' : 'Sign Out'}</span>
 			</button>
 		</div>
 	</div>
@@ -358,9 +358,12 @@
 		background: rgba(239, 68, 68, 0.1);
 	}
 
-	.done-btn {
+	.manage-settings-btn {
+		display: inline-flex;
+		align-items: center;
 		background: var(--color-lime);
 		color: #050507;
+		text-decoration: none;
 		border: none;
 		padding: 8px 18px;
 		border-radius: 6px;
@@ -371,7 +374,7 @@
 		transition: background 150ms;
 	}
 
-	.done-btn:hover {
+	.manage-settings-btn:hover {
 		background: var(--color-lime-hover);
 	}
 </style>

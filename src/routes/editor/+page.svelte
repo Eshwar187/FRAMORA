@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { auth } from '$lib/stores/authStore.svelte';
 	import { tour } from '$lib/stores/tourStore.svelte';
 	import { BRAND } from '$lib/config/brand';
 	import EditorHeader from '$lib/components/editor/EditorHeader.svelte';
@@ -36,6 +37,9 @@
 	// Initialize Phase 2C backend synchronization & WebSocket
 	$effect(() => {
 		editor.initOrConnectBackendProject();
+		if (auth.preferences) {
+			editor.applyPreferences(auth.preferences);
+		}
 		return () => {
 			editor.disconnectWebSocket();
 		};

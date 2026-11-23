@@ -88,6 +88,30 @@ class EditorState {
 		this.previewQuality = quality;
 	}
 
+	applyPreferences(prefs?: {
+		snap_to_grid?: boolean;
+		preferred_preview_quality?: string;
+		default_aspect_ratio?: string;
+		default_fps?: number;
+	} | null) {
+		if (!prefs) return;
+		if (prefs.snap_to_grid !== undefined) {
+			this.isSnappingEnabled = Boolean(prefs.snap_to_grid);
+		}
+		if (prefs.preferred_preview_quality) {
+			const q = prefs.preferred_preview_quality;
+			if (q === '1080p') this.previewQuality = 'full';
+			else if (q === '720p') this.previewQuality = 'half';
+			else if (q === '540p' || q === '360p') this.previewQuality = 'quarter';
+		}
+		if (prefs.default_aspect_ratio) {
+			this.framing.aspectRatio = prefs.default_aspect_ratio as AspectRatioType;
+		}
+		if (prefs.default_fps) {
+			this.exportSettings.fps = Number(prefs.default_fps) === 60 ? 60 : 30;
+		}
+	}
+
 	// Canonical Phase 2 PostgreSQL Backend Linkage
 	backendProjectId = $state<string | null>(null);
 	backendSequenceId = $state<string | null>(null);

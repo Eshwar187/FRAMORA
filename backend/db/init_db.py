@@ -82,6 +82,17 @@ def init_database():
                 if cols and "user_id" not in cols:
                     conn.execute(sa.text(f"ALTER TABLE {table_name} ADD COLUMN user_id VARCHAR(36);"))
 
+            # Check and add Phase 2I.5 columns to users table
+            c_users = conn.execute(sa.text("PRAGMA table_info(users);"))
+            user_cols = {row[1] for row in c_users.fetchall()}
+            if user_cols:
+                if "preferences_json" not in user_cols:
+                    conn.execute(sa.text("ALTER TABLE users ADD COLUMN preferences_json JSON;"))
+                if "password_changed_at" not in user_cols:
+                    conn.execute(sa.text("ALTER TABLE users ADD COLUMN password_changed_at DATETIME;"))
+                if "deleted_at" not in user_cols:
+                    conn.execute(sa.text("ALTER TABLE users ADD COLUMN deleted_at DATETIME;"))
+
             conn.commit()
     except Exception as e:
         pass

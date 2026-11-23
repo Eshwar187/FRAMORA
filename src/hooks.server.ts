@@ -1,6 +1,6 @@
 import { redirect, type Handle } from '@sveltejs/kit';
 
-const PROTECTED_PREFIXES = ['/workspace', '/editor', '/review', '/captions', '/export', '/exports', '/media', '/ingest'];
+const PROTECTED_PREFIXES = ['/workspace', '/editor', '/review', '/captions', '/export', '/exports', '/media', '/ingest', '/settings'];
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const pathname = event.url.pathname;

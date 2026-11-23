@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { auth } from '$lib/stores/authStore.svelte';
 	import { workspace } from '$lib/stores/workspaceStore.svelte';
 	import {
 		X,
@@ -11,8 +12,12 @@
 	} from 'lucide-svelte';
 
 	let title = $state('Master Short');
-	let selectedFormat = $state<'9:16' | '16:9' | '1:1'>('9:16');
-	let fps = $state<30 | 60>(30);
+	let selectedFormat = $state<'9:16' | '16:9' | '1:1'>(
+		(auth.preferences?.default_aspect_ratio as any) === '9:16' || (auth.preferences?.default_aspect_ratio as any) === '1:1'
+			? (auth.preferences?.default_aspect_ratio as any)
+			: '16:9'
+	);
+	let fps = $state<30 | 60>(auth.preferences?.default_fps === 60 ? 60 : 30);
 	let isSubmitting = $state(false);
 	let errorMessage = $state<string | null>(null);
 
