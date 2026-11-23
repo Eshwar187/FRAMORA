@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
 	import type { AspectRatioType, CaptionAnimationPreset } from '$lib/types/editor';
+	import { formatDuration } from '$lib/utils/audioWaveform';
 	import { 
 		Crop, Type, Sliders, Volume2, Download, 
-		Layers, Sparkles, Check, Flame, Palette, MoveVertical, ExternalLink
+		Layers, Sparkles, Check, Flame, Palette, MoveVertical, ExternalLink,
+		Scissors, Trash2, Film, Clock, X
 	} from 'lucide-svelte';
 	import CaptionInspectorPanel from '$lib/components/captions/CaptionInspectorPanel.svelte';
 
@@ -13,6 +15,13 @@
 
 	let { onTriggerExport }: Props = $props();
 
+	let activeClip = $derived(editor.selectedClip);
+
+	let canSplitActiveClip = $derived.by(() => {
+		if (!activeClip) return false;
+		return editor.currentTime > activeClip.timelineStart + 0.15 && editor.currentTime < activeClip.timelineEnd - 0.15;
+	});
+
 	let selectedSegment = $derived(
 		editor.captionSegments.find(s => s.id === editor.selectedSegmentId) || editor.captionSegments[0]
 	);
@@ -21,6 +30,19 @@
 <aside class="inspector-panel" aria-label="Contextual Inspector" data-tour="inspector">
 	<!-- Tab Bar -->
 	<div class="inspector-tabs-header" role="tablist">
+		<button
+			type="button"
+			class="tab-btn"
+			class:active={editor.activeInspectorTab === 'clip'}
+			onclick={() => (editor.activeInspectorTab = 'clip')}
+			role="tab"
+			aria-selected={editor.activeInspectorTab === 'clip'}
+			title="Selected Clip Parameters"
+		>
+			<Sliders size={13} />
+			<span>CLIP</span>
+		</button>
+
 		<button
 			type="button"
 			class="tab-btn"
@@ -69,6 +91,152 @@
 			<span>EXPORT</span>
 		</button>
 	</div>
+
+	<!-- Tab 0: Context-Sensitive Clip Inspector -->
+	{#if editor.activeInspectorTab === 'clip'}
+		<div class="inspector-content">
+			{#if activeClip}
+				<!-- Clip Identity Group -->
+				<div class="section-group">
+					<div class="clip-header-badge-row">
+						<span class="track-badge track-{activeClip.trackId}">
+							{activeClip.trackId === 'v1' ? 'V1 VIDEO' : activeClip.trackId === 'a1' ? 'A1 AUDIO' : 'CC CAPTION'}
+						</span>
+						<button
+							type="button"
+							class="deselect-btn"
+							onclick={() => editor.selectClip(null)}
+							title="Deselect Clip"
+						>
+							<X size={12} />
+							<span>Deselect</span>
+						</button>
+					</div>
+
+					<div class="clip-title-display">
+						<Film size={14} class="clip-type-icon" />
+						<span class="clip-title-val">{activeClip.name}</span>
+					</div>
+				</div>
+
+				<!-- Sequence Coordinates Group -->
+				<div class="section-group">
+					<span class="group-title">Timeline Coordinates</span>
+					<div class="coords-grid">
+						<div class="coord-card">
+							<span class="coord-label">Start Time</span>
+							<span class="coord-val">{formatDuration(activeClip.timelineStart)}</span>
+						</div>
+						<div class="coord-card">
+							<span class="coord-label">End Time</span>
+							<span class="coord-val">{formatDuration(activeClip.timelineEnd)}</span>
+						</div>
+						<div class="coord-card full-width">
+							<span class="coord-label">Duration</span>
+							<span class="coord-val highlight">{formatDuration(activeClip.timelineEnd - activeClip.timelineStart)}</span>
+						</div>
+					</div>
+				</div>
+
+				<!-- Source Media Range Group -->
+				<div class="section-group">
+					<span class="group-title">Source Media Range</span>
+					<div class="coords-grid">
+						<div class="coord-card">
+							<span class="coord-label">Source In</span>
+							<span class="coord-val">{formatDuration(activeClip.sourceStart)}</span>
+						</div>
+						<div class="coord-card">
+							<span class="coord-label">Source Out</span>
+							<span class="coord-val">{formatDuration(activeClip.sourceEnd)}</span>
+						</div>
+						<div class="coord-card full-width">
+							<span class="coord-label">Source Master Total</span>
+							<span class="coord-val">{formatDuration(activeClip.sourceDuration)}</span>
+						</div>
+					</div>
+				</div>
+
+				<!-- Audio Gain Volume (for Video and Audio Tracks) -->
+				{#if activeClip.type === 'video' || activeClip.type === 'audio'}
+					<div class="section-group">
+						<div class="label-row">
+							<span class="group-title">Audio Volume Gain</span>
+							<span class="value-readout">{(activeClip.volumeDb || 0) > 0 ? '+' : ''}{(activeClip.volumeDb || 0).toFixed(1)} dB</span>
+						</div>
+						<div class="slider-row">
+							<input
+								type="range"
+								min="-24"
+								max="12"
+								step="0.5"
+								value={activeClip.volumeDb || 0}
+								oninput={(e) => editor.updateClipProperties(activeClip!.id, { volumeDb: parseFloat((e.target as HTMLInputElement).value) })}
+								class="tech-range"
+								aria-label="Audio Volume Gain dB"
+							/>
+							<button
+								type="button"
+								class="mini-action-btn"
+								onclick={() => editor.updateClipProperties(activeClip!.id, { volumeDb: 0 })}
+								title="Reset to 0dB Unity Gain"
+							>
+								0 dB
+							</button>
+						</div>
+					</div>
+				{/if}
+
+				<!-- Caption Text (for CC Tracks) -->
+				{#if activeClip.trackId === 'cc' && activeClip.captionText}
+					<div class="section-group">
+						<span class="group-title">Caption Phrase</span>
+						<div class="caption-phrase-box">
+							<p class="caption-phrase-text">"{activeClip.captionText}"</p>
+							{#if activeClip.words}
+								<span class="caption-words-count">{activeClip.words.length} timed words</span>
+							{/if}
+						</div>
+					</div>
+				{/if}
+
+				<!-- Clip Actions -->
+				<div class="section-group">
+					<span class="group-title">Clip Actions</span>
+					<div class="clip-actions-row">
+						<button
+							type="button"
+							class="clip-action-tool split-action"
+							disabled={!canSplitActiveClip}
+							onclick={() => editor.splitClip(activeClip!.id, editor.currentTime)}
+							title={canSplitActiveClip ? 'Split clip at current playhead position (S)' : 'Playhead must be inside clip to split'}
+						>
+							<Scissors size={13} />
+							<span>Split at Playhead</span>
+						</button>
+						<button
+							type="button"
+							class="clip-action-tool delete-action"
+							onclick={() => editor.deleteClip(activeClip!.id)}
+							title="Delete clip from sequence"
+						>
+							<Trash2 size={13} />
+							<span>Delete Clip</span>
+						</button>
+					</div>
+				</div>
+			{:else}
+				<!-- Empty Clip State -->
+				<div class="empty-clip-inspector">
+					<Film size={32} class="empty-inspector-icon" />
+					<div class="empty-inspector-title">No Clip Selected</div>
+					<p class="empty-inspector-desc">
+						Click any clip on the V1 Video, A1 Audio, or CC Caption timeline tracks to inspect duration, source in/out points, and volume gain.
+					</p>
+				</div>
+			{/if}
+		</div>
+	{/if}
 
 	<!-- Tab 1: Framing & Crop -->
 	{#if editor.activeInspectorTab === 'framing'}
@@ -635,5 +803,220 @@
 		font-size: 0.875rem;
 		padding: 0.75rem;
 		margin-top: 0.5rem;
+	}
+
+	/* Clip Inspector Styles */
+	.clip-header-badge-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 8px;
+	}
+
+	.track-badge {
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 700;
+		padding: 2px 7px;
+		border-radius: var(--radius-xs);
+		letter-spacing: 0.05em;
+	}
+
+	.track-badge.track-v1 {
+		background: rgba(59, 130, 246, 0.15);
+		border: 1px solid rgba(59, 130, 246, 0.4);
+		color: #60a5fa;
+	}
+
+	.track-badge.track-a1 {
+		background: rgba(34, 197, 94, 0.15);
+		border: 1px solid rgba(34, 197, 94, 0.4);
+		color: #4ade80;
+	}
+
+	.track-badge.track-cc {
+		background: rgba(212, 255, 0, 0.12);
+		border: 1px solid rgba(212, 255, 0, 0.35);
+		color: var(--color-lime);
+	}
+
+	.deselect-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		background: transparent;
+		border: none;
+		color: var(--text-dim);
+		font-family: var(--font-sans);
+		font-size: 0.7rem;
+		cursor: pointer;
+		padding: 2px 4px;
+	}
+
+	.deselect-btn:hover {
+		color: var(--text-primary);
+	}
+
+	.clip-title-display {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		background: #0b0b10;
+		border: 1px solid var(--border-subtle);
+		padding: 8px 10px;
+		border-radius: var(--radius-xs);
+	}
+
+	:global(.clip-type-icon) {
+		color: var(--color-lime);
+		flex-shrink: 0;
+	}
+
+	.clip-title-val {
+		font-size: 0.8125rem;
+		font-weight: 600;
+		color: var(--text-primary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.coords-grid {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 6px;
+	}
+
+	.coord-card {
+		background: #09090f;
+		border: 1px solid var(--border-subtle);
+		padding: 6px 8px;
+		border-radius: var(--radius-xs);
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.coord-card.full-width {
+		grid-column: span 2;
+	}
+
+	.coord-label {
+		font-family: var(--font-mono);
+		font-size: 0.5625rem;
+		color: var(--text-dim);
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+
+	.coord-val {
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.coord-val.highlight {
+		color: var(--color-lime);
+		font-weight: 700;
+	}
+
+	.caption-phrase-box {
+		background: #09090f;
+		border: 1px solid var(--border-subtle);
+		padding: 8px 10px;
+		border-radius: var(--radius-xs);
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.caption-phrase-text {
+		font-size: 0.8125rem;
+		color: var(--text-primary);
+		font-style: italic;
+		line-height: 1.4;
+		margin: 0;
+	}
+
+	.caption-words-count {
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		color: var(--color-lime);
+	}
+
+	.clip-actions-row {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.clip-action-tool {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 7px 10px;
+		border-radius: var(--radius-xs);
+		font-family: var(--font-sans);
+		font-size: 0.75rem;
+		font-weight: 600;
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.clip-action-tool.split-action {
+		background: rgba(255, 255, 255, 0.04);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-primary);
+	}
+
+	.clip-action-tool.split-action:hover:not(:disabled) {
+		background: rgba(255, 255, 255, 0.08);
+		border-color: var(--color-lime);
+		color: var(--color-lime);
+	}
+
+	.clip-action-tool.split-action:disabled {
+		opacity: 0.4;
+		cursor: not-allowed;
+	}
+
+	.clip-action-tool.delete-action {
+		background: rgba(239, 68, 68, 0.08);
+		border: 1px solid rgba(239, 68, 68, 0.25);
+		color: #f87171;
+	}
+
+	.clip-action-tool.delete-action:hover {
+		background: rgba(239, 68, 68, 0.16);
+		border-color: #ef4444;
+	}
+
+	.empty-clip-inspector {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		padding: 36px 16px;
+		gap: 12px;
+	}
+
+	:global(.empty-inspector-icon) {
+		color: var(--text-dim);
+	}
+
+	.empty-inspector-title {
+		font-size: 0.875rem;
+		font-weight: 700;
+		color: var(--text-primary);
+	}
+
+	.empty-inspector-desc {
+		font-size: 0.75rem;
+		color: var(--text-dim);
+		line-height: 1.5;
+		margin: 0;
 	}
 </style>

@@ -19,6 +19,10 @@
 	let isExportModalOpen = $state(false);
 
 	function handleGlobalKeyDown(e: KeyboardEvent) {
+		const target = e.target as HTMLElement;
+		if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+			return;
+		}
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
 			if (editor.isAiPanelOpen) {
@@ -56,6 +60,22 @@
 			}, 600);
 			return () => clearTimeout(timer);
 		}
+	});
+
+	// Unsaved changes warning before tab close or navigation
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+			if (editor.syncStatus === 'dirty') {
+				e.preventDefault();
+				e.returnValue = 'You have unsaved timeline changes.';
+				return e.returnValue;
+			}
+		};
+		window.addEventListener('beforeunload', handleBeforeUnload);
+		return () => {
+			window.removeEventListener('beforeunload', handleBeforeUnload);
+		};
 	});
 
 	// Strictly lock window scroll coordinates to (0,0) in editor mode

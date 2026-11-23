@@ -5,11 +5,20 @@
 	import { formatDuration } from '$lib/utils/audioWaveform';
 	import { 
 		FolderOpen, UploadCloud, Film, Flame, Sparkles, 
-		Check, Plus, Clock, Video, X
+		Check, Plus, Clock, Video, X, Search, RefreshCw
 	} from 'lucide-svelte';
 
 	let activeBinTab = $state<'library' | 'highlights'>('library');
 	let importErrorMessage = $state<string | null>(null);
+	let searchQuery = $state('');
+
+	let filteredClips = $derived(
+		editor.libraryClips.filter((c) => {
+			if (!searchQuery.trim()) return true;
+			const q = searchQuery.toLowerCase();
+			return c.name.toLowerCase().includes(q) || (c.isSample && 'demo reel'.includes(q));
+		})
+	);
 
 	async function handleFileImport(e: Event) {
 		const target = e.target as HTMLInputElement;
@@ -61,15 +70,52 @@
 	<!-- Tab 1: Footage & Import Dropzone -->
 	{#if activeBinTab === 'library'}
 		<div class="bin-content">
+			<!-- Search & Filter Bar -->
+			<div class="bin-search-wrap">
+				<Search size={13} class="bin-search-icon" />
+				<input
+					type="text"
+					bind:value={searchQuery}
+					placeholder="Search media by title..."
+					class="bin-search-input"
+					aria-label="Filter media assets"
+				/>
+				{#if searchQuery}
+					<button
+						type="button"
+						class="bin-search-clear"
+						onclick={() => (searchQuery = '')}
+						aria-label="Clear search"
+					>
+						<X size={12} />
+					</button>
+				{/if}
+			</div>
+
 			<!-- Import master button (Launches full pipeline modal) -->
 			<button
 				type="button"
 				class="import-drop-pill"
 				onclick={() => ingest.openModal()}
 			>
-				<UploadCloud size={16} class="upload-icon" />
+				<UploadCloud size={15} class="upload-icon" />
 				<span class="import-text">+ Ingest Master Video</span>
 			</button>
+
+			<!-- Active Background Processing Jobs -->
+			{#if Object.values(editor.activeBackgroundJobs).length > 0}
+				<div class="bin-jobs-section">
+					{#each Object.values(editor.activeBackgroundJobs) as job}
+						<div class="bin-job-card">
+							<RefreshCw size={12} class="spin-icon" />
+							<div class="bin-job-meta">
+								<span class="bin-job-name">{job.job_type}</span>
+								<span class="bin-job-progress">{Math.round(job.progress_percent)}%</span>
+							</div>
+						</div>
+					{/each}
+				</div>
+			{/if}
 
 			{#if importErrorMessage}
 				<div class="bin-error-banner" role="alert">
@@ -86,40 +132,46 @@
 			{/if}
 
 			<!-- Clips list -->
-			<div class="clips-stack">
-				{#each editor.libraryClips as clip}
-					{@const isCurrent = editor.currentClip?.id === clip.id}
-					<button
-						type="button"
-						class="clip-card"
-						class:active={isCurrent}
-						onclick={() => editor.loadClip(clip)}
-					>
-						<div class="clip-thumbnail-box">
-							<Video size={18} class="clip-icon" />
-							<span class="clip-dur-badge">{formatDuration(clip.duration)}</span>
-						</div>
-
-						<div class="clip-info">
-							<div class="clip-name-text" title={clip.name}>{clip.name}</div>
-							<div class="clip-meta-row">
-								<span>{clip.width}×{clip.height}</span>
-								<span>{clip.fps}fps</span>
-								<span>{clip.fileSize}</span>
+			{#if filteredClips.length === 0}
+				<div class="bin-empty-filter">
+					<span class="empty-filter-text">No media matches "{searchQuery}"</span>
+				</div>
+			{:else}
+				<div class="clips-stack">
+					{#each filteredClips as clip}
+						{@const isCurrent = editor.currentClip?.id === clip.id}
+						<button
+							type="button"
+							class="clip-card"
+							class:active={isCurrent}
+							onclick={() => editor.loadClip(clip)}
+						>
+							<div class="clip-thumbnail-box">
+								<Video size={18} class="clip-icon" />
+								<span class="clip-dur-badge">{formatDuration(clip.duration)}</span>
 							</div>
-							{#if clip.isSample}
-								<span class="sample-tag">Studio Demo Reel</span>
+
+							<div class="clip-info">
+								<div class="clip-name-text" title={clip.name}>{clip.name}</div>
+								<div class="clip-meta-row">
+									<span>{clip.width}×{clip.height}</span>
+									<span>{clip.fps}fps</span>
+									<span>{clip.fileSize}</span>
+								</div>
+								{#if clip.isSample}
+									<span class="sample-tag">Studio Demo Reel</span>
+								{/if}
+							</div>
+
+							{#if isCurrent}
+								<div class="active-badge">
+									<Check size={12} />
+								</div>
 							{/if}
-						</div>
-
-						{#if isCurrent}
-							<div class="active-badge">
-								<Check size={12} />
-							</div>
-						{/if}
-					</button>
-				{/each}
-			</div>
+						</button>
+					{/each}
+				</div>
+			{/if}
 		</div>
 
 	<!-- Tab 2: AI Highlights -->
@@ -252,6 +304,101 @@
 		flex-direction: column;
 		gap: 0.75rem;
 		overflow-y: auto;
+	}
+
+	.bin-search-wrap {
+		position: relative;
+		display: flex;
+		align-items: center;
+		width: 100%;
+	}
+
+	:global(.bin-search-icon) {
+		position: absolute;
+		left: 8px;
+		color: var(--text-dim);
+		pointer-events: none;
+	}
+
+	.bin-search-input {
+		width: 100%;
+		height: 28px;
+		background: #0f0f16;
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		padding: 0 24px 0 28px;
+		color: var(--text-primary);
+		font-family: var(--font-sans);
+		font-size: 0.75rem;
+		transition: border-color 0.15s ease;
+	}
+
+	.bin-search-input:focus {
+		outline: none;
+		border-color: var(--color-lime);
+	}
+
+	.bin-search-input::placeholder {
+		color: var(--text-dim);
+		font-size: 0.7rem;
+	}
+
+	.bin-search-clear {
+		position: absolute;
+		right: 6px;
+		background: transparent;
+		border: none;
+		color: var(--text-dim);
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		padding: 2px;
+	}
+
+	.bin-search-clear:hover {
+		color: var(--text-primary);
+	}
+
+	.bin-jobs-section {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.bin-job-card {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 8px;
+		background: rgba(168, 85, 247, 0.08);
+		border: 1px solid rgba(168, 85, 247, 0.3);
+		border-radius: var(--radius-xs);
+		color: #c084fc;
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+	}
+
+	.bin-job-meta {
+		display: flex;
+		justify-content: space-between;
+		width: 100%;
+	}
+
+	.bin-job-name {
+		font-weight: 600;
+	}
+
+	.bin-job-progress {
+		font-weight: 700;
+	}
+
+	.bin-empty-filter {
+		padding: 18px 12px;
+		text-align: center;
+		color: var(--text-dim);
+		font-size: 0.75rem;
+		border: 1px dashed var(--border-subtle);
+		border-radius: var(--radius-xs);
 	}
 
 	.open-review-studio-btn {

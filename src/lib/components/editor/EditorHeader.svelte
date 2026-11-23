@@ -5,7 +5,11 @@
 	import { system } from '$lib/stores/systemStore.svelte';
 	import { formatTimecode } from '$lib/utils/audioWaveform';
 	import Logo from '$lib/components/Logo.svelte';
-	import { ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot, UploadCloud, Flame, Type, History, RefreshCw, Wand2 } from 'lucide-svelte';
+	import {
+		ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot,
+		UploadCloud, Flame, Type, History, RefreshCw, Wand2,
+		Undo2, Redo2, Save, Check
+	} from 'lucide-svelte';
 
 	interface Props {
 		onExportClick: () => void;
@@ -15,10 +19,10 @@
 </script>
 
 <header class="editor-header">
-	<!-- Left: Back Navigation & Project Identity -->
+	<!-- Left: Back Navigation, Project Title, Undo/Redo & Save Sync -->
 	<div class="header-left">
 		<a href="/workspace" class="back-link" title="Return to Workspace">
-			<ArrowLeft size={16} />
+			<ArrowLeft size={15} />
 			<Logo size="sm" showWordmark={true} />
 		</a>
 
@@ -30,10 +34,60 @@
 				class="project-title-input"
 				aria-label="Project Title"
 				placeholder="Project Title"
+				title="Click to rename project"
 			/>
+
+			<!-- Undo & Redo Toolbar Actions -->
+			<div class="undo-redo-cluster">
+				<button
+					type="button"
+					class="tb-action-btn"
+					disabled={!editor.canUndo}
+					onclick={() => editor.undo()}
+					title="Undo (Ctrl+Z)"
+					aria-label="Undo"
+				>
+					<Undo2 size={13} />
+				</button>
+				<button
+					type="button"
+					class="tb-action-btn"
+					disabled={!editor.canRedo}
+					onclick={() => editor.redo()}
+					title="Redo (Ctrl+Shift+Z)"
+					aria-label="Redo"
+				>
+					<Redo2 size={13} />
+				</button>
+			</div>
+
+			<!-- Direct Cloud Save / Sync Button -->
+			<button
+				type="button"
+				class="save-sync-btn"
+				class:is-saving={editor.isSaving || editor.syncStatus === 'saving'}
+				class:is-dirty={editor.syncStatus === 'dirty'}
+				class:is-synced={editor.syncStatus === 'synced'}
+				onclick={() => editor.saveToBackend()}
+				title="Save timeline state to backend (Ctrl+S)"
+				aria-label="Save timeline"
+			>
+				{#if editor.isSaving || editor.syncStatus === 'saving'}
+					<RefreshCw size={11} class="spin-icon text-sky" />
+					<span>Saving…</span>
+				{:else if editor.syncStatus === 'dirty'}
+					<Save size={11} class="text-amber" />
+					<span>Save*</span>
+				{:else}
+					<Check size={11} class="text-lime" />
+					<span>Saved</span>
+				{/if}
+			</button>
+
 			{#if editor.isRestoredFromAutosave}
 				<span class="pill-autosave" title="Session recovered from local browser storage">AUTOSAVED</span>
 			{/if}
+
 			{#if editor.backendProjectId}
 				<button
 					type="button"
@@ -49,22 +103,12 @@
 					<History size={11} />
 					<span>v{editor.backendVersionNumber}</span>
 					<span class="sync-dot"></span>
-					<span class="sync-status-indicator">{editor.syncStatus.toUpperCase()}</span>
 				</button>
-			{/if}
-			{#if editor.currentClip}
-				<div class="clip-telemetry-pills">
-					<span class="pill-resolution">{editor.currentClip.width}×{editor.currentClip.height}</span>
-					<span class="pill-fps">{editor.currentClip.fps} FPS</span>
-					<span class="pill-format">{editor.currentClip.fileSize}</span>
-				</div>
-			{:else}
-				<span class="pill-empty">NO MEDIA LOADED</span>
 			{/if}
 		</div>
 	</div>
 
-	<!-- Center: Precision Master Timecode & Quick Aspect Selectors -->
+	<!-- Center: Precision Master Timecode, Aspect Presets & Quality Selector -->
 	<div class="header-center">
 		<div class="timecode-master">
 			<span class="tc-label">TC</span>
@@ -102,28 +146,60 @@
 				1:1
 			</button>
 		</div>
+
+		<!-- Preview Quality Selector -->
+		<div class="preview-quality-cluster" role="radiogroup" aria-label="Preview Quality">
+			<span class="pq-label">Quality:</span>
+			<button
+				type="button"
+				class="pq-btn"
+				class:active={editor.previewQuality === 'full'}
+				onclick={() => editor.setPreviewQuality('full')}
+				title="Full resolution preview (Original proxy/source)"
+			>
+				Full
+			</button>
+			<button
+				type="button"
+				class="pq-btn"
+				class:active={editor.previewQuality === 'half'}
+				onclick={() => editor.setPreviewQuality('half')}
+				title="Half resolution (1/2) for faster playback on laptops"
+			>
+				1/2
+			</button>
+			<button
+				type="button"
+				class="pq-btn"
+				class:active={editor.previewQuality === 'quarter'}
+				onclick={() => editor.setPreviewQuality('quarter')}
+				title="Quarter resolution (1/4) for high scrub speeds"
+			>
+				1/4
+			</button>
+		</div>
 	</div>
 
-	<!-- Right: Clip Bin Toggle & Cloud Export Action -->
+	<!-- Right: AI Copilot, Workflows, Media Bin & Cloud Export -->
 	<div class="header-right">
-		<button
-			type="button"
-			class="tour-guide-btn"
-			onclick={() => tour.startTour(0)}
-			title="Launch Interactive Studio Tour"
-		>
-			<Bot size={15} class="bot-icon-glow" />
-			<span>AI Tour Guide</span>
-		</button>
-
 		<button
 			type="button"
 			class="ai-planner-btn"
 			onclick={() => editor.openAiPanel()}
 			title="Open AI Timeline Copilot (Natural-Language Operations) [Ctrl+K]"
 		>
-			<Sparkles size={14} class="sparkles-icon" />
-			<span>AI COPILOT</span>
+			<Sparkles size={13} class="sparkles-icon" />
+			<span>COPILOT</span>
+		</button>
+
+		<button
+			type="button"
+			class="workflows-nav-btn"
+			onclick={() => editor.openWorkflowsModal()}
+			title="Open Intelligent Workflows (Auto Shorts, Silence Removal, Hook Optimizer, B-Roll)"
+		>
+			<Wand2 size={13} class="wand-glow-icon" />
+			<span>WORKFLOWS</span>
 		</button>
 
 		<button
@@ -132,47 +208,9 @@
 			onclick={() => editor.openIntelligenceModal()}
 			title="Open Multimodal Media Intelligence & Scene Search"
 		>
-			<Layers size={14} />
-			<span>INTELLIGENCE</span>
+			<Layers size={13} />
+			<span>SEARCH</span>
 		</button>
-
-		<button
-			type="button"
-			class="workflows-nav-btn"
-			onclick={() => editor.openWorkflowsModal()}
-			title="Open Intelligent Workflows (Auto Shorts, Silence Removal, Hook Optimizer, B-Roll, Export)"
-		>
-			<Wand2 size={14} class="wand-glow-icon" />
-			<span>WORKFLOWS</span>
-		</button>
-
-		<button
-			type="button"
-			class="ingest-nav-btn"
-			onclick={() => ingest.openModal()}
-			title="Upload Master Video & Dispatch Ingestion Pipeline"
-		>
-			<UploadCloud size={14} />
-			<span>INGEST</span>
-		</button>
-
-		<a
-			href="/review"
-			class="review-nav-btn"
-			title="Open AI Highlight Review Studio"
-		>
-			<Flame size={14} class="flame-icon" />
-			<span>REVIEW ({editor.highlights.length})</span>
-		</a>
-
-		<a
-			href="/captions"
-			class="caption-nav-btn"
-			title="Open Animated Caption Design Studio"
-		>
-			<Type size={14} />
-			<span>CAPTIONS</span>
-		</a>
 
 		<button
 			type="button"
@@ -181,8 +219,8 @@
 			onclick={() => (editor.isClipBinOpen = !editor.isClipBinOpen)}
 			title="Toggle Clip Bin & Media Library"
 		>
-			<FolderOpen size={15} />
-			<span>MEDIA BIN</span>
+			<FolderOpen size={14} />
+			<span>MEDIA ({editor.libraryClips.length})</span>
 		</button>
 
 		{#if Object.values(editor.activeBackgroundJobs).length > 0}
@@ -210,8 +248,9 @@
 			class="btn-primary export-btn"
 			onclick={onExportClick}
 			data-tour="export-btn"
+			title="Export and render finished video"
 		>
-			<Download size={15} />
+			<Download size={14} />
 			<span>EXPORT</span>
 		</button>
 	</div>
@@ -283,27 +322,6 @@
 		outline: none;
 	}
 
-	.clip-telemetry-pills {
-		display: flex;
-		gap: 0.35rem;
-		font-family: var(--font-mono);
-		font-size: 0.5625rem;
-	}
-
-	.pill-resolution, .pill-fps, .pill-format {
-		background: #14141d;
-		border: 1px solid var(--border-subtle);
-		color: var(--text-secondary);
-		padding: 2px 5px;
-		border-radius: var(--radius-xs);
-	}
-
-	.pill-empty {
-		font-family: var(--font-mono);
-		font-size: 0.5625rem;
-		color: var(--text-dim);
-	}
-
 	.pill-autosave {
 		font-family: var(--font-mono);
 		font-size: 0.5625rem;
@@ -314,6 +332,131 @@
 		color: var(--color-lime);
 		border: 1px solid rgba(212, 255, 0, 0.25);
 		font-weight: 600;
+	}
+
+	.undo-redo-cluster {
+		display: inline-flex;
+		align-items: center;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		padding: 1px;
+	}
+
+	.tb-action-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 22px;
+		background: transparent;
+		border: none;
+		border-radius: 3px;
+		color: var(--text-secondary);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.tb-action-btn:hover:not(:disabled) {
+		background: rgba(255, 255, 255, 0.08);
+		color: var(--text-primary);
+	}
+
+	.tb-action-btn:disabled {
+		opacity: 0.35;
+		cursor: not-allowed;
+	}
+
+	.save-sync-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		font-family: var(--font-mono);
+		font-size: 0.625rem;
+		font-weight: 600;
+		padding: 3px 8px;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		color: var(--text-secondary);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.save-sync-btn:hover {
+		border-color: var(--color-lime);
+		color: var(--text-primary);
+		background: #14141f;
+	}
+
+	.save-sync-btn.is-dirty {
+		border-color: rgba(234, 179, 8, 0.4);
+		color: #facc15;
+	}
+
+	.save-sync-btn.is-saving {
+		border-color: rgba(56, 189, 248, 0.4);
+		color: #38bdf8;
+	}
+
+	.save-sync-btn.is-synced {
+		border-color: rgba(34, 197, 94, 0.3);
+		color: #4ade80;
+	}
+
+	:global(.text-lime) {
+		color: var(--color-lime);
+	}
+
+	:global(.text-amber) {
+		color: #facc15;
+	}
+
+	:global(.text-sky) {
+		color: #38bdf8;
+	}
+
+	.preview-quality-cluster {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		background: #111118;
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xs);
+		padding: 2px 4px;
+	}
+
+	.pq-label {
+		font-family: var(--font-mono);
+		font-size: 0.5625rem;
+		color: var(--text-dim);
+		padding: 0 4px;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+	}
+
+	.pq-btn {
+		font-family: var(--font-mono);
+		font-size: 0.6rem;
+		font-weight: 600;
+		padding: 2px 6px;
+		background: transparent;
+		border: none;
+		border-radius: 2px;
+		color: var(--text-secondary);
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.pq-btn:hover {
+		color: var(--text-primary);
+		background: rgba(255, 255, 255, 0.05);
+	}
+
+	.pq-btn.active {
+		background: var(--color-lime);
+		color: #050507;
+		font-weight: 700;
 	}
 
 	.pill-version-badge {
@@ -386,11 +529,6 @@
 	}
 	.pill-version-badge.sync-error .sync-dot {
 		background: #ef4444;
-	}
-
-	.sync-status-indicator {
-		font-size: 0.5rem;
-		opacity: 0.8;
 	}
 
 	.pill-active-job {
@@ -492,29 +630,6 @@
 		gap: 0.75rem;
 	}
 
-	.tour-guide-btn {
-		display: flex;
-		align-items: center;
-		gap: 0.45rem;
-		background: rgba(212, 255, 0, 0.08);
-		border: 1px solid rgba(212, 255, 0, 0.35);
-		color: var(--color-lime);
-		font-family: var(--font-mono);
-		font-size: 0.625rem;
-		font-weight: 700;
-		padding: 4px 10px;
-		border-radius: var(--radius-xs);
-		cursor: pointer;
-		transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-	}
-
-	.tour-guide-btn:hover {
-		background: var(--color-lime);
-		color: #000;
-		box-shadow: 0 0 16px rgba(212, 255, 0, 0.4);
-		transform: translateY(-1px);
-	}
-
 	.ai-planner-btn {
 		display: flex;
 		align-items: center;
@@ -540,10 +655,6 @@
 	}
 
 	:global(.sparkles-icon) {
-		filter: drop-shadow(0 0 4px var(--color-lime));
-	}
-
-	:global(.bot-icon-glow) {
 		filter: drop-shadow(0 0 4px var(--color-lime));
 	}
 
@@ -594,74 +705,6 @@
 
 	:global(.wand-glow-icon) {
 		filter: drop-shadow(0 0 4px var(--color-lime));
-	}
-
-	.ingest-nav-btn {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		background: #111118;
-		border: 1px solid var(--border-subtle);
-		color: var(--text-primary);
-		font-family: var(--font-mono);
-		font-size: 0.625rem;
-		font-weight: 700;
-		padding: 4px 9px;
-		border-radius: var(--radius-xs);
-		cursor: pointer;
-		transition: all 0.15s ease;
-	}
-
-	.ingest-nav-btn:hover {
-		border-color: var(--color-lime);
-		color: var(--color-lime);
-		background: rgba(212, 255, 0, 0.06);
-	}
-
-	.review-nav-btn {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		background: rgba(212, 255, 0, 0.08);
-		border: 1px solid rgba(212, 255, 0, 0.3);
-		color: var(--color-lime);
-		font-family: var(--font-mono);
-		font-size: 0.625rem;
-		font-weight: 700;
-		padding: 4px 9px;
-		border-radius: var(--radius-xs);
-		text-decoration: none;
-		cursor: pointer;
-		transition: all 0.15s ease;
-	}
-
-	.review-nav-btn:hover {
-		background: var(--color-lime);
-		color: #000;
-		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
-	}
-
-	.caption-nav-btn {
-		display: flex;
-		align-items: center;
-		gap: 0.4rem;
-		background: #111118;
-		border: 1px solid var(--border-subtle);
-		color: var(--text-primary);
-		font-family: var(--font-mono);
-		font-size: 0.625rem;
-		font-weight: 700;
-		padding: 4px 9px;
-		border-radius: var(--radius-xs);
-		text-decoration: none;
-		cursor: pointer;
-		transition: all 0.15s ease;
-	}
-
-	.caption-nav-btn:hover {
-		border-color: var(--color-lime);
-		color: var(--color-lime);
-		background: rgba(212, 255, 0, 0.08);
 	}
 
 	.bin-toggle-btn {
@@ -731,12 +774,9 @@
 	}
 
 	@media (max-width: 1400px) {
-		.clip-telemetry-pills {
-			display: none;
-		}
-		.tour-guide-btn span,
 		.ai-planner-btn span,
-		.intelligence-nav-btn span {
+		.intelligence-nav-btn span,
+		.workflows-nav-btn span {
 			display: none;
 		}
 		.project-title-input {
@@ -751,19 +791,19 @@
 		.project-title-input {
 			width: 110px;
 		}
-		.tour-guide-btn span,
+		.preview-quality-cluster {
+			display: none;
+		}
 		.ai-planner-btn span,
 		.intelligence-nav-btn span,
-		.ingest-nav-btn span,
-		.review-nav-btn span,
-		.caption-nav-btn span,
+		.workflows-nav-btn span,
 		.bin-toggle-btn span {
 			display: none;
 		}
 	}
 
 	@media (max-width: 900px) {
-		.clip-telemetry-pills, .cluster-pill, .pill-autosave {
+		.cluster-pill, .pill-autosave {
 			display: none;
 		}
 		.quick-aspect-group {

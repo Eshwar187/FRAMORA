@@ -97,6 +97,8 @@ export interface ExportSettings {
 
 export type EditorTool = 'select' | 'crop' | 'captions' | 'audio' | 'export';
 
+export type PreviewQualityType = 'full' | 'half' | 'quarter';
+
 export interface HighlightClip {
 	id: string;
 	title: string;

@@ -12,7 +12,8 @@ import type {
 	TimelineTrack,
 	TimelineSnapshot,
 	TimelineTrackId,
-	TimelineSyncStatus
+	TimelineSyncStatus,
+	PreviewQualityType
 } from '$lib/types/editor';
 import { SAMPLE_CAPTIONS_KARPATHY, SAMPLE_HIGHLIGHTS_KARPATHY, SAMPLE_LIBRARY_CLIPS } from '$lib/data/sampleClips';
 import { DEFAULT_CAPTION_STYLE } from '$lib/data/captionPresets';
@@ -81,6 +82,11 @@ class EditorState {
 	projectName = $state<string>('FRAMORA_SHORT_01');
 	isRestoredFromAutosave = $state<boolean>(false);
 	lastAutosaved = $state<Date | null>(null);
+	previewQuality = $state<PreviewQualityType>('full');
+
+	setPreviewQuality(quality: PreviewQualityType) {
+		this.previewQuality = quality;
+	}
 
 	// Canonical Phase 2 PostgreSQL Backend Linkage
 	backendProjectId = $state<string | null>(null);
@@ -150,7 +156,7 @@ class EditorState {
 
 	// Navigation & Context Tool
 	activeTool = $state<EditorTool>('select');
-	activeInspectorTab = $state<'captions' | 'framing' | 'audio' | 'export'>('framing');
+	activeInspectorTab = $state<'clip' | 'captions' | 'framing' | 'audio' | 'export'>('framing');
 	isClipBinOpen = $state<boolean>(true);
 
 	// Timeline Zoom & Metrics
@@ -635,6 +641,7 @@ class EditorState {
 		this.selectedClipId = id;
 		if (!id) return;
 
+		this.activeInspectorTab = 'clip';
 		const clip = this.timelineClips.find(c => c.id === id);
 		if (clip && clip.trackId === 'cc') {
 			this.selectedSegmentId = clip.id;

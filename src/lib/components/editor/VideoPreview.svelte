@@ -644,6 +644,7 @@
 						<span class="tc-now">{formatTimecode(editor.currentTime, editor.currentClip.fps)}</span>
 						<span class="tc-sep">/</span>
 						<span class="tc-total">{formatTimecode(editor.duration, editor.currentClip.fps)}</span>
+						<span class="hud-quality-pill" title="Active Preview Quality Preset">{editor.previewQuality.toUpperCase()}</span>
 					</div>
 				</div>
 
@@ -1371,8 +1372,21 @@
 		font-family: var(--font-mono);
 		font-size: 0.6875rem;
 		display: flex;
+		align-items: center;
 		gap: 0.3rem;
 		padding-left: 0.25rem;
+	}
+
+	.hud-quality-pill {
+		font-size: 0.5rem;
+		font-weight: 700;
+		color: var(--color-lime);
+		background: rgba(212, 255, 0, 0.08);
+		border: 1px solid rgba(212, 255, 0, 0.25);
+		padding: 1px 4px;
+		border-radius: 2px;
+		margin-left: 4px;
+		letter-spacing: 0.04em;
 	}
 
 	.tc-now {

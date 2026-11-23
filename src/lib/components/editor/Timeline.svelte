@@ -220,11 +220,13 @@
 			editor.togglePlay();
 		} else if (e.code === 'ArrowLeft') {
 			e.preventDefault();
-			const delta = e.shiftKey ? -0.033 : -1.0;
+			const fps = editor.currentClip?.fps || 30;
+			const delta = e.shiftKey ? -1.0 : -(1 / fps);
 			editor.stepFrames(delta);
 		} else if (e.code === 'ArrowRight') {
 			e.preventDefault();
-			const delta = e.shiftKey ? 0.033 : 1.0;
+			const fps = editor.currentClip?.fps || 30;
+			const delta = e.shiftKey ? 1.0 : (1 / fps);
 			editor.stepFrames(delta);
 		} else if (e.code === 'Home') {
 			e.preventDefault();
