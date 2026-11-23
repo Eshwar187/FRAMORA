@@ -17,7 +17,7 @@
 <header class="editor-header">
 	<!-- Left: Back Navigation & Project Identity -->
 	<div class="header-left">
-		<a href="/" class="back-link" title="Return to Overview">
+		<a href="/workspace" class="back-link" title="Return to Workspace">
 			<ArrowLeft size={16} />
 			<Logo size="sm" showWordmark={true} />
 		</a>

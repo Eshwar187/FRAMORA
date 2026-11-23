@@ -18,7 +18,7 @@
 		if (target && target.startsWith('/') && !target.startsWith('//') && !target.includes('\\')) {
 			return target;
 		}
-		return '/editor';
+		return '/workspace';
 	}
 
 	async function handleSubmit(e: SubmitEvent) {

@@ -160,6 +160,10 @@ class ProjectCreateRequest(BaseModel):
     height: int = 1920
 
 
+class ProjectUpdateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+
+
 class ProjectResponse(BaseModel):
     id: str
     title: str

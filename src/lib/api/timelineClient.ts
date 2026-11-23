@@ -11,6 +11,7 @@ import type {
 	CaptionSegment,
 	VideoClip
 } from '$lib/types/editor';
+import { auth } from '$lib/stores/authStore.svelte';
 
 export const API_BASE_URL =
 	typeof window !== 'undefined' && window.location.hostname === 'localhost'
@@ -435,8 +436,33 @@ export function frontendToBackendSnapshot(
 // REST API Functions
 // ============================================================================
 
-export async function fetchProjects(): Promise<BackendProject[]> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects`);
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+	const headers: Record<string, string> = {
+		'Content-Type': 'application/json'
+	};
+	try {
+		const token = await auth.getValidAccessToken();
+		if (token) {
+			headers['Authorization'] = `Bearer ${token}`;
+		}
+	} catch {
+		// Proceed without header if token unavailable
+	}
+	return headers;
+}
+
+export async function fetchProjects(params?: {
+	search?: string;
+	sort_by?: string;
+	sort_dir?: string;
+}): Promise<BackendProject[]> {
+	const url = new URL(`${API_BASE_URL}/api/v2/projects`);
+	if (params?.search) url.searchParams.set('search', params.search);
+	if (params?.sort_by) url.searchParams.set('sort_by', params.sort_by);
+	if (params?.sort_dir) url.searchParams.set('sort_dir', params.sort_dir);
+
+	const headers = await getAuthHeaders();
+	const resp = await fetch(url.toString(), { headers });
 	if (!resp.ok) {
 		throw new Error(`Failed to list projects: ${resp.statusText}`);
 	}
@@ -450,9 +476,10 @@ export async function createProject(
 	width = 1080,
 	height = 1920
 ): Promise<BackendProject> {
+	const headers = await getAuthHeaders();
 	const resp = await fetch(`${API_BASE_URL}/api/v2/projects`, {
 		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
+		headers,
 		body: JSON.stringify({
 			title,
 			fps_numerator: fpsNumerator,
@@ -468,9 +495,47 @@ export async function createProject(
 }
 
 export async function fetchProject(projectId: string): Promise<BackendProject> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`);
+	const headers = await getAuthHeaders();
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, { headers });
 	if (!resp.ok) {
 		throw new Error(`Project ${projectId} not found: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function renameProject(projectId: string, title: string): Promise<BackendProject> {
+	const headers = await getAuthHeaders();
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, {
+		method: 'PATCH',
+		headers,
+		body: JSON.stringify({ title })
+	});
+	if (!resp.ok) {
+		throw new Error(`Failed to rename project: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function duplicateProject(projectId: string): Promise<BackendProject> {
+	const headers = await getAuthHeaders();
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/duplicate`, {
+		method: 'POST',
+		headers
+	});
+	if (!resp.ok) {
+		throw new Error(`Failed to duplicate project: ${resp.statusText}`);
+	}
+	return resp.json();
+}
+
+export async function deleteProject(projectId: string): Promise<{ status: string; project_id: string }> {
+	const headers = await getAuthHeaders();
+	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, {
+		method: 'DELETE',
+		headers
+	});
+	if (!resp.ok) {
+		throw new Error(`Failed to delete project: ${resp.statusText}`);
 	}
 	return resp.json();
 }

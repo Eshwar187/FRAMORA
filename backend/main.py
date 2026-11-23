@@ -28,6 +28,7 @@ try:
     )
     from db.schemas import (
         ProjectCreateRequest,
+        ProjectUpdateRequest,
         ProjectResponse,
         SequenceSnapshot,
         OperationBatchRequest,
@@ -58,6 +59,7 @@ except ImportError:
     )
     from .db.schemas import (
         ProjectCreateRequest,
+        ProjectUpdateRequest,
         ProjectResponse,
         SequenceSnapshot,
         OperationBatchRequest,
@@ -1806,6 +1808,9 @@ def create_canonical_project(
 def list_canonical_projects(
     limit: int = 50,
     offset: int = 0,
+    search: Optional[str] = None,
+    sort_by: Optional[str] = "updated_at",
+    sort_dir: Optional[str] = "desc",
     current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     """Lists all active projects with their current version snapshot."""
@@ -1815,7 +1820,15 @@ def list_canonical_projects(
     session = get_session()
     try:
         user_filter = user.id if (user and not user.is_superuser) else None
-        projects = TimelineRepository.list_projects(session, user_id=user_filter, limit=limit, offset=offset)
+        projects = TimelineRepository.list_projects(
+            session,
+            user_id=user_filter,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            limit=limit,
+            offset=offset
+        )
         res = []
         for p in projects:
             snapshot = TimelineRepository.get_sequence_snapshot(session, p.id)
@@ -1832,6 +1845,84 @@ def list_canonical_projects(
         return res
     finally:
         session.close()
+
+@app.patch("/api/v2/projects/{project_id}", response_model=ProjectResponse, tags=["V2 Projects"])
+def update_canonical_project(
+    project_id: str,
+    req: ProjectUpdateRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Renames an active project, verifying user ownership."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    with transactional_session() as session:
+        if user:
+            verify_project_ownership(project_id, user, session)
+        else:
+            proj = TimelineRepository.get_project(session, project_id)
+            if not proj:
+                raise HTTPException(status_code=404, detail="Project not found")
+
+        updated_proj = TimelineRepository.update_project_title(session, project_id, req.title)
+        snapshot = TimelineRepository.get_sequence_snapshot(session, project_id)
+        return ProjectResponse(
+            id=updated_proj.id,
+            title=updated_proj.title,
+            current_version_number=updated_proj.current_version_number,
+            created_at=updated_proj.created_at,
+            updated_at=updated_proj.updated_at,
+            sequence=snapshot
+        )
+
+@app.delete("/api/v2/projects/{project_id}", status_code=status.HTTP_200_OK, tags=["V2 Projects"])
+def delete_canonical_project(
+    project_id: str,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Soft-deletes a project, verifying user ownership."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    with transactional_session() as session:
+        if user:
+            verify_project_ownership(project_id, user, session)
+        deleted = TimelineRepository.delete_project(session, project_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return {"status": "deleted", "project_id": project_id}
+
+@app.post("/api/v2/projects/{project_id}/duplicate", response_model=ProjectResponse, tags=["V2 Projects"])
+def duplicate_canonical_project(
+    project_id: str,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Safely duplicates an existing project with its current timeline snapshot."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+    with transactional_session() as session:
+        if user:
+            proj = verify_project_ownership(project_id, user, session)
+        else:
+            proj = TimelineRepository.get_project(session, project_id)
+            if not proj:
+                raise HTTPException(status_code=404, detail="Project not found")
+
+        cloned_proj = TimelineRepository.duplicate_project(
+            session=session,
+            source_project_id=project_id,
+            user_id=user.id if user else proj.user_id
+        )
+        snapshot = TimelineRepository.get_sequence_snapshot(session, cloned_proj.id)
+        return ProjectResponse(
+            id=cloned_proj.id,
+            title=cloned_proj.title,
+            current_version_number=cloned_proj.current_version_number,
+            created_at=cloned_proj.created_at,
+            updated_at=cloned_proj.updated_at,
+            sequence=snapshot
+        )
 
 @app.get("/api/v2/projects/{project_id}", response_model=ProjectResponse, tags=["V2 Projects"])
 def get_canonical_project(

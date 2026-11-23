@@ -7,7 +7,7 @@ referential integrity enforcement, and distributed render leases.
 import uuid
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import select, update, and_, desc, or_
+from sqlalchemy import select, update, and_, desc, or_, asc
 from sqlalchemy.orm import Session
 
 try:
@@ -198,18 +198,136 @@ class TimelineRepository:
         ).scalar_one_or_none()
 
     @staticmethod
-    def list_projects(session: Session, user_id: Optional[str] = None, limit: int = 50, offset: int = 0) -> List[Project]:
-        """Lists active (non-deleted) projects ordered by updated_at desc, optionally filtered by user_id."""
+    def list_projects(
+        session: Session,
+        user_id: Optional[str] = None,
+        search: Optional[str] = None,
+        sort_by: Optional[str] = "updated_at",
+        sort_dir: Optional[str] = "desc",
+        limit: int = 50,
+        offset: int = 0
+    ) -> List[Project]:
+        """Lists active (non-deleted) projects ordered by sort criteria, optionally filtered by user_id and search."""
         query = select(Project).where(Project.deleted_at.is_(None))
         if user_id:
             query = query.where(Project.user_id == user_id)
+        if search and search.strip():
+            query = query.where(Project.title.ilike(f"%{search.strip()}%"))
+
+        if sort_by == "created_at":
+            col = Project.created_at
+        elif sort_by == "title":
+            col = Project.title
+        else:
+            col = Project.updated_at
+
+        if sort_dir and sort_dir.lower() == "asc":
+            query = query.order_by(asc(col))
+        else:
+            query = query.order_by(desc(col))
+
         return list(
             session.execute(
-                query.order_by(desc(Project.updated_at))
-                .limit(limit)
-                .offset(offset)
+                query.limit(limit).offset(offset)
             ).scalars().all()
         )
+
+    @staticmethod
+    def update_project_title(session: Session, project_id: str, new_title: str) -> Project:
+        """Renames an active project and bumps updated_at."""
+        project = TimelineRepository.get_project(session, project_id)
+        if not project:
+            raise ValueError(f"Project {project_id} not found")
+        project.title = new_title.strip()
+        project.updated_at = utc_now()
+        session.flush()
+        return project
+
+    @staticmethod
+    def delete_project(session: Session, project_id: str) -> bool:
+        """Soft-deletes a project by setting deleted_at timestamp."""
+        project = TimelineRepository.get_project(session, project_id)
+        if not project:
+            return False
+        project.deleted_at = utc_now()
+        session.flush()
+        return True
+
+    @staticmethod
+    def duplicate_project(
+        session: Session,
+        source_project_id: str,
+        user_id: Optional[str] = None,
+        new_title: Optional[str] = None
+    ) -> Project:
+        """Safely clones an existing project and its current active timeline snapshot."""
+        source_project = TimelineRepository.get_project(session, source_project_id)
+        if not source_project:
+            raise ValueError(f"Project {source_project_id} not found")
+
+        title = new_title or f"{source_project.title} (Copy)"
+        source_snapshot = TimelineRepository.get_sequence_snapshot(session, source_project_id)
+
+        fps_num = source_snapshot.fps_numerator if source_snapshot else 30
+        fps_den = source_snapshot.fps_denominator if source_snapshot else 1
+        width = source_snapshot.width if source_snapshot else 1080
+        height = source_snapshot.height if source_snapshot else 1920
+        sample_rate = source_snapshot.sample_rate if source_snapshot else 48000
+
+        new_project = TimelineRepository.create_project(
+            session=session,
+            title=title,
+            fps_numerator=fps_num,
+            fps_denominator=fps_den,
+            width=width,
+            height=height,
+            sample_rate=sample_rate,
+            user_id=user_id or source_project.user_id
+        )
+
+        if source_snapshot and (source_snapshot.tracks or source_snapshot.duration_frames > 0):
+            # Remap track and clip IDs with fresh UUIDs to prevent primary key collisions
+            cloned_tracks = []
+            for t in source_snapshot.tracks:
+                new_track_id = str(uuid.uuid4())
+                cloned_clips = []
+                for c in t.clips:
+                    c_dict = c.model_dump()
+                    c_dict["id"] = str(uuid.uuid4())
+                    c_dict["track_id"] = new_track_id
+                    cloned_clips.append(ClipSchema(**c_dict))
+
+                t_dict = t.model_dump()
+                t_dict["id"] = new_track_id
+                t_dict["clips"] = cloned_clips
+                cloned_tracks.append(TrackSchema(**t_dict))
+
+            cloned_snapshot_dict = source_snapshot.model_dump()
+            cloned_snapshot_dict["project_id"] = new_project.id
+            cloned_snapshot_dict["version_number"] = 1
+            cloned_snapshot_dict["tracks"] = [t.model_dump() for t in cloned_tracks]
+
+            v1 = session.execute(
+                select(ProjectVersion).where(
+                    and_(
+                        ProjectVersion.project_id == new_project.id,
+                        ProjectVersion.version_number == 1
+                    )
+                )
+            ).scalar_one_or_none()
+            if v1:
+                v1.change_summary = f"Cloned from {source_project.title}"
+                v1.snapshot_json = cloned_snapshot_dict
+                session.flush()
+
+            TimelineRepository.save_timeline_state(
+                session=session,
+                project_id=new_project.id,
+                snapshot=SequenceSnapshot(**cloned_snapshot_dict),
+                change_summary=f"Cloned from {source_project.title}"
+            )
+
+        return new_project
 
     @staticmethod
     def list_project_versions(session: Session, project_id: str) -> List[ProjectVersion]:

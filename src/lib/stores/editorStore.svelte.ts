@@ -1397,9 +1397,11 @@ class EditorState {
 		if (typeof window === 'undefined') return false;
 
 		try {
-			const savedId = localStorage.getItem('framora_current_project_id');
-			if (savedId) {
-				const ok = await this.loadBackendProject(savedId);
+			const urlParams = new URLSearchParams(window.location.search);
+			const targetId = urlParams.get('project') || localStorage.getItem('framora_current_project_id');
+			if (targetId) {
+				localStorage.setItem('framora_current_project_id', targetId);
+				const ok = await this.loadBackendProject(targetId);
 				if (ok) return true;
 			}
 
