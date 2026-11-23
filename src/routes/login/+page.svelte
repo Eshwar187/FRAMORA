@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { auth } from '$lib/stores/authStore.svelte';
 	import Logo from '$lib/components/Logo.svelte';
-	import { Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle, ShieldCheck, Sparkles } from 'lucide-svelte';
+	import { Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle, ShieldCheck } from 'lucide-svelte';
 
 	let email = $state('');
 	let password = $state('');
@@ -57,56 +57,107 @@
 	<meta name="description" content="Sign in to your FRAMORA AI video editing workspace." />
 </svelte:head>
 
-<div class="auth-viewport">
-	<!-- Background Ambient Accents -->
-	<div class="ambient-glow"></div>
-	<div class="grid-overlay"></div>
+<div class="auth-screen">
+	<!-- Atmospheric background -->
+	<div class="bg-atmosphere" aria-hidden="true">
+		<div class="atm-radial atm-radial-1"></div>
+		<div class="atm-radial atm-radial-2"></div>
+	</div>
 
-	<div class="auth-container">
-		<!-- Header / Identity Node -->
-		<header class="auth-header">
-			<a href="/" class="brand-anchor" aria-label="FRAMORA Home">
-				<Logo size="md" interactive={true} />
-			</a>
-			<div class="node-tag">
-				<span class="pulse-indicator"></span>
-				<span class="mono-label">SECURE // IDENTITY NODE</span>
+	<!-- Split layout -->
+	<div class="auth-split">
+		<!-- LEFT PANEL — Brand & editorial -->
+		<div class="auth-left" aria-hidden="true">
+			<div class="left-inner">
+				<!-- Logo -->
+				<a href="/" class="left-logo-link" tabindex="-1">
+					<Logo size="md" interactive={false} />
+				</a>
+
+				<!-- Editorial headline -->
+				<div class="editorial-block">
+					<h2 class="editorial-headline">Your next great<br/>edit starts here.</h2>
+					<p class="editorial-desc">
+						AI-powered video editing that understands your creative vision.
+						Timeline tools, smart captions, and intelligent Shorts — all in one studio.
+					</p>
+				</div>
+
+				<!-- Abstract cinematic visual -->
+				<div class="cinematic-visual" role="presentation">
+					<!-- Timeline track visual -->
+					<div class="timeline-visual">
+						<div class="tl-label">Timeline</div>
+						<div class="tl-tracks">
+							<div class="tl-track">
+								<div class="tl-clip tl-clip-a"></div>
+								<div class="tl-clip tl-clip-b"></div>
+								<div class="tl-clip tl-clip-c"></div>
+							</div>
+							<div class="tl-track tl-track-audio">
+								<div class="tl-waveform">
+									{#each Array(28) as _, i}
+										<span class="wv-bar" style="height: {12 + Math.sin(i * 0.8) * 10 + Math.cos(i * 1.3) * 8}px;"></span>
+									{/each}
+								</div>
+							</div>
+							<div class="tl-track tl-track-b">
+								<div class="tl-clip tl-clip-d"></div>
+								<div class="tl-clip tl-clip-e"></div>
+							</div>
+						</div>
+						<div class="tl-playhead"></div>
+					</div>
+
+					<!-- Feature pills -->
+					<div class="feature-pills">
+						<span class="fpill">AI Shorts</span>
+						<span class="fpill">Smart Captions</span>
+						<span class="fpill active">Export 4K</span>
+					</div>
+				</div>
+
+				<!-- Bottom attribution -->
+				<div class="left-footer">
+					<span>FRAMORA · AI Video Studio</span>
+				</div>
 			</div>
-		</header>
+		</div>
 
-		<!-- Main Auth Card -->
-		<div class="auth-card">
-			<div class="card-accent-bar"></div>
+		<!-- RIGHT PANEL — Form -->
+		<div class="auth-right">
+			<div class="form-panel">
+				<!-- Mobile logo (shown only on small screens) -->
+				<div class="mobile-logo">
+					<a href="/" aria-label="FRAMORA Home">
+						<Logo size="md" interactive={true} />
+					</a>
+				</div>
 
-			<div class="card-body">
-				<div class="title-block">
-					<h1 class="auth-title">STUDIO ACCESS</h1>
-					<p class="auth-subtitle">Enter credentials to open your timeline and render engines.</p>
+				<!-- Form header -->
+				<div class="form-header">
+					<h1 class="form-title">Welcome back</h1>
+					<p class="form-subtitle">Sign in to your studio to continue editing.</p>
 				</div>
 
 				{#if errorMessage}
 					<div class="error-banner" role="alert">
-						<AlertCircle size={16} class="error-icon" />
-						<span class="error-text">{errorMessage}</span>
+						<AlertCircle size={15} class="err-icon" />
+						<span>{errorMessage}</span>
 					</div>
 				{/if}
 
 				<form onsubmit={handleSubmit} class="auth-form" novalidate>
-					<!-- Email Field -->
-					<div class="form-group">
-						<div class="label-row">
-							<label for="email" class="field-label">EMAIL ADDRESS</label>
-							<span class="field-spec">RFC 5322</span>
-						</div>
-						<div class="input-wrapper">
-							<span class="input-icon">
-								<Mail size={16} />
-							</span>
+					<!-- Email -->
+					<div class="field-group">
+						<label for="email" class="field-label">Email address</label>
+						<div class="input-wrap">
+							<span class="input-icon"><Mail size={16} /></span>
 							<input
 								id="email"
 								type="email"
 								bind:value={email}
-								placeholder="creator@studio.com"
+								placeholder="you@studio.com"
 								required
 								autocomplete="email"
 								class="auth-input"
@@ -115,21 +166,19 @@
 						</div>
 					</div>
 
-					<!-- Password Field -->
-					<div class="form-group">
+					<!-- Password -->
+					<div class="field-group">
 						<div class="label-row">
-							<label for="password" class="field-label">PASSWORD</label>
+							<label for="password" class="field-label">Password</label>
 							<a href="/forgot-password" class="forgot-link">Forgot password?</a>
 						</div>
-						<div class="input-wrapper">
-							<span class="input-icon">
-								<Lock size={16} />
-							</span>
+						<div class="input-wrap">
+							<span class="input-icon"><Lock size={16} /></span>
 							<input
 								id="password"
 								type={showPassword ? 'text' : 'password'}
 								bind:value={password}
-								placeholder="••••••••••••"
+								placeholder="••••••••••"
 								required
 								autocomplete="current-password"
 								class="auth-input"
@@ -137,263 +186,411 @@
 							/>
 							<button
 								type="button"
-								class="pw-toggle-btn"
+								class="pw-toggle"
 								onclick={() => (showPassword = !showPassword)}
 								aria-label={showPassword ? 'Hide password' : 'Show password'}
 								tabindex="-1"
 							>
 								{#if showPassword}
-									<EyeOff size={16} />
+									<EyeOff size={15} />
 								{:else}
-									<Eye size={16} />
+									<Eye size={15} />
 								{/if}
 							</button>
 						</div>
 					</div>
 
-					<!-- Preferences & Remember -->
-					<div class="options-row">
-						<label class="checkbox-container">
-							<input type="checkbox" bind:checked={rememberMe} disabled={isSubmitting} />
-							<span class="checkbox-custom"></span>
-							<span class="checkbox-label">Keep session authenticated (7 days)</span>
-						</label>
-					</div>
+					<!-- Remember me -->
+					<label class="remember-row">
+						<input type="checkbox" bind:checked={rememberMe} disabled={isSubmitting} class="sr-only" />
+						<span class="check-box" class:checked={rememberMe}></span>
+						<span class="remember-text">Remember me for 7 days</span>
+					</label>
 
-					<!-- Submit Action -->
+					<!-- Submit -->
 					<button
 						type="submit"
 						class="submit-btn"
 						disabled={isSubmitting}
-						class:submitting={isSubmitting}
 					>
 						{#if isSubmitting}
 							<span class="spinner"></span>
-							<span>INITIALIZING STUDIO SESSION...</span>
+							<span>Signing in…</span>
 						{:else}
-							<span>ENTER STUDIO</span>
+							<span>Sign In</span>
 							<ArrowRight size={16} />
 						{/if}
 					</button>
 				</form>
 
-				<!-- Security Affirmation -->
-				<div class="security-meta">
-					<ShieldCheck size={14} class="sec-icon" />
-					<span>Argon2id credential hashing &bull; Rotated single-use tokens &bull; Zero telemetry leak</span>
+				<!-- Security note -->
+				<div class="security-note">
+					<ShieldCheck size={13} class="shield-icon" />
+					<span>Encrypted · Secure token rotation · Zero telemetry</span>
 				</div>
-			</div>
 
-			<!-- Card Footer -->
-			<div class="card-footer">
-				<span class="footer-prompt">New creator to FRAMORA?</span>
-				<a href="/register{page.url.search}" class="register-anchor">
-					<span>Create Studio Account</span>
-					<Sparkles size={14} />
-				</a>
+				<!-- Switch to register -->
+				<p class="switch-prompt">
+					Don't have an account?
+					<a href="/register{page.url.search}" class="switch-link">Create one →</a>
+				</p>
 			</div>
-		</div>
-
-		<!-- Bottom Copyright / Architecture Tag -->
-		<div class="auth-sub-footer">
-			<span>FRAMORA WORKSPACE ENGINE // BUILD MMXXVI</span>
 		</div>
 	</div>
 </div>
 
 <style>
-	.auth-viewport {
+	/* ── Screen wrapper ── */
+	.auth-screen {
 		min-height: 100vh;
 		width: 100%;
-		background-color: var(--bg-void);
+		background-color: #0d0d12;
 		display: flex;
-		align-items: center;
-		justify-content: center;
 		position: relative;
-		overflow-x: hidden;
-		padding: var(--space-8) var(--space-4);
+		overflow: hidden;
 	}
 
-	.ambient-glow {
-		position: absolute;
-		top: 15%;
-		left: 50%;
-		transform: translateX(-50%);
-		width: 600px;
-		height: 380px;
-		background: radial-gradient(circle, rgba(212, 255, 0, 0.04) 0%, rgba(5, 5, 7, 0) 70%);
-		pointer-events: none;
-		z-index: 0;
-	}
-
-	.grid-overlay {
+	/* ── Atmospheric background ── */
+	.bg-atmosphere {
 		position: absolute;
 		inset: 0;
-		background-image: linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-			linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-		background-size: 48px 48px;
 		pointer-events: none;
 		z-index: 0;
 	}
 
-	.auth-container {
+	.atm-radial {
+		position: absolute;
+		border-radius: 50%;
+		filter: blur(80px);
+	}
+
+	.atm-radial-1 {
+		width: 600px;
+		height: 600px;
+		background: radial-gradient(circle, rgba(212, 255, 0, 0.055) 0%, transparent 70%);
+		top: -150px;
+		left: -100px;
+	}
+
+	.atm-radial-2 {
+		width: 500px;
+		height: 500px;
+		background: radial-gradient(circle, rgba(100, 80, 200, 0.045) 0%, transparent 70%);
+		bottom: -100px;
+		right: 20%;
+	}
+
+	/* ── Split layout ── */
+	.auth-split {
 		position: relative;
 		z-index: 1;
 		width: 100%;
-		max-width: 460px;
+		display: flex;
+		min-height: 100vh;
+	}
+
+	/* ═══════════════════════════════════════
+	   LEFT PANEL
+	═══════════════════════════════════════ */
+	.auth-left {
+		display: none; /* hidden on mobile */
+		width: 55%;
+		flex-shrink: 0;
+		background: linear-gradient(145deg, #0f0f16 0%, #0a0a0f 50%, #0d0d14 100%);
+		border-right: 1px solid rgba(255, 255, 255, 0.07);
+		position: relative;
+		overflow: hidden;
+	}
+
+	.left-inner {
+		position: relative;
+		z-index: 1;
+		height: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-6);
+		padding: 48px 52px;
 	}
 
-	.auth-header {
+	.left-logo-link {
+		display: inline-flex;
+		text-decoration: none;
+		margin-bottom: auto;
+	}
+
+	.editorial-block {
+		margin: auto 0;
+		padding: 32px 0;
+	}
+
+	.editorial-headline {
+		font-family: var(--font-display);
+		font-size: clamp(2.2rem, 3.5vw, 3rem);
+		font-weight: 700;
+		line-height: 1.1;
+		letter-spacing: -0.01em;
+		color: var(--text-primary);
+		margin: 0 0 20px 0;
+	}
+
+	.editorial-desc {
+		font-family: var(--font-sans);
+		font-size: 0.95rem;
+		line-height: 1.65;
+		color: var(--text-secondary);
+		max-width: 380px;
+		margin: 0;
+	}
+
+	/* Cinematic timeline visual */
+	.cinematic-visual {
+		margin-top: 40px;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.timeline-visual {
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		border-radius: 10px;
+		padding: 16px 20px;
+		position: relative;
+		overflow: hidden;
+	}
+
+	.tl-label {
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		color: var(--text-muted);
+		letter-spacing: 0.08em;
+		margin-bottom: 12px;
+	}
+
+	.tl-tracks {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.tl-track {
+		height: 24px;
+		background: rgba(255, 255, 255, 0.02);
+		border-radius: 4px;
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		padding: 0 var(--space-2);
+		gap: 6px;
+		padding: 0 4px;
+		position: relative;
+		overflow: hidden;
 	}
 
-	.brand-anchor {
+	.tl-clip {
+		height: 18px;
+		border-radius: 3px;
+		flex-shrink: 0;
+	}
+
+	.tl-clip-a { width: 110px; background: rgba(212, 255, 0, 0.18); border: 1px solid rgba(212, 255, 0, 0.3); }
+	.tl-clip-b { width: 70px; background: rgba(100, 120, 200, 0.18); border: 1px solid rgba(100, 120, 200, 0.3); }
+	.tl-clip-c { width: 90px; background: rgba(212, 255, 0, 0.12); border: 1px solid rgba(212, 255, 0, 0.22); }
+	.tl-clip-d { width: 60px; background: rgba(180, 100, 200, 0.18); border: 1px solid rgba(180, 100, 200, 0.3); }
+	.tl-clip-e { width: 130px; background: rgba(100, 180, 220, 0.14); border: 1px solid rgba(100, 180, 220, 0.25); }
+
+	.tl-track-audio {
+		height: 32px;
+	}
+
+	.tl-waveform {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		height: 100%;
+		padding: 0 4px;
+	}
+
+	.wv-bar {
+		display: inline-block;
+		width: 3px;
+		background: rgba(212, 255, 0, 0.35);
+		border-radius: 2px;
+		flex-shrink: 0;
+	}
+
+	.tl-track-b {
+		height: 20px;
+	}
+
+	.tl-playhead {
+		position: absolute;
+		top: 0;
+		left: 48%;
+		width: 1px;
+		height: 100%;
+		background: rgba(212, 255, 0, 0.5);
+		pointer-events: none;
+	}
+
+	.tl-playhead::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: -4px;
+		width: 9px;
+		height: 9px;
+		background: var(--color-lime);
+		border-radius: 2px;
+	}
+
+	/* Feature pills */
+	.feature-pills {
+		display: flex;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
+	.fpill {
+		font-family: var(--font-sans);
+		font-size: 0.72rem;
+		font-weight: 500;
+		color: var(--text-secondary);
+		background: rgba(255, 255, 255, 0.05);
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 20px;
+		padding: 4px 12px;
+		transition: color 180ms, background 180ms;
+	}
+
+	.fpill.active {
+		color: var(--color-lime);
+		background: rgba(212, 255, 0, 0.08);
+		border-color: rgba(212, 255, 0, 0.25);
+	}
+
+	.left-footer {
+		margin-top: auto;
+		padding-top: 24px;
+		font-size: 0.72rem;
+		color: var(--text-muted);
+		letter-spacing: 0.04em;
+	}
+
+	/* ═══════════════════════════════════════
+	   RIGHT PANEL — Form area
+	═══════════════════════════════════════ */
+	.auth-right {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 40px 24px;
+		min-height: 100vh;
+	}
+
+	.form-panel {
+		width: 100%;
+		max-width: 400px;
+		display: flex;
+		flex-direction: column;
+		gap: 24px;
+	}
+
+	/* Mobile logo */
+	.mobile-logo {
+		display: flex;
+		margin-bottom: 4px;
+	}
+
+	.mobile-logo a {
 		display: inline-flex;
 		text-decoration: none;
 	}
 
-	.node-tag {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		background: var(--bg-surface-elevated);
-		border: 1px solid var(--border-subtle);
-		padding: 4px 10px;
-		border-radius: var(--radius-xs);
-	}
-
-	.pulse-indicator {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--color-lime);
-		box-shadow: 0 0 8px var(--color-lime);
-		animation: pulse-glow 2s infinite ease-in-out;
-	}
-
-	@keyframes pulse-glow {
-		0%, 100% { opacity: 1; transform: scale(1); }
-		50% { opacity: 0.4; transform: scale(0.85); }
-	}
-
-	.mono-label {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		letter-spacing: 0.12em;
-		color: var(--text-secondary);
-	}
-
-	.auth-card {
-		background: var(--bg-canvas);
-		border: 1px solid var(--border-medium);
-		border-radius: var(--radius-sm);
-		box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
-		overflow: hidden;
-		position: relative;
-	}
-
-	.card-accent-bar {
-		height: 2px;
-		width: 100%;
-		background: linear-gradient(90deg, transparent 0%, var(--color-lime) 50%, transparent 100%);
-	}
-
-	.card-body {
-		padding: var(--space-8);
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-6);
-	}
-
-	.title-block {
+	/* Form header */
+	.form-header {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 	}
 
-	.auth-title {
-		font-family: var(--font-display);
-		font-size: 1.85rem;
-		font-weight: 800;
-		letter-spacing: 0.04em;
+	.form-title {
+		font-family: var(--font-sans);
+		font-size: 1.75rem;
+		font-weight: 700;
 		color: var(--text-primary);
-		line-height: 1.1;
+		line-height: 1.2;
+		margin: 0;
+		letter-spacing: -0.01em;
 	}
 
-	.auth-subtitle {
-		font-size: 0.85rem;
+	.form-subtitle {
+		font-size: 0.88rem;
 		color: var(--text-secondary);
+		margin: 0;
 		line-height: 1.4;
 	}
 
+	/* Error banner */
 	.error-banner {
 		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		padding: var(--space-3) var(--space-4);
-		background: rgba(239, 68, 68, 0.1);
-		border: 1px solid rgba(239, 68, 68, 0.35);
-		border-radius: var(--radius-xs);
+		align-items: flex-start;
+		gap: 10px;
+		padding: 12px 14px;
+		background: rgba(239, 68, 68, 0.09);
+		border: 1px solid rgba(239, 68, 68, 0.3);
+		border-radius: 8px;
 		color: #fca5a5;
-		font-size: 0.82rem;
+		font-size: 0.83rem;
+		line-height: 1.4;
 	}
 
-	.error-banner :global(.error-icon) {
+	.error-banner :global(.err-icon) {
 		flex-shrink: 0;
-		color: #ef4444;
+		color: #f87171;
+		margin-top: 1px;
 	}
 
+	/* Form */
 	.auth-form {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-5);
+		gap: 18px;
 	}
 
-	.form-group {
+	.field-group {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-2);
+		gap: 7px;
 	}
 
 	.label-row {
 		display: flex;
 		justify-content: space-between;
-		align-items: baseline;
+		align-items: center;
 	}
 
 	.field-label {
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
+		font-family: var(--font-sans);
+		font-size: 0.82rem;
+		font-weight: 500;
 		color: var(--text-secondary);
-	}
-
-	.field-spec {
-		font-family: var(--font-mono);
-		font-size: 0.65rem;
-		color: var(--text-muted);
+		letter-spacing: 0;
 	}
 
 	.forgot-link {
-		font-size: 0.75rem;
+		font-size: 0.78rem;
 		color: var(--color-lime);
 		text-decoration: none;
-		transition: opacity var(--duration-fast);
+		opacity: 0.85;
+		transition: opacity 180ms;
 	}
 
 	.forgot-link:hover {
+		opacity: 1;
 		text-decoration: underline;
-		opacity: 0.85;
 	}
 
-	.input-wrapper {
+	/* Input */
+	.input-wrap {
 		position: relative;
 		display: flex;
 		align-items: center;
@@ -410,32 +607,33 @@
 
 	.auth-input {
 		width: 100%;
-		background: var(--bg-surface);
-		border: 1px solid var(--border-medium);
+		background: #0d0d13;
+		border: 1px solid rgba(255, 255, 255, 0.1);
 		color: var(--text-primary);
-		padding: 12px 14px 12px 42px;
-		border-radius: var(--radius-xs);
+		padding: 12px 44px 12px 42px;
+		border-radius: 8px;
 		font-size: 0.88rem;
 		font-family: var(--font-sans);
-		transition: border-color var(--duration-fast), box-shadow var(--duration-fast);
+		transition: border-color 180ms, box-shadow 180ms;
+		line-height: 1;
 	}
 
 	.auth-input:focus {
 		outline: none;
 		border-color: var(--color-lime);
-		box-shadow: 0 0 0 1px var(--color-lime);
+		box-shadow: 0 0 0 3px rgba(212, 255, 0, 0.1);
 	}
 
 	.auth-input::placeholder {
-		color: var(--text-dim);
+		color: var(--text-muted);
 	}
 
 	.auth-input:disabled {
-		opacity: 0.6;
+		opacity: 0.55;
 		cursor: not-allowed;
 	}
 
-	.pw-toggle-btn {
+	.pw-toggle {
 		position: absolute;
 		right: 12px;
 		background: transparent;
@@ -445,161 +643,195 @@
 		display: flex;
 		align-items: center;
 		padding: 4px;
-		transition: color var(--duration-fast);
+		border-radius: 4px;
+		transition: color 180ms;
 	}
 
-	.pw-toggle-btn:hover {
-		color: var(--text-primary);
+	.pw-toggle:hover {
+		color: var(--text-secondary);
 	}
 
-	.options-row {
+	/* Remember me */
+	.remember-row {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-	}
-
-	.checkbox-container {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
+		gap: 10px;
 		cursor: pointer;
 		user-select: none;
 	}
 
-	.checkbox-container input {
+	.sr-only {
 		position: absolute;
 		opacity: 0;
-		cursor: pointer;
+		pointer-events: none;
+		width: 1px;
+		height: 1px;
 	}
 
-	.checkbox-custom {
-		width: 16px;
-		height: 16px;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-xs);
-		background: var(--bg-surface);
+	.check-box {
+		width: 17px;
+		height: 17px;
+		border: 1.5px solid rgba(255, 255, 255, 0.22);
+		border-radius: 4px;
+		background: transparent;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		transition: background-color var(--duration-fast), border-color var(--duration-fast);
+		flex-shrink: 0;
+		transition: background 180ms, border-color 180ms;
 	}
 
-	.checkbox-container input:checked ~ .checkbox-custom {
+	.check-box.checked {
 		background: var(--color-lime);
 		border-color: var(--color-lime);
 	}
 
-	.checkbox-container input:checked ~ .checkbox-custom::after {
+	.check-box.checked::after {
 		content: '';
 		width: 4px;
 		height: 8px;
-		border: solid var(--color-lime-text);
-		border-width: 0 2px 2px 0;
-		transform: rotate(45deg);
-		margin-bottom: 2px;
+		border: 2px solid #050507;
+		border-top: none;
+		border-left: none;
+		transform: rotate(45deg) translateY(-1px);
 	}
 
-	.checkbox-label {
-		font-size: 0.78rem;
+	.remember-text {
+		font-size: 0.82rem;
 		color: var(--text-secondary);
 	}
 
+	/* Submit button */
 	.submit-btn {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		gap: var(--space-3);
+		gap: 8px;
+		width: 100%;
 		background: var(--color-lime);
-		color: var(--color-lime-text);
+		color: #050507;
 		border: none;
 		padding: 13px 20px;
-		border-radius: var(--radius-xs);
-		font-family: var(--font-display);
-		font-size: 0.95rem;
-		font-weight: 800;
-		letter-spacing: 0.08em;
+		border-radius: 8px;
+		font-family: var(--font-sans);
+		font-size: 0.92rem;
+		font-weight: 600;
+		letter-spacing: 0.01em;
 		cursor: pointer;
-		transition: background-color var(--duration-fast), transform var(--duration-fast), box-shadow var(--duration-fast);
+		transition: background 180ms, transform 180ms, box-shadow 180ms;
+		margin-top: 4px;
 	}
 
 	.submit-btn:hover:not(:disabled) {
 		background: var(--color-lime-hover);
 		transform: translateY(-1px);
-		box-shadow: 0 4px 18px var(--color-lime-glow);
+		box-shadow: 0 6px 24px rgba(212, 255, 0, 0.2);
 	}
 
 	.submit-btn:active:not(:disabled) {
 		transform: translateY(0);
+		box-shadow: none;
 	}
 
 	.submit-btn:disabled {
-		opacity: 0.65;
+		opacity: 0.6;
 		cursor: not-allowed;
 	}
 
 	.spinner {
-		width: 14px;
-		height: 14px;
-		border: 2px solid var(--color-lime-text);
-		border-top-color: transparent;
+		width: 15px;
+		height: 15px;
+		border: 2px solid rgba(5, 5, 7, 0.4);
+		border-top-color: #050507;
 		border-radius: 50%;
-		animation: spin 0.8s linear infinite;
+		animation: spin 0.75s linear infinite;
+		flex-shrink: 0;
 	}
 
 	@keyframes spin {
 		to { transform: rotate(360deg); }
 	}
 
-	.security-meta {
+	/* Security note */
+	.security-note {
 		display: flex;
 		align-items: center;
-		gap: var(--space-2);
-		font-size: 0.68rem;
+		gap: 7px;
+		font-size: 0.72rem;
 		color: var(--text-muted);
-		border-top: 1px solid var(--border-subtle);
-		padding-top: var(--space-4);
+		justify-content: center;
+		margin-top: -4px;
 	}
 
-	.security-meta :global(.sec-icon) {
-		color: var(--color-lime);
+	.security-note :global(.shield-icon) {
+		color: var(--text-muted);
 		flex-shrink: 0;
 	}
 
-	.card-footer {
-		background: var(--bg-surface);
-		border-top: 1px solid var(--border-subtle);
-		padding: var(--space-4) var(--space-8);
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.footer-prompt {
-		font-size: 0.8rem;
+	/* Switch prompt */
+	.switch-prompt {
+		text-align: center;
+		font-size: 0.84rem;
 		color: var(--text-secondary);
+		margin: 0;
 	}
 
-	.register-anchor {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
+	.switch-link {
 		color: var(--color-lime);
 		text-decoration: none;
-		font-size: 0.82rem;
-		font-weight: 600;
-		transition: opacity var(--duration-fast);
+		font-weight: 500;
+		transition: opacity 180ms;
 	}
 
-	.register-anchor:hover {
-		opacity: 0.85;
+	.switch-link:hover {
+		opacity: 0.8;
 		text-decoration: underline;
 	}
 
-	.auth-sub-footer {
-		text-align: center;
-		font-family: var(--font-mono);
-		font-size: 0.62rem;
-		color: var(--text-muted);
-		letter-spacing: 0.1em;
+	/* ═══════════════════════════════════════
+	   RESPONSIVE
+	═══════════════════════════════════════ */
+
+	/* Desktop: show left panel */
+	@media (min-width: 1024px) {
+		.auth-left {
+			display: flex;
+		}
+		.mobile-logo {
+			display: none;
+		}
+	}
+
+	/* Tablet: narrow left panel */
+	@media (min-width: 768px) and (max-width: 1023px) {
+		.auth-left {
+			display: flex;
+			width: 42%;
+		}
+		.left-inner {
+			padding: 36px 32px;
+		}
+		.editorial-headline {
+			font-size: 1.9rem;
+		}
+		.cinematic-visual {
+			display: none;
+		}
+		.mobile-logo {
+			display: none;
+		}
+	}
+
+	/* Mobile: full width form */
+	@media (max-width: 767px) {
+		.auth-left {
+			display: none;
+		}
+		.auth-right {
+			padding: 32px 20px;
+		}
+		.form-panel {
+			max-width: 100%;
+		}
 	}
 </style>
