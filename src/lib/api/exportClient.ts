@@ -14,11 +14,16 @@ const API_BASE_URL = typeof window !== 'undefined' && window.location.hostname =
  */
 export async function submitRenderJob(req: RenderJobRequest): Promise<ExportJobItem> {
 	try {
+		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+		if (token) headers['Authorization'] = `Bearer ${token}`;
+
 		const res = await fetch(`${API_BASE_URL}/api/render/export`, {
 			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
+			headers,
 			body: JSON.stringify({
 				clip_id: req.clipId,
+				project_id: req.projectId,
 				clip_title: req.clipTitle,
 				aspect_ratio: req.aspectRatio,
 				resolution: req.resolution,

@@ -189,6 +189,65 @@ class MediaAssetResponse(BaseModel):
     representations: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class UserMediaAssetResponse(BaseModel):
+    id: str
+    project_id: str
+    user_id: Optional[str] = None
+    original_filename: str
+    content_sha256: str
+    file_size_bytes: int
+    duration_seconds: float
+    width: int
+    height: int
+    fps_num: int
+    fps_den: int
+    media_type: str = "video"  # "video" | "audio" | "image"
+    indexing_status: str
+    stream_url: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    file_size_formatted: str
+    duration_formatted: str
+    created_at: datetime
+    referencing_projects: List[Dict[str, Any]] = Field(default_factory=list)
+    representations: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class StorageMetricsResponse(BaseModel):
+    quota_bytes: int
+    total_used_bytes: int
+    available_bytes: int
+    usage_percent: float
+    asset_count: int
+    asset_storage_bytes: int
+    render_count: int
+    render_storage_bytes: int
+
+
+class ExportJobSummaryResponse(BaseModel):
+    job_id: str
+    project_id: str
+    project_name: str
+    version_id: Optional[str] = None
+    title: str
+    filename: str
+    status: str
+    progress: int
+    current_stage: str
+    aspect_ratio: str
+    resolution: str
+    fps: int
+    format: str
+    duration: float
+    estimated_size_bytes: Optional[int] = None
+    actual_size_bytes: Optional[int] = None
+    actual_size_formatted: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    download_url: Optional[str] = None
+    error_message: Optional[str] = None
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+
 class RenderJobResponse(BaseModel):
     id: str
     project_id: str

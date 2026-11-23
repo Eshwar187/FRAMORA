@@ -8,6 +8,7 @@ export type ExportAudioCodec = 'aac' | 'copy' | 'pcm_s16le';
 
 export interface RenderJobRequest {
 	clipId: string;
+	projectId?: string;
 	clipTitle: string;
 	sourceUrl: string;
 	sourceDuration: number;

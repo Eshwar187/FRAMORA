@@ -7,11 +7,12 @@ referential integrity enforcement, and distributed render leases.
 import uuid
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import select, update, and_, desc, or_, asc
+from sqlalchemy import select, update, and_, desc, or_, asc, func
 from sqlalchemy.orm import Session
 
 try:
     from .models import (
+        User,
         Project,
         ProjectVersion,
         Sequence,
@@ -42,6 +43,7 @@ try:
     )
 except ImportError:
     from models import (
+        User,
         Project,
         ProjectVersion,
         Sequence,
@@ -896,7 +898,8 @@ class RenderJobRepository:
         session: Session,
         project_id: str,
         version_id: str,
-        render_config: dict
+        render_config: dict,
+        user_id: Optional[str] = None
     ) -> RenderJob:
         """Enqueues a render job with a frozen snapshot of the target version."""
         pv = session.get(ProjectVersion, version_id)
@@ -907,6 +910,7 @@ class RenderJobRepository:
         job = RenderJob(
             id=job_id,
             project_id=project_id,
+            user_id=user_id,
             version_id=version_id,
             status="queued",
             progress_percent=0,
@@ -1026,6 +1030,96 @@ class RenderJobRepository:
         session.flush()
         return res.rowcount == 1
 
+    @staticmethod
+    def list_user_render_jobs(
+        session: Session,
+        user_id: str,
+        status_filter: Optional[str] = None,
+        project_id: Optional[str] = None
+    ) -> List[RenderJob]:
+        """Lists all render jobs belonging to a user directly or through their projects."""
+        user_proj_subq = select(Project.id).where(and_(Project.user_id == user_id, Project.deleted_at.is_(None)))
+        conditions = [
+            or_(
+                RenderJob.user_id == user_id,
+                RenderJob.project_id.in_(user_proj_subq)
+            )
+        ]
+        if status_filter and status_filter.lower() != "all":
+            conditions.append(RenderJob.status == status_filter.lower())
+        if project_id:
+            conditions.append(RenderJob.project_id == project_id)
+
+        stmt = (
+            select(RenderJob)
+            .where(and_(*conditions))
+            .order_by(desc(RenderJob.created_at))
+        )
+        return list(session.execute(stmt).scalars().all())
+
+    @staticmethod
+    def get_render_job(
+        session: Session,
+        job_id: str,
+        user_id: Optional[str] = None
+    ) -> Optional[RenderJob]:
+        """Gets a render job by ID, optionally verifying ownership."""
+        stmt = select(RenderJob).where(RenderJob.id == job_id)
+        job = session.execute(stmt).scalar_one_or_none()
+        if not job:
+            return None
+        if user_id:
+            user_proj_ids = set(session.execute(
+                select(Project.id).where(and_(Project.user_id == user_id, Project.deleted_at.is_(None)))
+            ).scalars().all())
+            if job.user_id != user_id and job.project_id not in user_proj_ids:
+                return None
+        return job
+
+    @staticmethod
+    def retry_render_job(
+        session: Session,
+        job_id: str,
+        user_id: Optional[str] = None
+    ) -> Optional[RenderJob]:
+        """Resets a failed or cancelled render job to queued status."""
+        job = RenderJobRepository.get_render_job(session, job_id, user_id)
+        if not job:
+            return None
+        job.status = "queued"
+        job.progress_percent = 0
+        job.current_stage = "queued"
+        job.error_message = None
+        job.error_details = None
+        job.started_at = None
+        job.completed_at = None
+        job.retry_count = (job.retry_count or 0) + 1
+        job.locked_by_worker_id = None
+        job.lease_token = None
+        job.lease_expires_at = None
+        session.flush()
+        return job
+
+    @staticmethod
+    def cancel_render_job(
+        session: Session,
+        job_id: str,
+        user_id: Optional[str] = None
+    ) -> Optional[RenderJob]:
+        """Cancels a pending or running render job."""
+        job = RenderJobRepository.get_render_job(session, job_id, user_id)
+        if not job:
+            return None
+        if job.status not in ("completed", "failed", "cancelled"):
+            job.status = "cancelled"
+            job.current_stage = "cancelled"
+            job.completed_at = utc_now()
+            job.locked_by_worker_id = None
+            job.lease_token = None
+            job.lease_expires_at = None
+            session.flush()
+        return job
+
 
 class MediaAssetRepository:
     """Manages media asset persistence, representations, and source-stream intelligence."""
@@ -1093,6 +1187,212 @@ class MediaAssetRepository:
         return session.execute(
             select(MediaAsset).where(and_(MediaAsset.id == asset_id, MediaAsset.deleted_at.is_(None)))
         ).scalar_one_or_none()
+
+    @staticmethod
+    def get_user_media_assets(
+        session: Session,
+        user_id: str,
+        search: Optional[str] = None,
+        media_type: Optional[str] = None,
+        sort_by: str = "created_at",
+        sort_dir: str = "desc"
+    ) -> List[MediaAsset]:
+        """
+        Retrieves all active media assets owned by user_id directly or
+        through projects owned by the user.
+        Supports search by filename, filter by media_type ('video', 'audio', 'image'),
+        and sorting.
+        """
+        user_proj_subq = select(Project.id).where(and_(Project.user_id == user_id, Project.deleted_at.is_(None)))
+        conditions = [
+            MediaAsset.deleted_at.is_(None),
+            or_(
+                MediaAsset.user_id == user_id,
+                MediaAsset.project_id.in_(user_proj_subq)
+            )
+        ]
+
+        if search and search.strip():
+            term = f"%{search.strip().lower()}%"
+            conditions.append(func.lower(MediaAsset.original_filename).like(term))
+
+        query = select(MediaAsset).where(and_(*conditions))
+
+        # Sort order
+        if sort_by == "original_filename":
+            order_col = MediaAsset.original_filename
+        elif sort_by == "file_size_bytes":
+            order_col = MediaAsset.file_size_bytes
+        elif sort_by == "duration_seconds":
+            order_col = MediaAsset.duration_seconds
+        else:
+            order_col = MediaAsset.created_at
+
+        if sort_dir.lower() == "asc":
+            query = query.order_by(asc(order_col))
+        else:
+            query = query.order_by(desc(order_col))
+
+        assets = list(session.execute(query).scalars().all())
+
+        if media_type and media_type.lower() != "all":
+            mt = media_type.lower()
+            filtered = []
+            for a in assets:
+                fn = (a.original_filename or "").lower()
+                is_img = any(fn.endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"]) or a.duration_seconds == 0
+                is_audio = any(fn.endswith(ext) for ext in [".mp3", ".wav", ".aac", ".m4a", ".flac", ".ogg"]) or (a.width == 0 and a.height == 0 and a.duration_seconds > 0)
+                is_video = not is_img and not is_audio
+                
+                if mt == "image" and is_img:
+                    filtered.append(a)
+                elif mt == "audio" and is_audio:
+                    filtered.append(a)
+                elif mt == "video" and is_video:
+                    filtered.append(a)
+            return filtered
+
+        return assets
+
+    @staticmethod
+    def get_asset_project_references(
+        session: Session,
+        asset_id: str
+    ) -> List[Dict[str, Any]]:
+        """
+        Queries all active projects whose timelines contain clips referencing this asset.
+        """
+        stmt = (
+            select(
+                Project.id,
+                Project.title,
+                func.count(Clip.id).label("clip_count")
+            )
+            .select_from(Clip)
+            .join(Track, Clip.track_id == Track.id)
+            .join(Sequence, Track.sequence_id == Sequence.id)
+            .join(Project, Sequence.project_id == Project.id)
+            .where(
+                and_(
+                    Clip.asset_id == asset_id,
+                    Project.deleted_at.is_(None)
+                )
+            )
+            .group_by(Project.id, Project.title)
+        )
+        rows = session.execute(stmt).all()
+        return [
+            {
+                "project_id": r[0],
+                "project_name": r[1],
+                "clip_count": r[2]
+            }
+            for r in rows
+        ]
+
+    @staticmethod
+    def safe_delete_media_asset(
+        session: Session,
+        asset_id: str,
+        user_id: str,
+        force: bool = False
+    ) -> Tuple[bool, str, List[Dict[str, Any]]]:
+        """
+        Safely soft-deletes a media asset after checking for active project clip references.
+        Returns (success: bool, message: str, referencing_projects: list).
+        """
+        asset = session.execute(
+            select(MediaAsset).where(and_(MediaAsset.id == asset_id, MediaAsset.deleted_at.is_(None)))
+        ).scalar_one_or_none()
+
+        if not asset:
+            return False, "Asset not found", []
+
+        owns = False
+        if asset.user_id == user_id:
+            owns = True
+        else:
+            proj = session.execute(
+                select(Project).where(and_(Project.id == asset.project_id, Project.user_id == user_id))
+            ).scalar_one_or_none()
+            if proj:
+                owns = True
+
+        if not owns:
+            return False, "Not authorized to delete this asset", []
+
+        references = MediaAssetRepository.get_asset_project_references(session, asset_id)
+        if references and not force:
+            return False, "Asset is referenced by active project(s)", references
+
+        asset.deleted_at = utc_now()
+        session.flush()
+        return True, "Asset deleted successfully", references
+
+    @staticmethod
+    def get_user_storage_metrics(
+        session: Session,
+        user_id: str
+    ) -> Dict[str, Any]:
+        """
+        Calculates user storage utilization across active media assets and completed render jobs.
+        """
+        user = session.get(User, user_id)
+        quota_bytes = user.storage_quota_bytes if user else 5368709120
+
+        user_proj_subq = select(Project.id).where(and_(Project.user_id == user_id, Project.deleted_at.is_(None)))
+        asset_stmt = (
+            select(
+                func.count(MediaAsset.id).label("count"),
+                func.coalesce(func.sum(MediaAsset.file_size_bytes), 0).label("size")
+            )
+            .where(
+                and_(
+                    MediaAsset.deleted_at.is_(None),
+                    or_(
+                        MediaAsset.user_id == user_id,
+                        MediaAsset.project_id.in_(user_proj_subq)
+                    )
+                )
+            )
+        )
+        asset_res = session.execute(asset_stmt).one()
+        asset_count = int(asset_res[0])
+        asset_size_bytes = int(asset_res[1])
+
+        render_stmt = (
+            select(
+                func.count(RenderJob.id).label("count"),
+                func.coalesce(func.sum(RenderJob.actual_size_bytes), 0).label("size")
+            )
+            .where(
+                and_(
+                    RenderJob.status == "completed",
+                    or_(
+                        RenderJob.user_id == user_id,
+                        RenderJob.project_id.in_(user_proj_subq)
+                    )
+                )
+            )
+        )
+        render_res = session.execute(render_stmt).one()
+        render_count = int(render_res[0])
+        render_size_bytes = int(render_res[1])
+
+        total_used_bytes = asset_size_bytes + render_size_bytes
+        available_bytes = max(0, quota_bytes - total_used_bytes)
+        usage_percent = round((total_used_bytes / quota_bytes) * 100, 1) if quota_bytes > 0 else 0.0
+
+        return {
+            "quota_bytes": quota_bytes,
+            "total_used_bytes": total_used_bytes,
+            "available_bytes": available_bytes,
+            "usage_percent": usage_percent,
+            "asset_count": asset_count,
+            "asset_storage_bytes": asset_size_bytes,
+            "render_count": render_count,
+            "render_storage_bytes": render_size_bytes
+        }
 
     @staticmethod
     def add_representation(

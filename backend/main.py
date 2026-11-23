@@ -2,10 +2,15 @@ import os
 import time
 import uuid
 import asyncio
+import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
+from sqlalchemy import select, and_, desc, or_, asc, func
 from sqlalchemy.orm import Session
-from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request, Depends, Header, Query
+
+logger = logging.getLogger("framora")
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request, Depends, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -39,6 +44,9 @@ try:
         VersionRestoreResponse,
         MediaAssetCreateRequest,
         MediaAssetResponse,
+        UserMediaAssetResponse,
+        StorageMetricsResponse,
+        ExportJobSummaryResponse,
         MediaRepresentationCreateRequest,
         TranscriptWordSchema,
         TranscriptWordsBatchRequest,
@@ -70,6 +78,9 @@ except ImportError:
         VersionRestoreResponse,
         MediaAssetCreateRequest,
         MediaAssetResponse,
+        UserMediaAssetResponse,
+        StorageMetricsResponse,
+        ExportJobSummaryResponse,
         MediaRepresentationCreateRequest,
         TranscriptWordSchema,
         TranscriptWordsBatchRequest,
@@ -406,6 +417,8 @@ class CaptionStyleModel(BaseModel):
 
 class RenderExportRequest(BaseModel):
     clip_id: str
+    project_id: Optional[str] = None
+    user_id: Optional[str] = None
     clip_title: Optional[str] = "FRAMORA_SHORT_MASTER"
     aspect_ratio: str = "9:16"  # '9:16' | '16:9' | 'source'
     resolution: str = "1080x1920"
@@ -422,6 +435,8 @@ class RenderExportRequest(BaseModel):
 class RenderJobStatusResponse(BaseModel):
     job_id: str
     clip_id: str
+    project_id: Optional[str] = None
+    user_id: Optional[str] = None
     title: str
     status: str  # 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled'
     progress: int
@@ -1584,6 +1599,19 @@ async def run_render_pipeline(render_id: str, req_data: dict):
             "level": "success"
         })
 
+        try:
+            with transactional_session() as s:
+                db_job = s.get(RenderJob, render_id)
+                if db_job:
+                    db_job.status = "completed"
+                    db_job.progress_percent = 100
+                    db_job.current_stage = "completed"
+                    db_job.output_uri = out_filename
+                    db_job.actual_size_bytes = file_bytes
+                    db_job.completed_at = utc_now()
+        except Exception:
+            pass
+
     except Exception as exc:
         render["status"] = "failed"
         render["error_message"] = str(exc)
@@ -1593,11 +1621,21 @@ async def run_render_pipeline(render_id: str, req_data: dict):
             "message": f"Render Engine error: {str(exc)}",
             "level": "error"
         })
+        try:
+            with transactional_session() as s:
+                db_job = s.get(RenderJob, render_id)
+                if db_job:
+                    db_job.status = "failed"
+                    db_job.current_stage = "failed"
+                    db_job.error_message = str(exc)
+        except Exception:
+            pass
 
 @app.post("/api/render/export", response_model=RenderJobStatusResponse)
 def submit_render_export(
     req: RenderExportRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     render_id = f"rnd-{uuid.uuid4().hex[:8]}"
     duration = req.duration or (req.end_time - req.start_time if req.end_time and req.start_time else 18.5)
@@ -1609,9 +1647,15 @@ def submit_render_export(
 
     preset_name = req.captionStyle.animationPreset if req.captionStyle else "word-highlight"
 
+    user = current_user if isinstance(current_user, User) else None
+    user_id = (user.id if user else None) or req.user_id
+    project_id = req.project_id
+
     job_data = {
         "job_id": render_id,
         "clip_id": req.clip_id,
+        "project_id": project_id,
+        "user_id": user_id,
         "title": req.clip_title or "FRAMORA_SHORT_MASTER",
         "status": "queued",
         "progress": 0,
@@ -1641,6 +1685,32 @@ def submit_render_export(
             }
         ]
     }
+
+    try:
+        with transactional_session() as s:
+            target_proj_id = project_id
+            if not target_proj_id and user_id:
+                user_p = s.execute(select(Project.id).where(and_(Project.user_id == user_id, Project.deleted_at.is_(None)))).scalars().first()
+                target_proj_id = user_p
+            if target_proj_id:
+                pv = s.execute(select(ProjectVersion).where(ProjectVersion.project_id == target_proj_id).order_by(desc(ProjectVersion.version_number))).scalars().first()
+                if pv:
+                    db_job = RenderJob(
+                        id=render_id,
+                        project_id=target_proj_id,
+                        user_id=user_id,
+                        version_id=pv.id,
+                        status="queued",
+                        progress_percent=0,
+                        current_stage="queued",
+                        timeline_snapshot=pv.snapshot_json,
+                        render_config=req.model_dump(),
+                        created_at=utc_now()
+                    )
+                    s.add(db_job)
+                    job_data["project_id"] = target_proj_id
+    except Exception as e:
+        logger.warning(f"Could not persist DB RenderJob: {e}")
 
     renders_db[render_id] = job_data
     background_tasks.add_task(run_render_pipeline, render_id, req.model_dump())
@@ -2485,6 +2555,582 @@ def retry_media_processing_job(project_id: str, job_id: str):
             j.celery_task_id = task.id
 
     return {"status": "retrying", "job_id": job_id, "task_id": task.id}
+
+# ============================================================================
+# V2 Unified Media Library & Export Center Endpoints (Phase 2I.4)
+# ============================================================================
+
+def _format_media_asset_for_user(a: MediaAsset, refs: List[Dict[str, Any]]) -> UserMediaAssetResponse:
+    fn = (a.original_filename or "").lower()
+    is_img = any(fn.endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"]) or a.duration_seconds == 0
+    is_audio = any(fn.endswith(ext) for ext in [".mp3", ".wav", ".aac", ".m4a", ".flac", ".ogg"]) or (a.width == 0 and a.height == 0 and a.duration_seconds > 0)
+    media_type = "image" if is_img else ("audio" if is_audio else "video")
+
+    fb = a.file_size_bytes or 0
+    if fb >= 1024 * 1024 * 1024:
+        size_str = f"{fb / (1024 * 1024 * 1024):.2f} GB"
+    elif fb >= 1024 * 1024:
+        size_str = f"{fb / (1024 * 1024):.1f} MB"
+    else:
+        size_str = f"{max(1, fb // 1024)} KB"
+
+    dur = a.duration_seconds or 0.0
+    dur_min = int(dur // 60)
+    dur_sec = int(dur % 60)
+    dur_str = f"{dur_min:02d}:{dur_sec:02d}"
+
+    stream_url = f"/storage/{a.original_filename}"
+    thumb_url = None
+    reps_data = []
+    if a.representations:
+        for r in a.representations:
+            rep_dict = {
+                "id": r.id,
+                "representation_type": r.representation_type,
+                "storage_uri": r.storage_uri,
+                "file_size_bytes": r.file_size_bytes,
+                "checksum_sha256": r.checksum_sha256,
+                "codec": r.codec,
+                "is_ready": r.is_ready
+            }
+            reps_data.append(rep_dict)
+            if r.representation_type == "thumbnail" and r.storage_uri:
+                thumb_url = f"/storage/{os.path.basename(r.storage_uri)}"
+
+    if not thumb_url:
+        thumb_url = stream_url
+
+    return UserMediaAssetResponse(
+        id=a.id,
+        project_id=a.project_id,
+        user_id=a.user_id,
+        original_filename=a.original_filename,
+        content_sha256=a.content_sha256,
+        file_size_bytes=a.file_size_bytes,
+        duration_seconds=a.duration_seconds,
+        width=a.width,
+        height=a.height,
+        fps_num=a.fps_num,
+        fps_den=a.fps_den,
+        media_type=media_type,
+        indexing_status=a.indexing_status,
+        stream_url=stream_url,
+        thumbnail_url=thumb_url,
+        file_size_formatted=size_str,
+        duration_formatted=dur_str,
+        created_at=a.created_at,
+        referencing_projects=refs,
+        representations=reps_data
+    )
+
+
+@app.get("/api/v2/media/assets", response_model=List[UserMediaAssetResponse], tags=["V2 Media Library"])
+def list_user_media_library(
+    search: Optional[str] = None,
+    media_type: Optional[str] = None,
+    sort_by: str = "created_at",
+    sort_dir: str = "desc",
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """
+    Lists all media assets owned by the authenticated user across projects.
+    Supports filtering by media type, search by filename, and multi-field sorting.
+    """
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    session = get_session()
+    try:
+        user_id = user.id if user else None
+        if not user_id:
+            first_u = session.execute(select(User)).scalars().first()
+            user_id = first_u.id if first_u else "dev-user"
+
+        assets = MediaAssetRepository.get_user_media_assets(
+            session=session,
+            user_id=user_id,
+            search=search,
+            media_type=media_type,
+            sort_by=sort_by,
+            sort_dir=sort_dir
+        )
+        result = []
+        for a in assets:
+            refs = MediaAssetRepository.get_asset_project_references(session, a.id)
+            result.append(_format_media_asset_for_user(a, refs))
+        return result
+    finally:
+        session.close()
+
+
+@app.get("/api/v2/media/assets/{asset_id}", response_model=UserMediaAssetResponse, tags=["V2 Media Library"])
+def get_user_media_asset_detail(
+    asset_id: str,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Returns single media asset details including active project references."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    session = get_session()
+    try:
+        asset = MediaAssetRepository.get_media_asset(session, asset_id)
+        if not asset:
+            raise HTTPException(status_code=404, detail="Media asset not found.")
+
+        user_id = user.id if user else None
+        if user_id:
+            owns = (asset.user_id == user_id)
+            if not owns:
+                p = session.get(Project, asset.project_id)
+                if p and p.user_id == user_id:
+                    owns = True
+            if not owns and not (user and user.is_superuser):
+                raise HTTPException(status_code=403, detail="Not authorized to access this asset.")
+
+        refs = MediaAssetRepository.get_asset_project_references(session, asset.id)
+        return _format_media_asset_for_user(asset, refs)
+    finally:
+        session.close()
+
+
+@app.delete("/api/v2/media/assets/{asset_id}", tags=["V2 Media Library"])
+def delete_user_media_asset(
+    asset_id: str,
+    force: bool = False,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """
+    Safely soft-deletes a media asset from the user library.
+    If the asset is referenced by active project timelines and force=False, returns HTTP 409 Conflict.
+    """
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    session = get_session()
+    try:
+        user_id = user.id if user else None
+        if not user_id:
+            first_u = session.execute(select(User)).scalars().first()
+            user_id = first_u.id if first_u else "dev-user"
+
+        success, msg, refs = MediaAssetRepository.safe_delete_media_asset(
+            session=session,
+            asset_id=asset_id,
+            user_id=user_id,
+            force=force
+        )
+        if not success:
+            if "referenced" in msg.lower():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "message": "Asset is currently referenced by active project timelines.",
+                        "referencing_projects": refs
+                    }
+                )
+            elif "not authorized" in msg.lower():
+                raise HTTPException(status_code=403, detail=msg)
+            else:
+                raise HTTPException(status_code=404, detail=msg)
+
+        session.commit()
+        return {"status": "deleted", "asset_id": asset_id, "message": msg}
+    finally:
+        session.close()
+
+
+@app.post("/api/v2/media/upload", response_model=UserMediaAssetResponse, tags=["V2 Media Library"])
+def upload_to_media_library(
+    file: UploadFile = File(...),
+    project_id: Optional[str] = Form(None),
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """
+    Uploads a media file directly into the authenticated user's Media Library.
+    Enforces storage quotas, validates container magic bytes, and creates canonical MediaAsset.
+    """
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    session = get_session()
+    try:
+        user_id = user.id if user else None
+        if not user_id:
+            first_u = session.execute(select(User)).scalars().first()
+            user_id = first_u.id if first_u else "dev-user"
+
+        target_project_id = project_id
+        if not target_project_id:
+            user_p = session.execute(
+                select(Project).where(and_(Project.user_id == user_id, Project.deleted_at.is_(None))).order_by(desc(Project.updated_at))
+            ).scalars().first()
+            if user_p:
+                target_project_id = user_p.id
+            else:
+                default_p = TimelineRepository.create_project(session, title="General Media Library", user_id=user_id)
+                target_project_id = default_p.id
+                session.commit()
+    finally:
+        session.close()
+
+    ext = validate_file_metadata(file.filename or "", file.content_type)
+    asset_id = str(uuid.uuid4())
+    clean_name = sanitize_filename(file.filename or f"asset_{asset_id[:8]}.mp4")
+    dest_path = str(safe_resolve_path(Path(UPLOAD_DIR), f"{asset_id}_{clean_name}"))
+
+    total_bytes = 0
+    chunk_size = 1024 * 1024
+    first_chunk = b""
+    try:
+        with open(dest_path, "wb") as buffer:
+            while True:
+                if hasattr(file, "file") and hasattr(file.file, "read"):
+                    chunk = file.file.read(chunk_size)
+                else:
+                    chunk = file.read(chunk_size)
+                if not chunk:
+                    break
+                if not first_chunk:
+                    first_chunk = chunk
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_SIZE_BYTES:
+                    buffer.close()
+                    if os.path.exists(dest_path):
+                        os.remove(dest_path)
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_SIZE_MB}MB."
+                    )
+                buffer.write(chunk)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise HTTPException(status_code=500, detail=f"Failed to save upload: {str(exc)}")
+
+    if total_bytes == 0:
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
+
+    if not validate_container_magic_bytes(first_chunk, ext):
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Uploaded file header does not match valid container structure for '{ext}'."
+        )
+
+    if user:
+        if user.used_storage_bytes + total_bytes > user.storage_quota_bytes:
+            if os.path.exists(dest_path):
+                os.remove(dest_path)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="User storage quota exceeded."
+            )
+
+    import hashlib
+    h = hashlib.sha256()
+    with open(dest_path, "rb") as f:
+        while c := f.read(65536):
+            h.update(c)
+    file_sha256 = h.hexdigest()
+
+    canonical_storage_path = os.path.join(STORAGE_DIR, clean_name)
+    if not os.path.exists(canonical_storage_path):
+        try:
+            shutil.copyfile(dest_path, canonical_storage_path)
+        except Exception:
+            pass
+
+    width = 1920
+    height = 1080
+    duration = 15.0
+    fn_lower = clean_name.lower()
+    if any(fn_lower.endswith(e) for e in [".png", ".jpg", ".jpeg", ".webp", ".svg"]):
+        duration = 0.0
+    elif any(fn_lower.endswith(e) for e in [".mp3", ".wav", ".aac", ".m4a"]):
+        width = 0
+        height = 0
+
+    with transactional_session() as s:
+        if user:
+            AuthService.check_and_update_storage_quota(s, user.id, total_bytes)
+
+        asset = MediaAssetRepository.create_media_asset(
+            session=s,
+            project_id=target_project_id,
+            original_filename=clean_name,
+            content_sha256=file_sha256,
+            file_size_bytes=total_bytes,
+            duration_seconds=duration,
+            width=width,
+            height=height,
+            user_id=user_id
+        )
+
+        MediaAssetRepository.add_representation(
+            session=s,
+            asset_id=asset.id,
+            representation_type="source",
+            storage_uri=f"/storage/{clean_name}",
+            file_size_bytes=total_bytes,
+            checksum_sha256=file_sha256,
+            width=width,
+            height=height,
+            is_ready=True
+        )
+
+        return _format_media_asset_for_user(asset, [])
+
+
+@app.get("/api/v2/media/metrics", response_model=StorageMetricsResponse, tags=["V2 Media Library"])
+def get_user_media_metrics(
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Returns storage metrics and quota telemetry for the authenticated user."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    session = get_session()
+    try:
+        user_id = user.id if user else None
+        if not user_id:
+            first_u = session.execute(select(User)).scalars().first()
+            user_id = first_u.id if first_u else "dev-user"
+
+        metrics = MediaAssetRepository.get_user_storage_metrics(session, user_id)
+        return StorageMetricsResponse(**metrics)
+    finally:
+        session.close()
+
+
+@app.get("/api/v2/exports", response_model=List[ExportJobSummaryResponse], tags=["V2 Export Center"])
+def list_user_exports(
+    status: Optional[str] = None,
+    project_id: Optional[str] = None,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """
+    Lists all render jobs for the authenticated user with real-time status and telemetry.
+    Combines persistent DB records with active in-memory render progress.
+    """
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    session = get_session()
+    try:
+        user_id = user.id if user else None
+        if not user_id:
+            first_u = session.execute(select(User)).scalars().first()
+            user_id = first_u.id if first_u else "dev-user"
+
+        db_jobs = RenderJobRepository.list_user_render_jobs(
+            session=session,
+            user_id=user_id,
+            status_filter=status,
+            project_id=project_id
+        )
+
+        results = []
+        seen_ids = set()
+
+        for j in db_jobs:
+            seen_ids.add(j.id)
+            proj = session.get(Project, j.project_id)
+            proj_name = proj.title if proj else "Framora Project"
+
+            live = renders_db.get(j.id)
+            cur_status = live["status"] if live else j.status
+            cur_prog = live["progress"] if live else j.progress_percent
+            cur_stage = live["current_stage"] if live else j.current_stage
+            err_msg = live.get("error_message") if live else j.error_message
+            actual_size = live.get("actual_size_bytes") if live else j.actual_size_bytes
+
+            cfg = j.render_config or {}
+            title = live.get("title") if live else cfg.get("clip_title", "Framora Master")
+            ar = live.get("aspect_ratio") if live else cfg.get("aspect_ratio", "9:16")
+            res = live.get("resolution") if live else cfg.get("resolution", "1080x1920")
+            fps = live.get("fps") if live else cfg.get("fps", 60)
+            fmt = live.get("format") if live else cfg.get("format", "mp4")
+            dur = live.get("duration") if live else float(cfg.get("duration", 18.5))
+            fn = f"{j.id}_{title.replace(' ', '_')}.{fmt}"
+
+            size_formatted = None
+            if actual_size:
+                size_mb = actual_size / (1024 * 1024)
+                size_formatted = f"{size_mb:.1f} MB" if size_mb >= 1.0 else f"{actual_size // 1024} KB"
+
+            results.append(
+                ExportJobSummaryResponse(
+                    job_id=j.id,
+                    project_id=j.project_id,
+                    project_name=proj_name,
+                    version_id=j.version_id,
+                    title=title,
+                    filename=fn,
+                    status=cur_status,
+                    progress=cur_prog,
+                    current_stage=cur_stage,
+                    aspect_ratio=ar,
+                    resolution=res,
+                    fps=fps,
+                    format=fmt,
+                    duration=dur,
+                    estimated_size_bytes=int(dur * 14 * 1024 * 1024 // 8),
+                    actual_size_bytes=actual_size,
+                    actual_size_formatted=size_formatted,
+                    thumbnail_url=live.get("thumbnail_url") if live else None,
+                    download_url=f"/api/render/download/{j.id}" if cur_status == "completed" else None,
+                    error_message=err_msg,
+                    created_at=j.created_at,
+                    completed_at=j.completed_at
+                )
+            )
+
+        for r_id, r in renders_db.items():
+            if r_id in seen_ids:
+                continue
+            r_user = r.get("user_id")
+            if r_user and r_user != user_id:
+                continue
+
+            if status and status.lower() != "all" and r.get("status") != status.lower():
+                continue
+
+            r_pid = r.get("project_id", "default")
+            p_title = "Framora Project"
+            if r_pid and r_pid != "default":
+                p_obj = session.get(Project, r_pid)
+                if p_obj:
+                    p_title = p_obj.title
+
+            fn = f"{r_id}_{r['title'].replace(' ', '_')}.{r.get('format', 'mp4')}"
+            results.append(
+                ExportJobSummaryResponse(
+                    job_id=r_id,
+                    project_id=r_pid,
+                    project_name=p_title,
+                    version_id=None,
+                    title=r.get("title", "Framora Master"),
+                    filename=fn,
+                    status=r.get("status", "queued"),
+                    progress=r.get("progress", 0),
+                    current_stage=r.get("current_stage", "queued"),
+                    aspect_ratio=r.get("aspect_ratio", "9:16"),
+                    resolution=r.get("resolution", "1080x1920"),
+                    fps=r.get("fps", 60),
+                    format=r.get("format", "mp4"),
+                    duration=r.get("duration", 18.5),
+                    estimated_size_bytes=r.get("estimated_size_bytes"),
+                    actual_size_bytes=r.get("actual_size_bytes"),
+                    actual_size_formatted=r.get("actual_size_formatted"),
+                    thumbnail_url=r.get("thumbnail_url"),
+                    download_url=f"/api/render/download/{r_id}" if r.get("status") == "completed" else None,
+                    error_message=r.get("error_message"),
+                    created_at=datetime.fromtimestamp(r.get("created_at", time.time()), timezone.utc),
+                    completed_at=datetime.fromtimestamp(r["completed_at"], timezone.utc) if r.get("completed_at") else None
+                )
+            )
+
+        return results
+    finally:
+        session.close()
+
+
+@app.post("/api/v2/exports/{job_id}/retry", response_model=ExportJobSummaryResponse, tags=["V2 Export Center"])
+def retry_export_job(
+    job_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Retries a failed or cancelled export job."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    user_id = user.id if user else None
+
+    if job_id in renders_db:
+        r = renders_db[job_id]
+        r["status"] = "queued"
+        r["progress"] = 0
+        r["error_message"] = None
+        r["current_stage"] = "queued"
+        r["created_at"] = time.time()
+        background_tasks.add_task(run_render_pipeline, job_id, {})
+
+    with transactional_session() as s:
+        db_job = RenderJobRepository.retry_render_job(s, job_id, user_id=user_id)
+        if not db_job and job_id not in renders_db:
+            raise HTTPException(status_code=404, detail="Render job not found.")
+
+        if job_id not in renders_db and db_job:
+            cfg = db_job.render_config or {}
+            renders_db[job_id] = {
+                "job_id": job_id,
+                "project_id": db_job.project_id,
+                "user_id": db_job.user_id,
+                "title": cfg.get("clip_title", "Framora Master"),
+                "status": "queued",
+                "progress": 0,
+                "current_stage": "queued",
+                "aspect_ratio": cfg.get("aspect_ratio", "9:16"),
+                "resolution": cfg.get("resolution", "1080x1920"),
+                "fps": cfg.get("fps", 60),
+                "format": cfg.get("format", "mp4"),
+                "duration": float(cfg.get("duration", 18.5)),
+                "created_at": time.time(),
+                "logs": []
+            }
+            background_tasks.add_task(run_render_pipeline, job_id, cfg)
+
+    res = list_user_exports(current_user=current_user)
+    for it in res:
+        if it.job_id == job_id:
+            return it
+
+    raise HTTPException(status_code=404, detail="Render job not found.")
+
+
+@app.post("/api/v2/exports/{job_id}/cancel", tags=["V2 Export Center"])
+def cancel_export_job(
+    job_id: str,
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
+    """Cancels an active or queued export job."""
+    user = current_user if isinstance(current_user, User) else None
+    if settings.is_production and not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
+
+    user_id = user.id if user else None
+    found = False
+
+    if job_id in renders_db:
+        r = renders_db[job_id]
+        if r.get("status") in ("queued", "processing", "running"):
+            r["status"] = "cancelled"
+            r["current_stage"] = "cancelled"
+            found = True
+
+    with transactional_session() as s:
+        db_job = RenderJobRepository.cancel_render_job(s, job_id, user_id=user_id)
+        if db_job:
+            found = True
+
+    if not found and job_id not in renders_db:
+        raise HTTPException(status_code=404, detail="Render job not found.")
+
+    return {"status": "cancelled", "job_id": job_id, "message": "Render job successfully cancelled."}
 
 if __name__ == "__main__":
     import uvicorn

@@ -1357,4 +1357,237 @@ export async function getWorkflowExportStatus(
 	return await res.json();
 }
 
+// ============================================================================
+// V2 Media Library & Export Center APIs (Phase 2I.4)
+// ============================================================================
+
+export interface UserMediaAsset {
+	id: string;
+	project_id: string;
+	user_id?: string | null;
+	original_filename: string;
+	content_sha256: string;
+	file_size_bytes: number;
+	duration_seconds: number;
+	width: number;
+	height: number;
+	fps_num: number;
+	fps_den: number;
+	media_type: 'video' | 'audio' | 'image';
+	indexing_status: string;
+	stream_url?: string | null;
+	thumbnail_url?: string | null;
+	file_size_formatted: string;
+	duration_formatted: string;
+	created_at: string;
+	referencing_projects: Array<{
+		project_id: string;
+		project_name: string;
+		clip_count: number;
+	}>;
+	representations: Array<{
+		id: string;
+		representation_type: string;
+		storage_uri: string;
+		file_size_bytes: number;
+		checksum_sha256: string;
+		codec?: string;
+		is_ready: boolean;
+	}>;
+}
+
+export interface UserStorageMetrics {
+	quota_bytes: number;
+	total_used_bytes: number;
+	available_bytes: number;
+	usage_percent: number;
+	asset_count: number;
+	asset_storage_bytes: number;
+	render_count: number;
+	render_storage_bytes: number;
+}
+
+export interface ExportJobSummary {
+	job_id: string;
+	project_id: string;
+	project_name: string;
+	version_id?: string | null;
+	title: string;
+	filename: string;
+	status: 'queued' | 'running' | 'processing' | 'completed' | 'failed' | 'cancelled';
+	progress: number;
+	current_stage: string;
+	aspect_ratio: string;
+	resolution: string;
+	fps: number;
+	format: string;
+	duration: number;
+	estimated_size_bytes?: number | null;
+	actual_size_bytes?: number | null;
+	actual_size_formatted?: string | null;
+	thumbnail_url?: string | null;
+	download_url?: string | null;
+	error_message?: string | null;
+	created_at: string;
+	completed_at?: string | null;
+}
+
+export async function fetchUserMediaAssets(params?: {
+	search?: string;
+	media_type?: string;
+	sort_by?: string;
+	sort_dir?: string;
+}): Promise<UserMediaAsset[]> {
+	const url = new URL(`${API_BASE_URL}/api/v2/media/assets`);
+	if (params?.search) url.searchParams.set('search', params.search);
+	if (params?.media_type && params.media_type !== 'all') url.searchParams.set('media_type', params.media_type);
+	if (params?.sort_by) url.searchParams.set('sort_by', params.sort_by);
+	if (params?.sort_dir) url.searchParams.set('sort_dir', params.sort_dir);
+
+	const headers = await getAuthHeaders();
+	const res = await fetch(url.toString(), { headers });
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to fetch media assets: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function fetchUserMediaAssetDetail(assetId: string): Promise<UserMediaAsset> {
+	const headers = await getAuthHeaders();
+	const res = await fetch(`${API_BASE_URL}/api/v2/media/assets/${assetId}`, { headers });
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to fetch asset detail: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function deleteUserMediaAsset(
+	assetId: string,
+	force = false
+): Promise<{ status: string; asset_id: string; message: string }> {
+	const headers = await getAuthHeaders();
+	const url = new URL(`${API_BASE_URL}/api/v2/media/assets/${assetId}`);
+	if (force) url.searchParams.set('force', 'true');
+
+	const res = await fetch(url.toString(), {
+		method: 'DELETE',
+		headers
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		const msg = typeof err.detail === 'object' ? err.detail.message : err.detail;
+		const error = new Error(msg || `Failed to delete media asset: ${res.statusText}`);
+		(error as any).status = res.status;
+		(error as any).data = err.detail;
+		throw error;
+	}
+	return await res.json();
+}
+
+export async function uploadMediaAsset(
+	file: File,
+	projectId?: string,
+	onProgress?: (pct: number) => void
+): Promise<UserMediaAsset> {
+	const token = await auth.getValidAccessToken().catch(() => null);
+	return new Promise((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		xhr.open('POST', `${API_BASE_URL}/api/v2/media/upload`);
+		if (token) {
+			xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+		}
+
+		if (xhr.upload && onProgress) {
+			xhr.upload.onprogress = (e) => {
+				if (e.lengthComputable) {
+					const pct = Math.round((e.loaded / e.total) * 100);
+					onProgress(pct);
+				}
+			};
+		}
+
+		xhr.onload = () => {
+			if (xhr.status >= 200 && xhr.status < 300) {
+				try {
+					const data = JSON.parse(xhr.responseText);
+					resolve(data);
+				} catch (err) {
+					reject(new Error('Invalid JSON response from server'));
+				}
+			} else {
+				try {
+					const err = JSON.parse(xhr.responseText);
+					reject(new Error(err.detail || `Upload failed with status ${xhr.status}`));
+				} catch {
+					reject(new Error(`Upload failed with status ${xhr.status}`));
+				}
+			}
+		};
+
+		xhr.onerror = () => reject(new Error('Network error during file upload'));
+
+		const formData = new FormData();
+		formData.append('file', file);
+		if (projectId) {
+			formData.append('project_id', projectId);
+		}
+		xhr.send(formData);
+	});
+}
+
+export async function fetchUserStorageMetrics(): Promise<UserStorageMetrics> {
+	const headers = await getAuthHeaders();
+	const res = await fetch(`${API_BASE_URL}/api/v2/media/metrics`, { headers });
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to fetch storage metrics: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function fetchUserExports(params?: {
+	status?: string;
+	project_id?: string;
+}): Promise<ExportJobSummary[]> {
+	const url = new URL(`${API_BASE_URL}/api/v2/exports`);
+	if (params?.status && params.status !== 'all') url.searchParams.set('status', params.status);
+	if (params?.project_id) url.searchParams.set('project_id', params.project_id);
+
+	const headers = await getAuthHeaders();
+	const res = await fetch(url.toString(), { headers });
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to fetch export jobs: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function retryExportJob(jobId: string): Promise<ExportJobSummary> {
+	const headers = await getAuthHeaders();
+	const res = await fetch(`${API_BASE_URL}/api/v2/exports/${jobId}/retry`, {
+		method: 'POST',
+		headers
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to retry export: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function cancelExportJob(jobId: string): Promise<{ status: string; job_id: string; message: string }> {
+	const headers = await getAuthHeaders();
+	const res = await fetch(`${API_BASE_URL}/api/v2/exports/${jobId}/cancel`, {
+		method: 'POST',
+		headers
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to cancel export: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
 	import { auth } from '$lib/stores/authStore.svelte';
 	import { workspace } from '$lib/stores/workspaceStore.svelte';
 	import Logo from '$lib/components/Logo.svelte';
@@ -17,6 +18,7 @@
 		Sparkles
 	} from 'lucide-svelte';
 
+	let currentPath = $derived($page.url.pathname);
 	let isUserMenuOpen = $state(false);
 
 	function toggleUserMenu() {
@@ -52,7 +54,7 @@
 			</a>
 
 			<nav class="workspace-nav" aria-label="Workspace Navigation">
-				<a href="/workspace" class="nav-item active">
+				<a href="/workspace" class="nav-item" class:active={currentPath === '/workspace'}>
 					<Layers size={15} />
 					<span>Workspace</span>
 				</a>
@@ -60,15 +62,15 @@
 					<FolderGit2 size={15} />
 					<span>Projects</span>
 				</a>
-				<a href="/editor" class="nav-item">
+				<a href="/editor" class="nav-item" class:active={currentPath.startsWith('/editor')}>
 					<Sparkles size={15} />
 					<span>Editor</span>
 				</a>
-				<a href="/ingest" class="nav-item">
+				<a href="/media" class="nav-item" class:active={currentPath.startsWith('/media')}>
 					<UploadCloud size={15} />
 					<span>Media Library</span>
 				</a>
-				<a href="/export" class="nav-item">
+				<a href="/exports" class="nav-item" class:active={currentPath.startsWith('/exports')}>
 					<Download size={15} />
 					<span>Exports</span>
 				</a>

@@ -85,6 +85,7 @@ class ExportManager {
 
 		const req: RenderJobRequest = {
 			clipId: clip?.id || 'master-1',
+			projectId: editor.backendProjectId || undefined,
 			clipTitle,
 			sourceUrl: clip?.url || '',
 			sourceDuration: editor.duration || 18.5,
