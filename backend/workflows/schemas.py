@@ -235,29 +235,58 @@ class HookEvaluationResponse(BaseModel):
 
 
 # ============================================================================
-# 4. Contextual B-Roll Suggestion Schemas
+# 4. Contextual B-Roll & Creative Intelligence Schemas (Phase 2J.4)
 # ============================================================================
+
+class ContextualMatchBreakdown(BaseModel):
+    """Explainable breakdown of contextual B-roll scoring factors."""
+    semantic_relevance_score: float = Field(ge=0.0, le=100.0, description="Match between spoken dialogue concepts and visual imagery")
+    action_concept_score: float = Field(ge=0.0, le=100.0, description="Correlation with actions, verbs, and processes described")
+    visual_motion_score: float = Field(ge=0.0, le=100.0, description="Dynamic camera movement and visual engagement value")
+    shot_pacing_score: float = Field(ge=0.0, le=100.0, description="Fitness for natural cutaway duration without rushing or dragging")
+    freshness_score: float = Field(ge=0.0, le=100.0, description="Penalty avoidance for repeatedly using same footage")
+    composite_score: float = Field(ge=0.0, le=100.0, description="Weighted composite confidence score")
+
 
 class BRollSuggestionItem(BaseModel):
     """A specific scene recommended as cutaway overlay over a talking head."""
     suggestion_id: str = Field(default_factory=generate_uuid)
     scene_id: str
+    source_asset_id: Optional[str] = None
+    source_asset_name: Optional[str] = None
     target_timeline_start_seconds: float
     target_duration_seconds: float
     source_start_seconds: float
     source_end_seconds: float
+    source_in_pts: Optional[int] = None
+    source_out_pts: Optional[int] = None
     thumbnail_uri: Optional[str] = None
     topic_matched: str
+    extracted_entities: List[str] = Field(default_factory=list)
     visual_description: str
     relevance_explanation: str
+    evidence_type: Literal[
+        "neural_embedding",
+        "semantic_concept",
+        "visual_tag_match",
+        "scene_description_match",
+        "aligned_dialogue",
+        "motion_heuristic"
+    ] = "visual_tag_match"
+    known_limitations: Optional[str] = None
+    scoring_breakdown: Optional[ContextualMatchBreakdown] = None
     score: float = Field(ge=0.0, le=100.0)
 
 
 class BRollSuggestionRequest(BaseModel):
     """Request parameters for generating contextual B-roll placements."""
-    max_suggestions: int = Field(default=4, ge=1, le=10)
-    min_cutaway_duration: float = Field(default=2.0, ge=1.0, le=5.0)
-    max_cutaway_duration: float = Field(default=5.0, ge=2.0, le=10.0)
+    max_suggestions: int = Field(default=5, ge=1, le=15)
+    min_cutaway_duration: float = Field(default=2.0, ge=1.0, le=6.0)
+    max_cutaway_duration: float = Field(default=5.0, ge=2.0, le=12.0)
+    target_timeline_range_start: Optional[float] = None
+    target_timeline_range_end: Optional[float] = None
+    dialogue_topic_filter: Optional[str] = None
+    include_user_library: bool = True
 
 
 class BRollSuggestionResponse(BaseModel):
@@ -265,16 +294,91 @@ class BRollSuggestionResponse(BaseModel):
     has_suggestions: bool
     message: str
     suggestions: List[BRollSuggestionItem]
+    analyzed_dialogue_topics: List[str] = Field(default_factory=list)
 
 
 class ApplyBRollRequest(BaseModel):
     """Request to insert an accepted B-roll suggestion onto track V2."""
     suggestion_id: str
     scene_id: str
+    source_asset_id: Optional[str] = None
     target_timeline_start_seconds: float
     duration_seconds: float
     source_start_seconds: float
     source_end_seconds: float
+    track_id: str = "V2"
+    pan_x: float = 0.0
+    pan_y: float = 0.0
+    scale: float = 1.0
+    opacity: float = 1.0
+    transition_type: Optional[str] = None
+
+
+class BRollCoverageGap(BaseModel):
+    """An identified gap in visual pacing, such as a long uninterrupted talking-head."""
+    gap_id: str = Field(default_factory=generate_uuid)
+    timeline_start_seconds: float
+    timeline_end_seconds: float
+    duration_seconds: float
+    dialogue_topic: str
+    spoken_text: str
+    issue_type: Literal[
+        "uninterrupted_talking_head",
+        "visual_fatigue",
+        "unmatched_concept",
+        "repetitive_shot"
+    ]
+    urgency: Literal["high", "medium", "low"]
+    suggested_action: str
+    recommended_suggestion: Optional[BRollSuggestionItem] = None
+
+
+class BRollCoverageReport(BaseModel):
+    """Actionable analysis of visual variety and B-roll coverage across the timeline."""
+    project_id: str
+    timeline_duration_seconds: float
+    talking_head_duration_seconds: float
+    broll_duration_seconds: float
+    broll_coverage_percentage: float
+    talking_head_longest_stretch_seconds: float
+    total_gaps_count: int
+    gaps: List[BRollCoverageGap]
+    overall_pacing_assessment: str
+    visual_diversity_score: float = Field(ge=0.0, le=100.0)
+
+
+class BRollCoverageAnalysisRequest(BaseModel):
+    """Request to analyze visual coverage and discover pacing gaps."""
+    max_talking_head_threshold_seconds: float = Field(default=7.5, ge=4.0, le=20.0)
+    include_user_library: bool = True
+
+
+class BatchApplyBRollRequest(BaseModel):
+    """Request to apply multiple selected B-roll cutaways in a single atomic timeline update."""
+    items: List[ApplyBRollRequest]
+
+
+class BatchApplyBRollResponse(BaseModel):
+    """Result of batch applying multiple B-roll overlays."""
+    project_id: str
+    applied_count: int
+    sequence_id: str
+    version_number: int
+    edit_plan: Optional[EditPlan] = None
+
+
+class BRollOperationRequest(BaseModel):
+    """Interactive visual operations for B-roll overlays (replace, trim, adjust, remove)."""
+    operation: Literal["insert", "replace", "trim", "adjust_transform", "remove"]
+    clip_id: Optional[str] = None
+    target_track_id: str = "V2"
+    replacement_suggestion: Optional[ApplyBRollRequest] = None
+    new_timeline_start_seconds: Optional[float] = None
+    new_duration_seconds: Optional[float] = None
+    pan_x: Optional[float] = None
+    pan_y: Optional[float] = None
+    scale: Optional[float] = None
+    opacity: Optional[float] = None
 
 
 # ============================================================================

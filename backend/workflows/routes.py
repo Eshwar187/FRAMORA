@@ -18,6 +18,8 @@ try:
         SilenceDetectionRequest, SilenceDetectionResponse,
         HookEvaluationRequest, HookEvaluationResponse,
         BRollSuggestionRequest, BRollSuggestionResponse, ApplyBRollRequest,
+        BRollCoverageAnalysisRequest, BRollCoverageReport,
+        BatchApplyBRollRequest, BatchApplyBRollResponse, BRollOperationRequest,
         WorkflowExportRequest, WorkflowExportResponse
     )
     from .highlight_engine import highlight_engine
@@ -35,6 +37,8 @@ except ImportError:
         SilenceDetectionRequest, SilenceDetectionResponse,
         HookEvaluationRequest, HookEvaluationResponse,
         BRollSuggestionRequest, BRollSuggestionResponse, ApplyBRollRequest,
+        BRollCoverageAnalysisRequest, BRollCoverageReport,
+        BatchApplyBRollRequest, BatchApplyBRollResponse, BRollOperationRequest,
         WorkflowExportRequest, WorkflowExportResponse
     )
     from .highlight_engine import highlight_engine
@@ -162,6 +166,52 @@ def apply_broll(
     """
     try:
         return broll_suggester.create_apply_plan(session, project_id, request)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+@router.post("/broll/coverage", response_model=BRollCoverageReport)
+def analyze_broll_coverage(
+    project_id: str,
+    request: BRollCoverageAnalysisRequest,
+    session: Session = Depends(get_session)
+):
+    """
+    Scans sequence timeline tracks to detect uninterrupted talking heads and coverage gaps.
+    Returns actionable recommendations with pre-matched candidate B-roll.
+    """
+    try:
+        return broll_suggester.analyze_coverage(session, project_id, request)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+@router.post("/broll/batch-apply", response_model=BatchApplyBRollResponse)
+def batch_apply_broll(
+    project_id: str,
+    request: BatchApplyBRollRequest,
+    session: Session = Depends(get_session)
+):
+    """
+    Applies multiple accepted B-roll recommendations in a single atomic update.
+    """
+    try:
+        return broll_suggester.batch_apply_broll(session, project_id, request)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+
+
+@router.post("/broll/operate")
+def operate_broll(
+    project_id: str,
+    request: BRollOperationRequest,
+    session: Session = Depends(get_session)
+):
+    """
+    Executes visual B-roll operations: insert, replace, trim, adjust_transform, remove.
+    """
+    try:
+        return broll_suggester.execute_broll_operation(session, project_id, request)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 

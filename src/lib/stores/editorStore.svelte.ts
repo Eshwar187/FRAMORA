@@ -59,6 +59,9 @@ import {
 	evaluateWorkflowHooks,
 	suggestWorkflowBRoll,
 	applyWorkflowBRoll,
+	analyzeBRollCoverage,
+	batchApplyBRoll,
+	operateWorkflowBRoll,
 	exportWorkflowTimeline,
 	getWorkflowExportStatus,
 	type BackendSequenceSnapshot,
@@ -81,6 +84,9 @@ import {
 	type BackendSilenceDetectionResponse,
 	type BackendHookEvaluationResponse,
 	type BackendBRollSuggestionItem,
+	type BackendBRollCoverageReport,
+	type BackendBRollCoverageGap,
+	type BackendBatchApplyBRollResponse,
 	type BackendWorkflowExportResponse
 } from '$lib/api/timelineClient';
 
@@ -173,6 +179,10 @@ class EditorState {
 	hookEvaluationResult = $state<BackendHookEvaluationResponse | null>(null);
 	isFindingBRoll = $state<boolean>(false);
 	brollSuggestions = $state<BackendBRollSuggestionItem[]>([]);
+	isAnalyzingCoverage = $state<boolean>(false);
+	coverageReport = $state<BackendBRollCoverageReport | null>(null);
+	isBatchApplyingBRoll = $state<boolean>(false);
+	brollSubTab = $state<'suggestions' | 'coverage'>('suggestions');
 	isExportingWorkflow = $state<boolean>(false);
 	activeExportJob = $state<any | null>(null);
 	workflowError = $state<string | null>(null);
@@ -2084,7 +2094,15 @@ class EditorState {
 		}
 	}
 
-	async runBRollSuggestion(maxSuggestions = 4) {
+	async runBRollSuggestion(options: {
+		maxSuggestions?: number;
+		minDuration?: number;
+		maxDuration?: number;
+		rangeStart?: number;
+		rangeEnd?: number;
+		topicFilter?: string;
+		includeUserLibrary?: boolean;
+	} = {}) {
 		if (!this.backendProjectId) {
 			await this.initOrConnectBackendProject();
 		}
@@ -2093,12 +2111,76 @@ class EditorState {
 		this.isFindingBRoll = true;
 		this.workflowError = null;
 		try {
-			const res = await suggestWorkflowBRoll(this.backendProjectId, maxSuggestions);
+			const res = await suggestWorkflowBRoll(this.backendProjectId, {
+				maxSuggestions: options.maxSuggestions ?? 6,
+				minCutawayDuration: options.minDuration ?? 2.0,
+				maxCutawayDuration: options.maxDuration ?? 5.0,
+				targetTimelineRangeStart: options.rangeStart,
+				targetTimelineRangeEnd: options.rangeEnd,
+				dialogueTopicFilter: options.topicFilter,
+				includeUserLibrary: options.includeUserLibrary ?? true
+			});
 			this.brollSuggestions = res.suggestions || [];
 		} catch (err: any) {
 			this.workflowError = err.message || 'Failed to find B-roll suggestions.';
 		} finally {
 			this.isFindingBRoll = false;
+		}
+	}
+
+	async runCoverageAnalysis(thresholdSeconds = 7.5) {
+		if (!this.backendProjectId) {
+			await this.initOrConnectBackendProject();
+		}
+		if (!this.backendProjectId) return;
+
+		this.isAnalyzingCoverage = true;
+		this.workflowError = null;
+		try {
+			const report = await analyzeBRollCoverage(this.backendProjectId, {
+				maxTalkingHeadThresholdSeconds: thresholdSeconds,
+				includeUserLibrary: true
+			});
+			this.coverageReport = report;
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to analyze B-roll coverage.';
+		} finally {
+			this.isAnalyzingCoverage = false;
+		}
+	}
+
+	async applyAllCoverageGaps() {
+		if (!this.backendProjectId || !this.coverageReport || !this.coverageReport.gaps.length) return;
+		const validItems = this.coverageReport.gaps
+			.filter((g) => g.recommended_suggestion)
+			.map((g) => {
+				const s = g.recommended_suggestion!;
+				return {
+					suggestion_id: s.suggestion_id,
+					scene_id: s.scene_id,
+					source_asset_id: s.source_asset_id,
+					target_timeline_start_seconds: s.target_timeline_start_seconds,
+					duration_seconds: s.target_duration_seconds,
+					source_start_seconds: s.source_start_seconds,
+					source_end_seconds: s.source_end_seconds,
+					track_id: 'V2',
+					pan_x: 0,
+					pan_y: 0,
+					scale: 1.0,
+					opacity: 1.0
+				};
+			});
+
+		if (!validItems.length) return;
+		this.isBatchApplyingBRoll = true;
+		try {
+			await batchApplyBRoll(this.backendProjectId, validItems);
+			await this.loadBackendProject(this.backendProjectId);
+			await this.runCoverageAnalysis();
+		} catch (err: any) {
+			this.workflowError = err.message || 'Failed to apply B-roll gaps.';
+		} finally {
+			this.isBatchApplyingBRoll = false;
 		}
 	}
 
@@ -2108,10 +2190,12 @@ class EditorState {
 			const plan = await applyWorkflowBRoll(this.backendProjectId, {
 				suggestion_id: item.suggestion_id,
 				scene_id: item.scene_id,
+				source_asset_id: item.source_asset_id,
 				target_timeline_start_seconds: item.target_timeline_start_seconds,
 				duration_seconds: item.target_duration_seconds,
 				source_start_seconds: item.source_start_seconds,
-				source_end_seconds: item.source_end_seconds
+				source_end_seconds: item.source_end_seconds,
+				track_id: 'V2'
 			});
 			if (plan) {
 				this.activeEditPlan = plan;

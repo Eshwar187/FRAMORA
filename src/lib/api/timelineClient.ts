@@ -1315,17 +1315,34 @@ export interface BackendHookEvaluationResponse {
 	hook_alternatives: BackendHookAlternative[];
 }
 
+export interface BackendContextualMatchBreakdown {
+	semantic_relevance_score: number;
+	action_concept_score: number;
+	visual_motion_score: number;
+	shot_pacing_score: number;
+	freshness_score: number;
+	composite_score: number;
+}
+
 export interface BackendBRollSuggestionItem {
 	suggestion_id: string;
 	scene_id: string;
+	source_asset_id?: string | null;
+	source_asset_name?: string | null;
 	target_timeline_start_seconds: number;
 	target_duration_seconds: number;
 	source_start_seconds: number;
 	source_end_seconds: number;
+	source_in_pts?: number | null;
+	source_out_pts?: number | null;
 	thumbnail_uri?: string | null;
 	topic_matched: string;
+	extracted_entities?: string[];
 	visual_description: string;
 	relevance_explanation: string;
+	evidence_type?: string;
+	known_limitations?: string | null;
+	scoring_breakdown?: BackendContextualMatchBreakdown | null;
 	score: number;
 }
 
@@ -1333,6 +1350,41 @@ export interface BackendBRollSuggestionResponse {
 	has_suggestions: boolean;
 	message: string;
 	suggestions: BackendBRollSuggestionItem[];
+	analyzed_dialogue_topics?: string[];
+}
+
+export interface BackendBRollCoverageGap {
+	gap_id: string;
+	timeline_start_seconds: number;
+	timeline_end_seconds: number;
+	duration_seconds: number;
+	dialogue_topic: string;
+	spoken_text: string;
+	issue_type: 'uninterrupted_talking_head' | 'visual_fatigue' | 'unmatched_concept' | 'repetitive_shot';
+	urgency: 'high' | 'medium' | 'low';
+	suggested_action: string;
+	recommended_suggestion?: BackendBRollSuggestionItem | null;
+}
+
+export interface BackendBRollCoverageReport {
+	project_id: string;
+	timeline_duration_seconds: number;
+	talking_head_duration_seconds: number;
+	broll_duration_seconds: number;
+	broll_coverage_percentage: number;
+	talking_head_longest_stretch_seconds: number;
+	total_gaps_count: number;
+	gaps: BackendBRollCoverageGap[];
+	overall_pacing_assessment: string;
+	visual_diversity_score: number;
+}
+
+export interface BackendBatchApplyBRollResponse {
+	project_id: string;
+	applied_count: number;
+	sequence_id: string;
+	version_number: number;
+	edit_plan?: BackendEditPlan | null;
 }
 
 export interface BackendWorkflowExportResponse {
@@ -1451,12 +1503,28 @@ export async function evaluateWorkflowHooks(
 
 export async function suggestWorkflowBRoll(
 	projectId: string,
-	maxSuggestions = 4
+	options: {
+		maxSuggestions?: number;
+		minCutawayDuration?: number;
+		maxCutawayDuration?: number;
+		targetTimelineRangeStart?: number;
+		targetTimelineRangeEnd?: number;
+		dialogueTopicFilter?: string;
+		includeUserLibrary?: boolean;
+	} = {}
 ): Promise<BackendBRollSuggestionResponse> {
 	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/suggest`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ max_suggestions: maxSuggestions })
+		body: JSON.stringify({
+			max_suggestions: options.maxSuggestions ?? 6,
+			min_cutaway_duration: options.minCutawayDuration ?? 2.0,
+			max_cutaway_duration: options.maxCutawayDuration ?? 5.0,
+			target_timeline_range_start: options.targetTimelineRangeStart,
+			target_timeline_range_end: options.targetTimelineRangeEnd,
+			dialogue_topic_filter: options.dialogueTopicFilter,
+			include_user_library: options.includeUserLibrary ?? true
+		})
 	});
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
@@ -1470,20 +1538,117 @@ export async function applyWorkflowBRoll(
 	item: {
 		suggestion_id: string;
 		scene_id: string;
+		source_asset_id?: string | null;
 		target_timeline_start_seconds: number;
 		duration_seconds: number;
 		source_start_seconds: number;
 		source_end_seconds: number;
+		track_id?: string;
+		pan_x?: number;
+		pan_y?: number;
+		scale?: number;
+		opacity?: number;
 	}
 ): Promise<BackendEditPlan> {
 	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/apply`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(item)
+		body: JSON.stringify({
+			suggestion_id: item.suggestion_id,
+			scene_id: item.scene_id,
+			source_asset_id: item.source_asset_id,
+			target_timeline_start_seconds: item.target_timeline_start_seconds,
+			duration_seconds: item.duration_seconds,
+			source_start_seconds: item.source_start_seconds,
+			source_end_seconds: item.source_end_seconds,
+			track_id: item.track_id || 'V2',
+			pan_x: item.pan_x ?? 0.0,
+			pan_y: item.pan_y ?? 0.0,
+			scale: item.scale ?? 1.0,
+			opacity: item.opacity ?? 1.0
+		})
 	});
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to apply B-roll plan: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function analyzeBRollCoverage(
+	projectId: string,
+	options: {
+		maxTalkingHeadThresholdSeconds?: number;
+		includeUserLibrary?: boolean;
+	} = {}
+): Promise<BackendBRollCoverageReport> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/coverage`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			max_talking_head_threshold_seconds: options.maxTalkingHeadThresholdSeconds ?? 7.5,
+			include_user_library: options.includeUserLibrary ?? true
+		})
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to analyze B-roll coverage: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function batchApplyBRoll(
+	projectId: string,
+	items: Array<{
+		suggestion_id: string;
+		scene_id: string;
+		source_asset_id?: string | null;
+		target_timeline_start_seconds: number;
+		duration_seconds: number;
+		source_start_seconds: number;
+		source_end_seconds: number;
+		track_id?: string;
+		pan_x?: number;
+		pan_y?: number;
+		scale?: number;
+		opacity?: number;
+	}>
+): Promise<BackendBatchApplyBRollResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/batch-apply`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ items })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to batch apply B-roll: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function operateWorkflowBRoll(
+	projectId: string,
+	request: {
+		operation: 'insert' | 'replace' | 'trim' | 'adjust_transform' | 'remove';
+		clip_id?: string;
+		target_track_id?: string;
+		replacement_suggestion?: any;
+		new_timeline_start_seconds?: number;
+		new_duration_seconds?: number;
+		pan_x?: number;
+		pan_y?: number;
+		scale?: number;
+		opacity?: number;
+	}
+): Promise<BackendEditPlan> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/operate`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(request)
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to operate B-roll: ${res.statusText}`);
 	}
 	return await res.json();
 }

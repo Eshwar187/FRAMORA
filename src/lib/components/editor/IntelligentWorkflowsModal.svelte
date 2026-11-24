@@ -14,6 +14,12 @@
 
 	let hookWindow = $state<number>(20.0);
 
+	let brollMinDuration = $state<number>(2.0);
+	let brollMaxDuration = $state<number>(5.0);
+	let brollTopicQuery = $state<string>('');
+	let brollIncludeLibrary = $state<boolean>(true);
+	let coverageThreshold = $state<number>(7.5);
+
 	let exportPreset = $state<'9:16_vertical' | '1:1_square' | '16:9_landscape'>('9:16_vertical');
 	let exportQuality = $state<'preview' | 'final_master'>('final_master');
 	let exportBurnCaptions = $state<boolean>(true);
@@ -491,68 +497,330 @@
 				</div>
 			{/if}
 
-			<!-- Tab 4: B-Roll Matcher -->
+			<!-- Tab 4: Contextual B-Roll & Creative Intelligence (Phase 2J.4) -->
 			{#if editor.activeWorkflowTab === 'broll'}
 				<div class="tab-content">
-					<div class="controls-panel">
+					<!-- Sub-tab Selector -->
+					<div class="subtab-pills-bar">
 						<button
 							type="button"
-							class="primary-action-btn"
-							disabled={editor.isFindingBRoll}
-							onclick={() => editor.runBRollSuggestion(4)}
+							class="subtab-pill"
+							class:active={editor.brollSubTab === 'suggestions'}
+							onclick={() => editor.brollSubTab = 'suggestions'}
 						>
-							{#if editor.isFindingBRoll}
-								<RefreshCw size={15} class="spin-icon" />
-								<span>MATCHING PROJECT VISUAL SHOTS TO TOPICS...</span>
-							{:else}
-								<Film size={15} />
-								<span>SCAN PROJECT FOOTAGE FOR B-ROLL CUTAWAYS</span>
-							{/if}
+							<Sparkles size={14} />
+							<span>Contextual Recommendations</span>
+						</button>
+						<button
+							type="button"
+							class="subtab-pill"
+							class:active={editor.brollSubTab === 'coverage'}
+							onclick={() => {
+								editor.brollSubTab = 'coverage';
+								if (!editor.coverageReport && !editor.isAnalyzingCoverage) {
+									editor.runCoverageAnalysis(coverageThreshold);
+								}
+							}}
+						>
+							<Layers size={14} />
+							<span>Coverage & Pacing Analyzer</span>
 						</button>
 					</div>
 
-					<div class="results-scroll-container">
-						{#if editor.brollSuggestions.length > 0}
-							<div class="broll-grid">
-								{#each editor.brollSuggestions as broll}
-									<div class="broll-card">
-										{#if broll.thumbnail_uri}
-											<img src={broll.thumbnail_uri} alt={broll.visual_description} class="broll-thumb" />
-										{:else}
-											<div class="broll-thumb-placeholder">
-												<Film size={24} />
-											</div>
-										{/if}
+					<!-- Subtab 1: Recommendations -->
+					{#if editor.brollSubTab === 'suggestions'}
+						<div class="controls-panel">
+							<div class="control-row">
+								<div class="control-col">
+									<label for="broll-topic-input">Dialogue Topic Filter (Optional):</label>
+									<input
+										id="broll-topic-input"
+										type="text"
+										class="filter-input"
+										placeholder="e.g. neural network, GPU, code, architecture"
+										bind:value={brollTopicQuery}
+									/>
+								</div>
+								<div class="control-col slider-col">
+									<label for="broll-max-dur">Target Cutaway Length: <strong>{brollMaxDuration.toFixed(1)}s</strong></label>
+									<input
+										id="broll-max-dur"
+										type="range"
+										min="1.5"
+										max="8.0"
+										step="0.5"
+										bind:value={brollMaxDuration}
+									/>
+								</div>
+								<div class="control-col checkbox-col">
+									<label class="checkbox-label">
+										<input type="checkbox" bind:checked={brollIncludeLibrary} />
+										<span>Search Across Library Assets</span>
+									</label>
+								</div>
+							</div>
 
-										<div class="broll-info">
-											<div class="broll-header-row">
-												<span class="broll-topic-badge">Matched: "{broll.topic_matched}"</span>
-												<span class="broll-dur-badge">{broll.target_duration_seconds}s cutaway</span>
+							<button
+								type="button"
+								class="primary-action-btn"
+								disabled={editor.isFindingBRoll}
+								onclick={() => editor.runBRollSuggestion({
+									maxSuggestions: 6,
+									minDuration: brollMinDuration,
+									maxDuration: brollMaxDuration,
+									topicFilter: brollTopicQuery.trim() || undefined,
+									includeUserLibrary: brollIncludeLibrary
+								})}
+							>
+								{#if editor.isFindingBRoll}
+									<RefreshCw size={15} class="spin-icon" />
+									<span>ANALYZING DIALOGUE CONCEPTS & SCENE MOTION...</span>
+								{:else}
+									<Film size={15} />
+									<span>DISCOVER CONTEXTUAL B-ROLL CUTAWAYS</span>
+								{/if}
+							</button>
+						</div>
+
+						<div class="results-scroll-container">
+							{#if editor.brollSuggestions.length > 0}
+								<div class="broll-grid">
+									{#each editor.brollSuggestions as broll}
+										<div class="broll-card">
+											<div class="broll-thumb-container">
+												{#if broll.thumbnail_uri}
+													<img src={broll.thumbnail_uri} alt={broll.visual_description} class="broll-thumb" />
+												{:else}
+													<div class="broll-thumb-placeholder">
+														<Film size={24} />
+													</div>
+												{/if}
+												<span class="evidence-pill evidence-{broll.evidence_type || 'heuristic'}">
+													{broll.evidence_type === 'neural_embedding' ? '🧠 Neural Vector' :
+													 broll.evidence_type === 'semantic_concept' ? '💡 Semantic Concept' :
+													 broll.evidence_type === 'visual_tag_match' ? '🏷️ Visual Tag' :
+													 broll.evidence_type === 'aligned_dialogue' ? '💬 Aligned Speech' : '⚡ Motion Heuristic'}
+												</span>
 											</div>
-											<p class="broll-desc">{broll.visual_description}</p>
-											<p class="broll-expl">{broll.relevance_explanation}</p>
-											<div class="broll-actions">
-												<span class="broll-tc">Overlay at: {formatSec(broll.target_timeline_start_seconds)}</span>
-												<button
-													type="button"
-													class="apply-btn"
-													onclick={() => editor.applyBRollItem(broll)}
-												>
-													Insert to Track V2
-												</button>
+
+											<div class="broll-info">
+												<div class="broll-header-row">
+													<div class="topic-tag-group">
+														<span class="broll-topic-badge">Matched: "{broll.topic_matched}"</span>
+														{#if broll.source_asset_name}
+															<span class="source-asset-pill">{broll.source_asset_name}</span>
+														{/if}
+													</div>
+													<div class="score-badge-highlight">
+														<Flame size={12} />
+														<span>{broll.score}% Match</span>
+													</div>
+												</div>
+
+												<p class="broll-desc">{broll.visual_description}</p>
+												<p class="broll-expl">{broll.relevance_explanation}</p>
+
+												{#if broll.scoring_breakdown}
+													<div class="breakdown-grid">
+														<div class="breakdown-item">
+															<span class="breakdown-k">Semantic</span>
+															<span class="breakdown-v">{broll.scoring_breakdown.semantic_relevance_score}%</span>
+														</div>
+														<div class="breakdown-item">
+															<span class="breakdown-k">Action</span>
+															<span class="breakdown-v">{broll.scoring_breakdown.action_concept_score}%</span>
+														</div>
+														<div class="breakdown-item">
+															<span class="breakdown-k">Motion</span>
+															<span class="breakdown-v">{broll.scoring_breakdown.visual_motion_score}%</span>
+														</div>
+														<div class="breakdown-item">
+															<span class="breakdown-k">Pacing</span>
+															<span class="breakdown-v">{broll.scoring_breakdown.shot_pacing_score}%</span>
+														</div>
+														<div class="breakdown-item">
+															<span class="breakdown-k">Freshness</span>
+															<span class="breakdown-v">{broll.scoring_breakdown.freshness_score}%</span>
+														</div>
+													</div>
+												{/if}
+
+												{#if broll.known_limitations}
+													<p class="broll-limitations">⚠️ {broll.known_limitations}</p>
+												{/if}
+
+												<div class="broll-actions">
+													<div class="tc-meta">
+														<span class="broll-tc">Overlay at: {formatSec(broll.target_timeline_start_seconds)}</span>
+														<span class="broll-dur-tag">Duration: {broll.target_duration_seconds}s</span>
+													</div>
+													<button
+														type="button"
+														class="apply-btn"
+														onclick={() => editor.applyBRollItem(broll)}
+													>
+														Insert onto Track V2
+													</button>
+												</div>
 											</div>
 										</div>
+									{/each}
+								</div>
+							{:else if !editor.isFindingBRoll}
+								<div class="empty-state">
+									<Film size={28} />
+									<p>Scan your project and library footage to discover contextual B-roll cutaways.</p>
+									<span class="hint">Correlates spoken dialogue concepts, actions, and entities with visual scenes without keyword hallucination.</span>
+								</div>
+							{/if}
+						</div>
+					{/if}
+
+					<!-- Subtab 2: Coverage Analyzer -->
+					{#if editor.brollSubTab === 'coverage'}
+						<div class="controls-panel">
+							<div class="control-row">
+								<div class="control-col slider-col">
+									<label for="cov-threshold">Talking-Head Fatigue Threshold: <strong>{coverageThreshold.toFixed(1)}s</strong></label>
+									<input
+										id="cov-threshold"
+										type="range"
+										min="4.0"
+										max="15.0"
+										step="0.5"
+										bind:value={coverageThreshold}
+									/>
+									<span class="input-subhint">Flags uninterrupted single-angle talking heads exceeding this duration.</span>
+								</div>
+								<div class="control-col">
+									<button
+										type="button"
+										class="primary-action-btn"
+										disabled={editor.isAnalyzingCoverage}
+										onclick={() => editor.runCoverageAnalysis(coverageThreshold)}
+									>
+										{#if editor.isAnalyzingCoverage}
+											<RefreshCw size={15} class="spin-icon" />
+											<span>ANALYZING TIMELINE TRACK PACING...</span>
+										{:else}
+											<Layers size={15} />
+											<span>ANALYZE B-ROLL COVERAGE</span>
+										{/if}
+									</button>
+								</div>
+							</div>
+						</div>
+
+						<div class="results-scroll-container">
+							{#if editor.coverageReport}
+								<!-- Metrics Bar -->
+								<div class="summary-metrics-bar">
+									<div class="metric-item highlight">
+										<span class="metric-label">VISUAL DIVERSITY</span>
+										<span class="metric-value">{editor.coverageReport.visual_diversity_score}/100</span>
 									</div>
-								{/each}
-							</div>
-						{:else if !editor.isFindingBRoll}
-							<div class="empty-state">
-								<Film size={28} />
-								<p>Scan your project footage to automatically insert contextual B-roll on Track V2.</p>
-								<span class="hint">Matches project visual scene keyframes against spoken dialogue concepts.</span>
-							</div>
-						{/if}
-					</div>
+									<div class="metric-item">
+										<span class="metric-label">B-ROLL COVERAGE</span>
+										<span class="metric-value">{editor.coverageReport.broll_coverage_percentage}%</span>
+									</div>
+									<div class="metric-item {editor.coverageReport.talking_head_longest_stretch_seconds > 10 ? 'saved' : ''}">
+										<span class="metric-label">LONGEST TALKING HEAD</span>
+										<span class="metric-value">{editor.coverageReport.talking_head_longest_stretch_seconds}s</span>
+									</div>
+									<div class="metric-item">
+										<span class="metric-label">PACING GAPS</span>
+										<span class="metric-value">{editor.coverageReport.total_gaps_count}</span>
+									</div>
+								</div>
+
+								<div class="assessment-card">
+									<span class="assessment-label">EDITORIAL PACING ASSESSMENT</span>
+									<p class="assessment-text">{editor.coverageReport.overall_pacing_assessment}</p>
+								</div>
+
+								{#if editor.coverageReport.gaps.length > 0}
+									<div class="gap-batch-banner">
+										<div class="gap-banner-text">
+											<strong>{editor.coverageReport.gaps.length} Pacing Gaps Found</strong>
+											<span>Recommended cutaways are ready for automatic insertion onto Track V2.</span>
+										</div>
+										<button
+											type="button"
+											class="batch-fill-btn"
+											disabled={editor.isBatchApplyingBRoll}
+											onclick={() => editor.applyAllCoverageGaps()}
+										>
+											{#if editor.isBatchApplyingBRoll}
+												<RefreshCw size={14} class="spin-icon" />
+												<span>APPLYING B-ROLL OVERLAYS...</span>
+											{:else}
+												<Sparkles size={14} />
+												<span>Auto-Fill All Gaps on Track V2</span>
+											{/if}
+										</button>
+									</div>
+
+									<div class="gaps-list">
+										{#each editor.coverageReport.gaps as gap, gIdx}
+											<div class="gap-card gap-urgency-{gap.urgency}">
+												<div class="gap-header">
+													<div class="gap-title-box">
+														<span class="gap-index">GAP #{gIdx + 1}</span>
+														<span class="gap-range">{formatSec(gap.timeline_start_seconds)} → {formatSec(gap.timeline_end_seconds)} ({gap.duration_seconds}s)</span>
+													</div>
+													<span class="urgency-pill urgency-{gap.urgency}">
+														{gap.urgency === 'high' ? '⚠️ High Fatigue' : 'Notice'}
+													</span>
+												</div>
+
+												<p class="gap-spoken">"{gap.spoken_text}"</p>
+												<p class="gap-action-hint">{gap.suggested_action}</p>
+
+												{#if gap.recommended_suggestion}
+													<div class="gap-recommendation-box">
+														<div class="gap-rec-left">
+															{#if gap.recommended_suggestion.thumbnail_uri}
+																<img src={gap.recommended_suggestion.thumbnail_uri} alt={gap.recommended_suggestion.visual_description} class="gap-rec-thumb" />
+															{:else}
+																<div class="gap-rec-thumb placeholder">
+																	<Film size={18} />
+																</div>
+															{/if}
+															<div class="gap-rec-text">
+																<span class="gap-rec-title">Proposed Cutaway: {gap.recommended_suggestion.topic_matched}</span>
+																<span class="gap-rec-desc">{gap.recommended_suggestion.visual_description}</span>
+															</div>
+														</div>
+														<button
+															type="button"
+															class="apply-btn gap-apply-btn"
+															onclick={() => {
+																if (gap.recommended_suggestion) {
+																	editor.applyBRollItem(gap.recommended_suggestion);
+																}
+															}}
+														>
+															Apply Cutaway
+														</button>
+													</div>
+												{/if}
+											</div>
+										{/each}
+									</div>
+								{:else}
+									<div class="empty-state">
+										<CheckCircle2 size={32} class="success-icon" />
+										<p>Zero visual fatigue gaps detected! Your sequence maintains high visual pacing.</p>
+									</div>
+								{/if}
+							{:else if !editor.isAnalyzingCoverage}
+								<div class="empty-state">
+									<Layers size={28} />
+									<p>Click "Analyze B-Roll Coverage" to detect talking-head stretches and pacing fatigue.</p>
+								</div>
+							{/if}
+						</div>
+					{/if}
 				</div>
 			{/if}
 
@@ -1266,7 +1534,60 @@
 		color: rgba(255, 255, 255, 0.5);
 	}
 
-	/* B-Roll */
+	/* B-Roll (Phase 2J.4) */
+	.subtab-pills-bar {
+		display: flex;
+		gap: 8px;
+		background: #0e0e18;
+		padding: 6px;
+		border-radius: 8px;
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		margin-bottom: 14px;
+	}
+
+	.subtab-pill {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		background: transparent;
+		border: none;
+		color: rgba(255, 255, 255, 0.6);
+		padding: 8px 12px;
+		border-radius: 6px;
+		font-size: 11px;
+		font-weight: 600;
+		cursor: pointer;
+		transition: all 0.15s ease;
+	}
+
+	.subtab-pill.active {
+		background: rgba(204, 255, 0, 0.12);
+		color: #ccff00;
+		font-weight: 700;
+	}
+
+	.filter-input {
+		background: #0b0b12;
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		border-radius: 6px;
+		color: #ffffff;
+		padding: 7px 10px;
+		font-size: 11px;
+		outline: none;
+	}
+
+	.filter-input:focus {
+		border-color: #ccff00;
+	}
+
+	.input-subhint {
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.4);
+		margin-top: 3px;
+	}
+
 	.broll-grid {
 		display: flex;
 		flex-direction: column;
@@ -1280,19 +1601,31 @@
 		border: 1px solid rgba(255, 255, 255, 0.08);
 		border-radius: 8px;
 		padding: 12px;
+		transition: border-color 0.15s ease;
+	}
+
+	.broll-card:hover {
+		border-color: rgba(204, 255, 0, 0.3);
+	}
+
+	.broll-thumb-container {
+		position: relative;
+		width: 140px;
+		height: 85px;
+		flex-shrink: 0;
 	}
 
 	.broll-thumb {
-		width: 120px;
-		height: 70px;
+		width: 100%;
+		height: 100%;
 		object-fit: cover;
 		border-radius: 6px;
 		background: #050508;
 	}
 
 	.broll-thumb-placeholder {
-		width: 120px;
-		height: 70px;
+		width: 100%;
+		height: 100%;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -1301,52 +1634,318 @@
 		border-radius: 6px;
 	}
 
+	.evidence-pill {
+		position: absolute;
+		bottom: 4px;
+		left: 4px;
+		font-size: 9px;
+		font-weight: 700;
+		padding: 2px 5px;
+		border-radius: 4px;
+		background: rgba(0, 0, 0, 0.75);
+		color: #ffffff;
+		backdrop-filter: blur(4px);
+	}
+
+	.evidence-neural_embedding { color: #88aaff; border: 1px solid rgba(136, 170, 255, 0.4); }
+	.evidence-semantic_concept { color: #ffcc00; border: 1px solid rgba(255, 204, 0, 0.4); }
+	.evidence-visual_tag_match { color: #44dd88; border: 1px solid rgba(68, 221, 136, 0.4); }
+	.evidence-motion_heuristic { color: #ff88aa; border: 1px solid rgba(255, 136, 170, 0.4); }
+
 	.broll-info {
 		flex: 1;
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 6px;
 	}
 
 	.broll-header-row {
 		display: flex;
-		gap: 8px;
+		justify-content: space-between;
 		align-items: center;
+	}
+
+	.topic-tag-group {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
 	}
 
 	.broll-topic-badge {
 		font-size: 11px;
-		font-weight: 600;
+		font-weight: 700;
 		color: #ccff00;
 	}
 
-	.broll-dur-badge {
+	.source-asset-pill {
+		font-size: 9px;
+		padding: 1px 5px;
+		border-radius: 3px;
+		background: rgba(255, 255, 255, 0.08);
+		color: rgba(255, 255, 255, 0.6);
+	}
+
+	.score-badge-highlight {
+		display: flex;
+		align-items: center;
+		gap: 4px;
 		font-size: 10px;
-		color: rgba(255, 255, 255, 0.5);
+		font-weight: 700;
+		color: #ffaa33;
+		background: rgba(255, 170, 51, 0.12);
+		padding: 2px 7px;
+		border-radius: 4px;
 	}
 
 	.broll-desc {
 		margin: 0;
 		font-size: 11px;
-		color: rgba(255, 255, 255, 0.8);
+		color: rgba(255, 255, 255, 0.85);
+		line-height: 1.3;
 	}
 
 	.broll-expl {
 		margin: 0;
 		font-size: 10px;
 		color: rgba(255, 255, 255, 0.5);
+		line-height: 1.3;
+	}
+
+	.breakdown-grid {
+		display: flex;
+		gap: 6px;
+		flex-wrap: wrap;
+		background: rgba(255, 255, 255, 0.02);
+		padding: 4px 8px;
+		border-radius: 4px;
+		border: 1px solid rgba(255, 255, 255, 0.05);
+	}
+
+	.breakdown-item {
+		display: flex;
+		gap: 4px;
+		font-size: 9px;
+	}
+
+	.breakdown-k { color: rgba(255, 255, 255, 0.45); }
+	.breakdown-v { color: #ffffff; font-weight: 600; }
+
+	.broll-limitations {
+		margin: 0;
+		font-size: 9px;
+		color: #ff9955;
+		font-style: italic;
 	}
 
 	.broll-actions {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		margin-top: 6px;
+		margin-top: 4px;
+		padding-top: 6px;
+		border-top: 1px solid rgba(255, 255, 255, 0.06);
+	}
+
+	.tc-meta {
+		display: flex;
+		gap: 8px;
+		align-items: center;
 	}
 
 	.broll-tc {
 		font-size: 10px;
 		color: #ccff00;
+		font-weight: 600;
+	}
+
+	.broll-dur-tag {
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.5);
+	}
+
+	/* Coverage Analyzer Styles */
+	.gap-batch-banner {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		background: rgba(204, 255, 0, 0.06);
+		border: 1px solid rgba(204, 255, 0, 0.2);
+		border-radius: 8px;
+		padding: 12px 16px;
+		margin-bottom: 14px;
+	}
+
+	.gap-banner-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.gap-banner-text strong {
+		color: #ffffff;
+		font-size: 12px;
+	}
+
+	.gap-banner-text span {
+		color: rgba(255, 255, 255, 0.6);
+		font-size: 11px;
+	}
+
+	.batch-fill-btn {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		background: #ccff00;
+		border: none;
+		color: #000000;
+		border-radius: 6px;
+		padding: 8px 14px;
+		font-size: 11px;
+		font-weight: 700;
+		cursor: pointer;
+		transition: background 0.15s ease;
+	}
+
+	.batch-fill-btn:hover {
+		background: #ddff33;
+	}
+
+	.gaps-list {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.gap-card {
+		background: #12121d;
+		border: 1px solid rgba(255, 255, 255, 0.08);
+		border-radius: 8px;
+		padding: 12px 14px;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.gap-card.gap-urgency-high {
+		border-left: 3px solid #ff5555;
+	}
+
+	.gap-header {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+	}
+
+	.gap-title-box {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.gap-index {
+		font-size: 10px;
+		font-weight: 700;
+		color: rgba(255, 255, 255, 0.4);
+	}
+
+	.gap-range {
+		font-size: 11px;
+		font-weight: 600;
+		color: #ccff00;
+	}
+
+	.urgency-pill {
+		font-size: 9px;
+		font-weight: 700;
+		padding: 2px 6px;
+		border-radius: 4px;
+	}
+
+	.urgency-high {
+		background: rgba(255, 85, 85, 0.15);
+		color: #ff5555;
+	}
+
+	.urgency-medium {
+		background: rgba(255, 170, 51, 0.15);
+		color: #ffaa33;
+	}
+
+	.gap-spoken {
+		margin: 0;
+		font-size: 11px;
+		font-style: italic;
+		color: rgba(255, 255, 255, 0.8);
+		line-height: 1.3;
+	}
+
+	.gap-action-hint {
+		margin: 0;
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.5);
+	}
+
+	.gap-recommendation-box {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid rgba(255, 255, 255, 0.06);
+		border-radius: 6px;
+		padding: 8px 10px;
+	}
+
+	.gap-rec-left {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.gap-rec-thumb {
+		width: 50px;
+		height: 32px;
+		object-fit: cover;
+		border-radius: 4px;
+	}
+
+	.gap-rec-thumb.placeholder {
+		width: 50px;
+		height: 32px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background: #1a1a28;
+		color: rgba(255, 255, 255, 0.3);
+		border-radius: 4px;
+	}
+
+	.gap-rec-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.gap-rec-title {
+		font-size: 11px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.gap-rec-desc {
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.45);
+	}
+
+	.gap-apply-btn {
+		flex: 0 0 auto;
+		padding: 5px 10px;
+		font-size: 10px;
+	}
+
+	.success-icon {
+		color: #44dd88;
+		margin-bottom: 8px;
 	}
 
 	/* Export */
