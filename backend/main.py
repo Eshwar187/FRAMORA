@@ -120,6 +120,15 @@ except ImportError:
     from .workflows import workflows_router
 
 try:
+    from admin import admin_router
+    from admin.bootstrap import auto_bootstrap_from_env
+    from admin.service import AdminService
+except ImportError:
+    from .admin import admin_router
+    from .admin.bootstrap import auto_bootstrap_from_env
+    from .admin.service import AdminService
+
+try:
     from auth import (
         auth_router,
         get_current_user,
@@ -203,6 +212,53 @@ app.include_router(intelligence_router)
 # Mount Phase 2F Intelligent Editing Workflows Router
 app.include_router(workflows_router)
 
+# Mount Phase 2K Owner Control Center & Platform Administration Router
+app.include_router(admin_router)
+
+# -----------------------------------------------------------------------------
+# Maintenance Mode Middleware
+# -----------------------------------------------------------------------------
+@app.middleware("http")
+async def maintenance_mode_middleware(request: Request, call_next):
+    path = request.url.path
+    # Exempt admin routes, static/docs, and basic health endpoints
+    exempt_prefixes = [
+        "/api/v2/admin",
+        "/api/health",
+        "/api/ready",
+        "/api/auth/login",
+        "/api/auth/refresh",
+        "/docs",
+        "/openapi.json",
+        "/redoc"
+    ]
+    if any(path.startswith(prefix) for prefix in exempt_prefixes):
+        return await call_next(request)
+
+    # Check maintenance mode from db
+    try:
+        session = get_session()
+        try:
+            admin_svc = AdminService(session)
+            m_status = admin_svc.get_maintenance_status()
+            if m_status.get("is_maintenance_mode", False):
+                from fastapi.responses import JSONResponse
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "detail": m_status.get("reason") or "Platform is currently undergoing scheduled maintenance. Please try again shortly.",
+                        "maintenance": True,
+                        "active_since": m_status.get("active_since")
+                    }
+                )
+        finally:
+            session.close()
+    except Exception:
+        # Fallback to proceed if check fails to avoid total outage
+        pass
+
+    return await call_next(request)
+
 @app.on_event("startup")
 def startup_db_init():
     """Initializes the relational database layer, logging, security validation, and Redis pub/sub listener."""
@@ -218,6 +274,11 @@ def startup_db_init():
         print(f"[Config] Security validation notice: {e}")
     try:
         init_database()
+        session = get_session()
+        try:
+            auto_bootstrap_from_env(session)
+        finally:
+            session.close()
     except Exception as e:
         print(f"[Warning] Database initialization error: {e}")
 

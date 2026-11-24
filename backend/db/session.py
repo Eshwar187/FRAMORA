@@ -30,3 +30,11 @@ def transactional_session() -> Generator[Session, None, None]:
 def get_session() -> Session:
     """Returns a standalone database session. Caller must close it."""
     return SessionLocal()
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency yielding a db session, closing after request completes."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

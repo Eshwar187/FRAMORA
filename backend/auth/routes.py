@@ -142,6 +142,8 @@ def get_current_user_profile(
         full_name=current_user.full_name,
         is_active=current_user.is_active,
         is_superuser=current_user.is_superuser,
+        role=getattr(current_user, "role", "user"),
+        is_suspended=getattr(current_user, "is_suspended", False),
         storage_quota_bytes=current_user.storage_quota_bytes,
         used_storage_bytes=current_user.used_storage_bytes,
         storage_usage_percent=pct,

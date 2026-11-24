@@ -41,6 +41,8 @@ class UserResponse(BaseModel):
     full_name: Optional[str] = None
     is_active: bool
     is_superuser: bool
+    role: str = "user"
+    is_suspended: bool = False
     storage_quota_bytes: int
     used_storage_bytes: int
     storage_usage_percent: float = 0.0

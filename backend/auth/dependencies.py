@@ -52,10 +52,10 @@ def get_current_user(
             raise credentials_exception
 
         user = AuthService.get_user_by_id(session, user_id)
-        if not user or not user.is_active:
+        if not user or not user.is_active or getattr(user, "is_suspended", False):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User account is inactive or not found.",
+                detail="User account is inactive or suspended.",
                 headers={"WWW-Authenticate": "Bearer"}
             )
         return user
@@ -97,13 +97,34 @@ def get_optional_current_user(
 def get_current_active_superuser(
     current_user: User = Depends(get_current_user)
 ) -> User:
-    """Restricts endpoint access to administrators."""
-    if not current_user.is_superuser:
+    """Restricts endpoint access to administrators and platform owners."""
+    is_admin = current_user.is_superuser or getattr(current_user, "role", "user") in ("owner", "admin")
+    if not is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Operation requires administrator privileges."
         )
     return current_user
+
+
+def require_owner(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    """Restricts endpoint access strictly to the platform owner."""
+    is_owner = getattr(current_user, "role", "user") == "owner" or current_user.is_superuser
+    if not is_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Operation requires platform owner privileges."
+        )
+    return current_user
+
+
+def require_owner_or_admin(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    """Alias for get_current_active_superuser."""
+    return get_current_active_superuser(current_user)
 
 
 def verify_project_ownership(
@@ -166,3 +187,19 @@ def authenticate_websocket_user(
         return user
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Invalid token: {str(e)}")
+
+
+def get_client_ip(request) -> Optional[str]:
+    """Helper to extract remote client IP address from request headers or connection."""
+    if not request:
+        return None
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip:
+        return real_ip.strip()
+    if hasattr(request, "client") and request.client and request.client.host:
+        return request.client.host
+    return None
+

@@ -6,7 +6,11 @@ export interface User {
 	id: string;
 	email: string;
 	full_name: string | null;
+	role?: 'owner' | 'admin' | 'user' | string;
 	is_active: boolean;
+	is_suspended?: boolean;
+	suspended_at?: string | null;
+	suspension_reason?: string | null;
 	is_superuser: boolean;
 	storage_quota_bytes: number;
 	used_storage_bytes: number;

@@ -51,6 +51,10 @@ class User(Base):
     full_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    role: Mapped[str] = mapped_column(String(32), default="user", nullable=False)  # 'owner', 'admin', 'user'
+    is_suspended: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    suspended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    suspension_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     storage_quota_bytes: Mapped[int] = mapped_column(BigInteger, default=5368709120, nullable=False)  # 5 GB
     used_storage_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     preferences_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=dict)
@@ -652,3 +656,82 @@ class MediaProcessingJob(Base):
 
     project: Mapped["Project"] = relationship("Project")
     asset: Mapped["MediaAsset"] = relationship("MediaAsset")
+
+
+# ============================================================================
+# Phase 2K: Owner Control Center & Platform Administration Models
+# ============================================================================
+
+class AdminAuditLog(Base):
+    """
+    Immutable audit trail recording sensitive owner and administrator actions.
+    Tracks who performed the action, the target resource, parameters, and results.
+    """
+    __tablename__ = "admin_audit_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    actor_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    actor_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False, index=True) # e.g. 'user.suspend', 'user.role_change', 'feature_flag.update'
+    target_resource: Mapped[str] = mapped_column(String(64), nullable=False, index=True) # 'user', 'project', 'media', 'feature_flag', 'system'
+    target_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    previous_value_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    new_value_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="success", nullable=False) # 'success', 'failure'
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
+
+    __table_args__ = (
+        Index("idx_audit_actor_action", "actor_email", "action"),
+        Index("idx_audit_target", "target_resource", "target_id"),
+    )
+
+    actor: Mapped[Optional["User"]] = relationship("User")
+
+
+class FeatureFlag(Base):
+    """
+    Dynamic server-side feature flag configuration with rollout percentage and targeting.
+    """
+    __tablename__ = "feature_flags"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    key: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    rollout_percentage: Mapped[int] = mapped_column(Integer, default=100, nullable=False) # 0 to 100
+    user_targets_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False) # Array of user IDs or emails
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+
+class AIServiceConfig(Base):
+    """
+    Centralized administrative governance for AI model capabilities and limits.
+    """
+    __tablename__ = "ai_service_configs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    capability_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    max_processing_duration_sec: Mapped[float] = mapped_column(Float, default=300.0, nullable=False)
+    rate_limit_per_min: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    config_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+
+class SystemSetting(Base):
+    """
+    Key-value operational platform switches (maintenance mode, service switches).
+    """
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+    updated_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
