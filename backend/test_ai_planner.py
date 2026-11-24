@@ -178,7 +178,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Trim the first clip to 5 seconds", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Trim the first clip to 5 seconds", ctx)
         assert is_supported is True
         assert intent == "trim_clip"
         assert len(ops) == 1
@@ -191,7 +191,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Remove the silence from the first 10 seconds", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Remove the silence from the first 10 seconds", ctx)
         assert is_supported is True
         assert intent == "silence_removal"
         assert len(ops) == 1
@@ -202,7 +202,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Move this clip after the second clip", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Move this clip after the second clip", ctx)
         assert is_supported is True
         assert intent == "move_clip"
         assert len(ops) == 1
@@ -213,7 +213,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Create a 30-second highlight from the most interesting section", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Create a 30-second highlight from the most interesting section", ctx)
         assert is_supported is True
         assert intent == "highlight_creation"
         assert len(ops) == 1
@@ -224,7 +224,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Add a caption track and generate captions from the transcript", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Add a caption track and generate captions from the transcript", ctx)
         assert is_supported is True
         assert intent == "generate_captions"
         assert len(ops) >= 1
@@ -236,7 +236,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Set volume to -6dB", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Set volume to -6dB", ctx)
         assert is_supported is True
         assert intent == "set_audio_volume"
         assert len(ops) == 1
@@ -247,7 +247,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Split first clip at 4 seconds", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Split first clip at 4 seconds", ctx)
         assert is_supported is True
         assert intent == "split_clip"
         assert len(ops) == 1
@@ -258,7 +258,7 @@ class TestAIEditPlanner:
         ctx = build_project_context(db_session, proj.id)
 
         generator = RuleBasedPlanGenerator()
-        is_supported, intent, explanation, ops = generator.generate("Render a 3D animated dragon breathing fire", ctx)
+        is_supported, intent, explanation, ops, warnings, unsupported = generator.generate("Render a 3D animated dragon breathing fire", ctx)
         assert is_supported is False
         assert intent == "unsupported_instruction"
         assert len(ops) == 0

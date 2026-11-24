@@ -44,7 +44,9 @@ import {
 	ProjectWebSocketClient,
 	fetchSupportedIntents,
 	generateEditPlan,
+	reviseEditPlan,
 	applyEditPlan,
+	undoEditPlan,
 	fetchAnalysisScenes,
 	fetchAnalysisStatus,
 	fetchAudioIntelligence,
@@ -69,6 +71,8 @@ import {
 	type BackendPlanPreview,
 	type BackendSupportedIntent,
 	type BackendPlanExecutionResult,
+	type BackendChatMessage,
+	type BackendPlanUndoResult,
 	type BackendVisualScene,
 	type BackendTranscriptSearchItem,
 	type BackendAnalysisStatusResponse,
@@ -135,13 +139,18 @@ class EditorState {
 	wsConnected = $state<boolean>(false);
 	private wsClient: ProjectWebSocketClient | null = null;
 
-	// Phase 2D: AI Edit Assistant State
+	// Phase 2J.2: AI Edit Assistant State
 	isAiPanelOpen = $state<boolean>(false);
 	activeEditPlan = $state<BackendEditPlan | null>(null);
 	isGeneratingPlan = $state<boolean>(false);
 	isApplyingPlan = $state<boolean>(false);
+	isRevisingPlan = $state<boolean>(false);
+	isUndoingPlan = $state<boolean>(false);
 	aiPlanError = $state<string | null>(null);
 	supportedIntents = $state<BackendSupportedIntent[]>([]);
+	aiConversationHistory = $state<BackendChatMessage[]>([]);
+	lastAppliedPlanId = $state<string | null>(null);
+	lastPreExecutionVersion = $state<number | null>(null);
 
 	// Phase 2E / Phase 2J.1: Multimodal Media Intelligence State
 	isIntelligenceModalOpen = $state<boolean>(false);
@@ -1672,6 +1681,16 @@ class EditorState {
 		this.aiPlanError = null;
 		this.activeEditPlan = null;
 
+		// Append user message to conversation history
+		this.aiConversationHistory = [
+			...this.aiConversationHistory,
+			{
+				role: 'user',
+				content: instruction.trim(),
+				timestamp: new Date().toISOString()
+			}
+		];
+
 		try {
 			if (!this.backendProjectId) {
 				await this.initOrConnectBackendProject();
@@ -1688,10 +1707,22 @@ class EditorState {
 			const plan = await generateEditPlan(
 				this.backendProjectId,
 				instruction.trim(),
-				this.backendSequenceId || undefined
+				this.backendSequenceId || undefined,
+				this.aiConversationHistory
 			);
 
 			this.activeEditPlan = plan;
+
+			// Append assistant message to conversation history
+			this.aiConversationHistory = [
+				...this.aiConversationHistory,
+				{
+					role: 'assistant',
+					content: plan.explanation,
+					timestamp: new Date().toISOString(),
+					plan_id: plan.plan_id
+				}
+			];
 
 			if (!plan.is_supported) {
 				this.aiPlanError = plan.explanation;
@@ -1705,12 +1736,63 @@ class EditorState {
 		}
 	}
 
+	async reviseCurrentAiPlan(feedback: string) {
+		if (!feedback || !feedback.trim() || !this.activeEditPlan) return;
+		if (!this.backendProjectId) return;
+
+		this.isRevisingPlan = true;
+		this.aiPlanError = null;
+
+		// Append user feedback to conversation history
+		this.aiConversationHistory = [
+			...this.aiConversationHistory,
+			{
+				role: 'user',
+				content: `[Revision Request]: ${feedback.trim()}`,
+				timestamp: new Date().toISOString(),
+				plan_id: this.activeEditPlan.plan_id
+			}
+		];
+
+		try {
+			const revisedPlan = await reviseEditPlan(
+				this.backendProjectId,
+				this.activeEditPlan.plan_id,
+				feedback.trim(),
+				this.aiConversationHistory
+			);
+
+			this.activeEditPlan = revisedPlan;
+
+			this.aiConversationHistory = [
+				...this.aiConversationHistory,
+				{
+					role: 'assistant',
+					content: `Revised plan: ${revisedPlan.explanation}`,
+					timestamp: new Date().toISOString(),
+					plan_id: revisedPlan.plan_id
+				}
+			];
+
+			if (!revisedPlan.is_supported) {
+				this.aiPlanError = revisedPlan.explanation;
+			} else if (!revisedPlan.validation.is_valid && revisedPlan.validation.errors.length > 0) {
+				this.aiPlanError = `Validation failed: ${revisedPlan.validation.errors.join('; ')}`;
+			}
+		} catch (err: any) {
+			this.aiPlanError = err.message || 'Failed to revise AI edit plan';
+		} finally {
+			this.isRevisingPlan = false;
+		}
+	}
+
 	async applyCurrentAiPlan() {
 		if (!this.activeEditPlan || this.isApplyingPlan) return;
 		if (!this.backendProjectId) return;
 
 		this.isApplyingPlan = true;
 		this.aiPlanError = null;
+		const planToApply = this.activeEditPlan;
 
 		try {
 			// Save current state checkpoint to undo stack prior to applying
@@ -1718,7 +1800,7 @@ class EditorState {
 
 			const result = await applyEditPlan(
 				this.backendProjectId,
-				this.activeEditPlan.plan_id,
+				planToApply.plan_id,
 				this.backendVersionNumber
 			);
 
@@ -1730,6 +1812,9 @@ class EditorState {
 			}
 
 			if (result.status === 'applied') {
+				this.lastAppliedPlanId = planToApply.plan_id;
+				this.lastPreExecutionVersion = result.pre_execution_version || this.backendVersionNumber;
+
 				if (result.applied_version) {
 					this.backendVersionNumber = result.applied_version;
 				}
@@ -1756,6 +1841,42 @@ class EditorState {
 		} finally {
 			this.isApplyingPlan = false;
 		}
+	}
+
+	async undoLastAiPlan() {
+		if (!this.lastAppliedPlanId || !this.backendProjectId || this.isUndoingPlan) return;
+
+		this.isUndoingPlan = true;
+		this.aiPlanError = null;
+
+		try {
+			const res = await undoEditPlan(
+				this.backendProjectId,
+				this.lastAppliedPlanId,
+				this.lastPreExecutionVersion || undefined
+			);
+
+			if (res.success) {
+				this.backendVersionNumber = res.restored_version;
+				await this.loadBackendProject(this.backendProjectId);
+				this.lastAppliedPlanId = null;
+				this.lastPreExecutionVersion = null;
+				this.syncStatus = 'synced';
+				this.lastSyncedAt = new Date();
+			} else {
+				throw new Error(res.message);
+			}
+		} catch (err: any) {
+			this.aiPlanError = err.message || 'Failed to undo AI edit plan';
+		} finally {
+			this.isUndoingPlan = false;
+		}
+	}
+
+	clearAiConversation() {
+		this.aiConversationHistory = [];
+		this.activeEditPlan = null;
+		this.aiPlanError = null;
 	}
 
 	rejectCurrentAiPlan() {

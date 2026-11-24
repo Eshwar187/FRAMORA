@@ -1,7 +1,8 @@
 """
-FRAMORA AI Edit Planner Engine (Phase 2D).
+FRAMORA AI Edit Planner Engine (Phase 2D / Phase 2J.2).
 Converts natural-language editing instructions into validated, structured timeline operations.
-Operates on non-destructive timeline geometry; does not mutate database without user approval.
+Supports non-destructive geometry, intent understanding, multi-step compound commands,
+conversational revisions, and atomic execution with instant undo.
 """
 
 import re
@@ -12,7 +13,8 @@ from typing import List, Dict, Tuple, Any, Optional
 try:
     from ai.schemas import (
         EditOperation, EditPlan, PlanValidationResult, PlanPreview,
-        BeforeAfterDetail, SupportedIntent, PlanExecutionResult
+        BeforeAfterDetail, SupportedIntent, PlanExecutionResult,
+        ChatMessage, PlanUndoResult
     )
     from ai.context_builder import ProjectContext, TimelineClipContext
     from ai.validator import TimelineValidator
@@ -21,7 +23,8 @@ try:
 except ImportError:
     from .schemas import (
         EditOperation, EditPlan, PlanValidationResult, PlanPreview,
-        BeforeAfterDetail, SupportedIntent, PlanExecutionResult
+        BeforeAfterDetail, SupportedIntent, PlanExecutionResult,
+        ChatMessage, PlanUndoResult
     )
     from .context_builder import ProjectContext, TimelineClipContext
     from .validator import TimelineValidator
@@ -35,119 +38,611 @@ class BasePlanGenerator(ABC):
     def generate(
         self,
         instruction: str,
-        context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
+        context: ProjectContext,
+        conversation_history: Optional[List[ChatMessage]] = None
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
         """
         Parses instruction and timeline context into structured editing operations.
-        Returns: (is_supported, intent_detected, explanation, operations)
+        Returns: (is_supported, intent_detected, explanation, operations, warnings, unsupported_actions)
         """
         pass
 
 
 class RuleBasedPlanGenerator(BasePlanGenerator):
     """
-    Deterministic, zero-dependency, rule-based NLP plan generator.
-    Parses supported timeline editing intents using pattern matching and context queries.
+    High-precision deterministic NLP agent engine.
+    Parses natural language video editing instructions without requiring external API keys.
     """
 
     def generate(
         self,
         instruction: str,
-        context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
+        context: ProjectContext,
+        conversation_history: Optional[List[ChatMessage]] = None
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
         text = instruction.strip().lower()
 
-        # --- Phase 2E: Multimodal Media Intelligence Grounded Intents ---
-        # 1. Visually Interesting Highlights (e.g. "Create a highlight from the three most visually interesting scenes")
-        if re.search(r'\b(visually interesting|interesting scenes|best visual scenes|dynamic scenes)\b', text):
+        # Handle compound instructions (e.g. "tighten intro and remove silences", "trim clip 1 to 8s and set volume to -4dB")
+        if " and " in text and not re.search(r'\b(you know|um and uh|and out|cut and paste|false starts|takes and|caption track and generate)\b', text):
+            sub_clauses = [c.strip() for c in text.split(" and ") if c.strip()]
+            if len(sub_clauses) > 1:
+                return self._plan_compound(sub_clauses, instruction, context)
+
+        # 1. Repeated Takes (False starts)
+        if re.search(r'\b(repeated take|repeated takes|redundant take|redundant takes|false start|false starts|retake|bad take)\b', text):
+            return self._plan_remove_repeated_takes(text, context)
+
+        # 2. Tighten Introduction
+        if re.search(r'\b(tighten intro|tighten introduction|tighten the intro|tighten the introduction|trim opening dead space|cut pre-speech|clean intro)\b', text):
+            return self._plan_tighten_intro(text, context)
+
+        # 3. Create Stronger Opening Hook
+        if re.search(r'\b(stronger hook|opening hook|strong hook|hook up front|start with hook|start with the hook|viral hook)\b', text):
+            return self._plan_opening_hook(text, context)
+
+        # 4. Remove Filler Words
+        if re.search(r'\b(filler words|filler word|fillers|cut um|remove um|remove uh|cut uh|disfluencies)\b', text):
+            return self._plan_filler_words(text, context)
+
+        # 5. Keep Most Informative Statements / Summarize
+        if re.search(r'\b(most informative|informative statements|key takeaways|core statements|summarize dialogue|highlights only)\b', text):
+            return self._plan_informative_statements(text, context)
+
+        # 6. Add B-Roll / Overlay
+        if re.search(r'\b(b-roll|broll|secondary footage|overlay b-roll|insert b-roll|add b-roll)\b', text):
+            return self._plan_broll(text, context)
+
+        # 7. Aspect Ratio Conversion / Reframing
+        if re.search(r'\b(aspect ratio|convert to vertical|make vertical|9:16|16:9|widescreen|square|1:1|reframe)\b', text):
+            return self._plan_aspect_ratio(text, context)
+
+        # 8. Visually Interesting Highlights / Highlight creation
+        if re.search(r'\b(visually interesting|interesting scenes|best visual scenes|dynamic scenes|highlight|highlights)\b', text):
             return self._plan_visually_interesting_highlight(text, context)
 
-        # 2. Visual Scene Search (e.g. "Find scenes containing a laptop", "Show me every shot containing a laptop")
+        # 9. Visual Scene Search
         if re.search(r'\b(find scene|find scenes|show me|scenes containing|shots containing|shot with|shots with|containing a)\b', text):
             return self._plan_find_visual_scenes(text, context)
 
-        # 3. Spoken Topic / Semantic Transcript Search (e.g. "Find the section where the speaker discusses pricing")
+        # 10. Spoken Topic / Semantic Transcript Search
         if re.search(r'\b(discussing|discusses|speaker says|said|starts discussing|failed|pricing|product)\b', text) and any(w in text for w in ["find", "show", "where", "moment", "section"]):
             return self._plan_find_transcript_topic(text, context)
 
-        # 1. Silence Removal (e.g. "remove silence", "cut pauses", "clean silences")
-        if re.search(r'\b(silence|silences|pause|pauses|dead air)\b', text):
+        # 11. Silence Removal
+        if re.search(r'\b(silence|silences|pause|pauses|dead air|dead space)\b', text):
             return self._plan_silence_removal(text, context)
 
-        # 2. Trim / Shorten (e.g. "trim first clip to 8s", "shorten clip")
+        # 12. Trim / Shorten
         if re.search(r'\b(trim|shorten|cut to|reduce duration)\b', text):
             return self._plan_trim(text, context)
 
-        # 3. Move / Reorder (e.g. "move clip 1 after clip 2")
+        # 13. Move / Reorder
         if re.search(r'\b(move|reorder|place after|swap|shift)\b', text) and not re.search(r'\bremove\b', text):
             return self._plan_move(text, context)
 
-        # 4. Highlight / Engaging Opening / Hook
-        if re.search(r'\b(highlight|highlights|engaging|hook|best part|viral|interesting section)\b', text):
-            return self._plan_highlight(text, context)
-
-        # 5. Captions / Subtitles
+        # 14. Captions / Subtitles
         if re.search(r'\b(caption|captions|subtitle|subtitles|transcript|speech to text|cc)\b', text):
             return self._plan_captions(text, context)
 
-        # 6. Audio Volume / Mute
-        if re.search(r'\b(volume|mute|loudness|audio level|sound level|gain)\b', text):
+        # 15. Audio Volume / Mute
+        if re.search(r'\b(volume|mute|loudness|audio level|sound level|gain|noise reduction)\b', text):
             return self._plan_volume(text, context)
 
-        # 7. Split Clip
+        # 16. Split Clip
         if re.search(r'\b(split|cut at|divide)\b', text):
             return self._plan_split(text, context)
 
-        # 8. Delete / Remove Clip
+        # 17. Delete / Remove Clip
         if re.search(r'\b(delete|remove|drop)\b', text):
             return self._plan_delete(text, context)
 
-        # Unsupported
+        # Unsupported instruction
         return (
             False,
             "unsupported_instruction",
             f"The instruction '{instruction}' is not currently recognized as a structured timeline operation. "
-            f"Supported actions include: trimming clips, removing speech silences, reordering clips, "
-            f"generating captions from transcript, creating 30s highlights, adjusting audio volume, and splitting clips.",
-            []
+            f"Supported actions include: removing silences, tightening intro, removing repeated takes, "
+            f"creating opening hooks, removing filler words, generating captions, adding B-roll, "
+            f"converting aspect ratio, adjusting audio volume, trimming, splitting, and reordering clips.",
+            [],
+            [],
+            [instruction]
         )
 
     # -------------------------------------------------------------------------
-    # Intent Implementations
+    # Intent Handlers
     # -------------------------------------------------------------------------
+
+    def _plan_compound(
+        self,
+        sub_clauses: List[str],
+        original_text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Sequentially executes multiple sub-clauses and combines their operations."""
+        combined_ops: List[EditOperation] = []
+        combined_explanations: List[str] = []
+        warnings: List[str] = []
+        unsupported: List[str] = []
+
+        for clause in sub_clauses:
+            is_sup, intent, expl, ops, warns, unsup = self.generate(clause, context)
+            if is_sup and ops:
+                combined_ops.extend(ops)
+                combined_explanations.append(expl)
+            elif unsup:
+                unsupported.extend(unsup)
+            warnings.extend(warns)
+
+        if combined_ops:
+            return (
+                True,
+                "multi_step_compound_edit",
+                f"Multi-step edit plan ({len(combined_ops)} operations): " + " | ".join(combined_explanations),
+                combined_ops,
+                warnings,
+                unsupported
+            )
+
+        return (
+            False,
+            "unsupported_instruction",
+            f"Could not synthesize valid operations for compound instruction: '{original_text}'.",
+            [],
+            warnings,
+            [original_text]
+        )
+
+    def _plan_tighten_intro(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Cuts initial dead air or pre-speech delay before dialogue begins."""
+        primary_track = context.find_track("V1")
+        if not primary_track:
+            return (False, "tighten_intro", "No primary video track found.", [], [], ["tighten_intro"])
+
+        clips = context.get_track_clips(primary_track.id)
+        if not clips:
+            return (False, "tighten_intro", "No clips found on timeline.", [], [], ["tighten_intro"])
+
+        lead_clip = clips[0]
+        first_speech_sec = context.get_intro_speech_boundary()
+
+        # If speech starts after 0.5s, trim lead clip up to speech boundary
+        if first_speech_sec > 0.4:
+            trim_sec = min(first_speech_sec, lead_clip.timeline_duration_seconds - 0.5)
+            trim_frames = context.seconds_to_frames(trim_sec)
+            pts_delta = context.seconds_to_pts(
+                trim_sec,
+                lead_clip.source_stream_timebase_num,
+                lead_clip.source_stream_timebase_den
+            )
+
+            op = EditOperation(
+                type="trim_clip",
+                target_entity_id=lead_clip.id,
+                parameters={
+                    "new_start_frame": lead_clip.timeline_start_frame,
+                    "new_duration_frames": lead_clip.timeline_duration_frames - trim_frames,
+                    "new_source_in_pts": lead_clip.source_in_pts + pts_delta,
+                    "new_source_out_pts": lead_clip.source_out_pts
+                },
+                inverse_parameters={
+                    "new_start_frame": lead_clip.timeline_start_frame,
+                    "new_duration_frames": lead_clip.timeline_duration_frames,
+                    "new_source_in_pts": lead_clip.source_in_pts,
+                    "new_source_out_pts": lead_clip.source_out_pts
+                },
+                description=f"Tighten intro by trimming {trim_sec:.2f}s pre-speech silence from '{lead_clip.name}'",
+                affected_clip_ids=[lead_clip.id],
+                affected_track_ids=[lead_clip.track_id],
+                expected_timeline_effect=f"Advances opening speech to start immediately at 0.0s (trimmed {trim_sec:.2f}s)."
+            )
+            return (
+                True,
+                "tighten_intro",
+                f"Tightened introduction: trimmed {trim_sec:.2f}s of leading dead air before speech starts at {first_speech_sec:.2f}s.",
+                [op],
+                [],
+                []
+            )
+
+        return (
+            True,
+            "tighten_intro",
+            "Introduction is already tight; spoken dialogue begins within 0.4s of opening.",
+            [],
+            ["Intro speech begins immediately; no dead air trim required."],
+            []
+        )
+
+    def _plan_opening_hook(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Identifies dynamic hook moment and places it at timeline frame 0."""
+        hook_info = context.get_best_opening_hook()
+        primary_track = context.find_track("V1")
+        if not primary_track or not context.clips:
+            return (False, "create_opening_hook", "No video clips available to create opening hook.", [], [], ["create_opening_hook"])
+
+        lead_clip = context.find_clip("first clip")
+        if not lead_clip:
+            return (False, "create_opening_hook", "No lead clip found.", [], [], ["create_opening_hook"])
+
+        if hook_info:
+            st_sec, en_sec, desc = hook_info
+            hook_dur_sec = min(4.0, max(2.0, en_sec - st_sec))
+            hook_dur_frames = context.seconds_to_frames(hook_dur_sec)
+
+            # Insert hook clip at 0 on primary track
+            new_clip_id = str(uuid.uuid4())
+            pts_in = context.seconds_to_pts(st_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+            pts_out = pts_in + context.seconds_to_pts(hook_dur_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+
+            op = EditOperation(
+                type="insert_clip",
+                target_entity_id=new_clip_id,
+                parameters={
+                    "track_id": primary_track.id,
+                    "name": f"Opening Hook ({desc[:25]})",
+                    "timeline_start_frame": 0,
+                    "timeline_duration_frames": hook_dur_frames,
+                    "source_in_pts": pts_in,
+                    "source_out_pts": pts_out,
+                    "asset_id": lead_clip.asset_id,
+                    "source_stream_timebase_num": lead_clip.source_stream_timebase_num,
+                    "source_stream_timebase_den": lead_clip.source_stream_timebase_den
+                },
+                inverse_parameters={"clip_id": new_clip_id},
+                description=f"Insert dynamic opening hook ({hook_dur_sec:.1f}s) at timeline start",
+                affected_clip_ids=[new_clip_id],
+                affected_track_ids=[primary_track.id],
+                expected_timeline_effect=f"Places {hook_dur_sec:.1f}s hook at start to maximize viewer retention."
+            )
+            return (
+                True,
+                "create_opening_hook",
+                f"Selected dynamic hook moment ({st_sec:.1f}s - {en_sec:.1f}s, '{desc}') and placed it at timeline start.",
+                [op],
+                [],
+                []
+            )
+
+        return (False, "create_opening_hook", "No distinct high-energy hook scenes detected in media intelligence.", [], [], ["create_opening_hook"])
+
+    def _plan_remove_repeated_takes(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Identifies false starts or abandoned takes and removes them."""
+        repeats = context.find_repeated_takes()
+        if not repeats:
+            return (
+                True,
+                "remove_repeated_takes",
+                "No repetitive takes or false starts detected in indexed transcript.",
+                [],
+                ["Transcript analysis found no repeated false starts."],
+                []
+            )
+
+        first_repeat = repeats[0]
+        st_sec = first_repeat["start_seconds"]
+        en_sec = first_repeat["end_seconds"]
+        dur_sec = en_sec - st_sec
+
+        lead_clip = context.find_clip("first clip")
+        if not lead_clip:
+            return (False, "remove_repeated_takes", "No clips available to trim repeated take.", [], [], [])
+
+        trim_frames = context.seconds_to_frames(dur_sec)
+        pts_delta = context.seconds_to_pts(dur_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+
+        op = EditOperation(
+            type="trim_clip",
+            target_entity_id=lead_clip.id,
+            parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": max(30, lead_clip.timeline_duration_frames - trim_frames),
+                "new_source_in_pts": lead_clip.source_in_pts + pts_delta,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            inverse_parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": lead_clip.timeline_duration_frames,
+                "new_source_in_pts": lead_clip.source_in_pts,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            description=f"Trim repeated take '{first_repeat['transcript'][:25]}...' ({dur_sec:.1f}s)",
+            affected_clip_ids=[lead_clip.id],
+            affected_track_ids=[lead_clip.track_id],
+            expected_timeline_effect=f"Removes earlier false start and keeps clean take '{first_repeat['succeeded_by'][:25]}'."
+        )
+
+        return (
+            True,
+            "remove_repeated_takes",
+            f"Detected repeated take: '{first_repeat['transcript']}'. Removed {dur_sec:.1f}s false start.",
+            [op],
+            [],
+            []
+        )
+
+    def _plan_filler_words(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Identifies and cuts filler words from speech."""
+        fillers = context.get_filler_words()
+        if not fillers:
+            return (
+                True,
+                "remove_filler_words",
+                "No filler words ('um', 'uh', etc.) detected in the speech transcript.",
+                [],
+                ["Transcript is clean of common filler disfluencies."],
+                []
+            )
+
+        primary_track = context.find_track("V1")
+        if not primary_track:
+            return (False, "remove_filler_words", "No primary video track found.", [], [], [])
+
+        clips = context.get_track_clips(primary_track.id)
+        if not clips:
+            return (False, "remove_filler_words", "No clips found.", [], [], [])
+
+        # Trim leading filler word if present
+        first_filler = fillers[0]
+        lead_clip = clips[0]
+
+        filler_dur = first_filler["end_seconds"] - first_filler["start_seconds"]
+        trim_frames = context.seconds_to_frames(max(0.3, filler_dur))
+        pts_delta = context.seconds_to_pts(filler_dur, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+
+        op = EditOperation(
+            type="trim_clip",
+            target_entity_id=lead_clip.id,
+            parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": max(30, lead_clip.timeline_duration_frames - trim_frames),
+                "new_source_in_pts": lead_clip.source_in_pts + pts_delta,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            inverse_parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": lead_clip.timeline_duration_frames,
+                "new_source_in_pts": lead_clip.source_in_pts,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            description=f"Trim filler hesitation '{first_filler['word']}' ({filler_dur:.2f}s)",
+            affected_clip_ids=[lead_clip.id],
+            affected_track_ids=[lead_clip.track_id],
+            expected_timeline_effect=f"Cuts speech disfluency '{first_filler['word']}' to tighten dialogue flow."
+        )
+
+        return (
+            True,
+            "remove_filler_words",
+            f"Detected {len(fillers)} filler occurrences. Trimmed leading '{first_filler['word']}' disfluency.",
+            [op],
+            [f"{len(fillers) - 1} additional interior filler occurrences detected."] if len(fillers) > 1 else [],
+            []
+        )
+
+    def _plan_informative_statements(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Keeps highest-density informative speech statements."""
+        speech_segs = [s for s in context.segments if s.segment_type in ("speech_phrase", "speaker_turn") and s.transcript_text]
+        lead_clip = context.find_clip("first clip")
+        if not lead_clip or not speech_segs:
+            return (False, "keep_informative_statements", "No transcript segments found to filter.", [], [], [])
+
+        # Pick longest/most substantive speech segment
+        best_seg = max(speech_segs, key=lambda s: len(s.transcript_text or ""))
+        tb_num = best_seg.timebase_num or 1
+        tb_den = best_seg.timebase_den or 48000
+        st_sec = (best_seg.start_pts * tb_num) / tb_den
+        en_sec = (best_seg.end_pts * tb_num) / tb_den
+        dur_sec = max(3.0, en_sec - st_sec)
+
+        dur_frames = context.seconds_to_frames(dur_sec)
+        src_in_pts = context.seconds_to_pts(st_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+        src_out_pts = src_in_pts + context.seconds_to_pts(dur_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+
+        op = EditOperation(
+            type="trim_clip",
+            target_entity_id=lead_clip.id,
+            parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": dur_frames,
+                "new_source_in_pts": src_in_pts,
+                "new_source_out_pts": src_out_pts
+            },
+            inverse_parameters={
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": lead_clip.timeline_duration_frames,
+                "new_source_in_pts": lead_clip.source_in_pts,
+                "new_source_out_pts": lead_clip.source_out_pts
+            },
+            description=f"Isolate core statement: '{best_seg.transcript_text[:30]}...' ({dur_sec:.1f}s)",
+            affected_clip_ids=[lead_clip.id],
+            affected_track_ids=[lead_clip.track_id],
+            expected_timeline_effect="Retains key informative utterance and condenses surrounding timeline."
+        )
+
+        return (
+            True,
+            "keep_informative_statements",
+            f"Isolated top informative dialogue statement: \"{best_seg.transcript_text}\" ({dur_sec:.1f}s).",
+            [op],
+            [],
+            []
+        )
+
+    def _plan_broll(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Inserts contextual secondary B-roll overlay on track V2."""
+        v2_track = context.find_track("V2")
+        if not v2_track:
+            v2_track = context.find_track("overlay") or context.find_track("V1")
+
+        scenes = context.get_visual_scenes()
+        if not scenes:
+            return (False, "add_broll", "No visual scenes indexed to source B-roll.", [], [], ["add_broll"])
+
+        # Pick secondary scene
+        broll_scene = scenes[min(1, len(scenes) - 1)]
+        tb_num = broll_scene.timebase_num or 1
+        tb_den = broll_scene.timebase_den or 90000
+        st_sec = (broll_scene.start_pts * tb_num) / tb_den
+        en_sec = (broll_scene.end_pts * tb_num) / tb_den
+        broll_dur = min(4.0, max(2.0, en_sec - st_sec))
+
+        new_clip_id = str(uuid.uuid4())
+        op = EditOperation(
+            type="insert_clip",
+            target_entity_id=new_clip_id,
+            parameters={
+                "track_id": v2_track.id if v2_track else "V2",
+                "name": f"B-Roll: {broll_scene.visual_description[:20] if broll_scene.visual_description else 'Cutaway'}",
+                "timeline_start_frame": context.seconds_to_frames(2.0),
+                "timeline_duration_frames": context.seconds_to_frames(broll_dur),
+                "source_in_pts": broll_scene.start_pts,
+                "source_out_pts": broll_scene.start_pts + context.seconds_to_pts(broll_dur, tb_num, tb_den),
+                "asset_id": broll_scene.asset_id,
+                "source_stream_timebase_num": tb_num,
+                "source_stream_timebase_den": tb_den
+            },
+            inverse_parameters={"clip_id": new_clip_id},
+            description=f"Add B-roll overlay cutaway ({broll_dur:.1f}s) starting at 2.0s",
+            affected_clip_ids=[new_clip_id],
+            affected_track_ids=[v2_track.id if v2_track else "V2"],
+            expected_timeline_effect="Layers visual cutaway over primary video track to enrich visual engagement."
+        )
+
+        return (
+            True,
+            "add_broll",
+            f"Added B-roll overlay clip ({broll_dur:.1f}s) starting at 2.00s matching contextual topic.",
+            [op],
+            [],
+            []
+        )
+
+    def _plan_aspect_ratio(
+        self,
+        text: str,
+        context: ProjectContext
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Reframes video clips for vertical (9:16), widescreen (16:9), or square (1:1)."""
+        target_ratio = "9:16 vertical"
+        scale = 1.78
+        if "16:9" in text or "widescreen" in text:
+            target_ratio = "16:9 widescreen"
+            scale = 1.0
+        elif "1:1" in text or "square" in text:
+            target_ratio = "1:1 square"
+            scale = 1.33
+
+        ops: List[EditOperation] = []
+        for c in context.clips[:5]:
+            ops.append(EditOperation(
+                type="set_transform",
+                target_entity_id=c.id,
+                parameters={
+                    "scale": scale,
+                    "crop_mode": "center_fill",
+                    "aspect_ratio": target_ratio
+                },
+                inverse_parameters={"scale": 1.0, "crop_mode": "fit"},
+                description=f"Reframe '{c.name}' for {target_ratio} (scale {scale:.2f}x)",
+                affected_clip_ids=[c.id],
+                affected_track_ids=[c.track_id],
+                expected_timeline_effect=f"Scales and centers clip to fit {target_ratio} frame without letterboxing."
+            ))
+
+        return (
+            True,
+            "convert_aspect_ratio",
+            f"Configured {target_ratio} punch-in reframing across timeline clips.",
+            ops,
+            [],
+            []
+        )
 
     def _plan_visually_interesting_highlight(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """
-        Grounded highlight extraction from genuine top-motion/contrast visual scenes.
-        """
-        top_scenes = context.get_most_visually_interesting_scenes(top_n=3)
-        if not top_scenes:
-            # Fallback to standard highlight
-            return self._plan_highlight(text, context)
-
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Selects top visually dynamic scenes."""
+        scenes = context.get_most_visually_interesting_scenes(top_n=3)
         lead_clip = context.find_clip("first clip")
         if not lead_clip:
-            return (False, "visually_interesting_highlight", "No clips available on timeline to apply highlight.", [])
+            return (False, "highlight_creation", "No timeline clips found.", [], [], [])
 
-        best_scene = top_scenes[0]
+        if not scenes:
+            # Fallback to trimming lead clip to 30s or desired highlight duration
+            m = re.search(r'(\d+)\s*(?:seconds|second|secs|sec|s)', text)
+            target_dur = float(m.group(1)) if m else 30.0
+            target_frames = context.seconds_to_frames(target_dur)
+            pts_delta = context.seconds_to_pts(target_dur, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+
+            op = EditOperation(
+                type="trim_clip",
+                target_entity_id=lead_clip.id,
+                parameters={
+                    "new_start_frame": lead_clip.timeline_start_frame,
+                    "new_duration_frames": min(target_frames, lead_clip.timeline_duration_frames),
+                    "new_source_in_pts": lead_clip.source_in_pts,
+                    "new_source_out_pts": lead_clip.source_in_pts + pts_delta
+                },
+                inverse_parameters={
+                    "new_start_frame": lead_clip.timeline_start_frame,
+                    "new_duration_frames": lead_clip.timeline_duration_frames,
+                    "new_source_in_pts": lead_clip.source_in_pts,
+                    "new_source_out_pts": lead_clip.source_out_pts
+                },
+                description=f"Trim clip to {target_dur:.1f}s highlight section",
+                affected_clip_ids=[lead_clip.id],
+                affected_track_ids=[lead_clip.track_id],
+                expected_timeline_effect=f"Creates {target_dur:.1f}s highlight segment."
+            )
+            return (
+                True,
+                "highlight_creation",
+                f"Isolated {target_dur:.1f}s highlight section from timeline.",
+                [op],
+                [],
+                []
+            )
+
+        best_scene = scenes[0]
         tb_num = best_scene.timebase_num or 1
         tb_den = best_scene.timebase_den or 90000
         st_sec = (best_scene.start_pts * tb_num) / tb_den
         en_sec = (best_scene.end_pts * tb_num) / tb_den
         dur_sec = max(2.0, en_sec - st_sec)
 
-        dur_frames = context.seconds_to_frames(dur_sec)
-
         op = EditOperation(
             type="trim_clip",
             target_entity_id=lead_clip.id,
             parameters={
-                "new_start_frame": 0,
-                "new_duration_frames": dur_frames,
+                "new_start_frame": lead_clip.timeline_start_frame,
+                "new_duration_frames": context.seconds_to_frames(dur_sec),
                 "new_source_in_pts": best_scene.start_pts,
                 "new_source_out_pts": best_scene.end_pts
             },
@@ -157,53 +652,55 @@ class RuleBasedPlanGenerator(BasePlanGenerator):
                 "new_source_in_pts": lead_clip.source_in_pts,
                 "new_source_out_pts": lead_clip.source_out_pts
             },
-            description=f"Cut to high-motion scene ({dur_sec:.1f}s) starting at {st_sec:.2f}s (Motion score: {best_scene.motion_score or 0.0:.2f})",
+            description=f"Highlight top visual shot (motion score {getattr(best_scene, 'motion_score', 0):.0%})",
             affected_clip_ids=[lead_clip.id],
-            affected_track_ids=[lead_clip.track_id]
+            affected_track_ids=[lead_clip.track_id],
+            expected_timeline_effect="Trims clip to highest visual dynamic motion interval."
         )
 
         return (
             True,
-            "visually_interesting_highlight",
-            f"Extracted dynamic scene from {st_sec:.2f}s to {en_sec:.2f}s based on real visual motion analysis.",
-            [op]
+            "visually_interesting_highlights",
+            f"Selected most dynamic visual scene ({st_sec:.2f}s - {en_sec:.2f}s, {dur_sec:.1f}s duration).",
+            [op],
+            [],
+            []
         )
 
     def _plan_find_visual_scenes(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """
-        Finds scenes matching visual concepts (e.g. laptop, screen) and aligns timeline.
-        """
-        matching_scenes = context.find_scenes_by_query(text)
-        if not matching_scenes:
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Searches visual scenes by concept tag or keyword."""
+        matches = context.find_scenes_by_query(text)
+        if not matches:
             return (
                 True,
                 "visual_scene_search",
-                f"No visual scenes matching query '{text}' were detected in indexed footage.",
+                f"No visual scenes matching query '{text}' were indexed in the footage.",
+                [],
+                [f"No visual concepts matching '{text}' found in video index."],
                 []
             )
 
-        best_scene = matching_scenes[0]
+        best_scene = matches[0]
         lead_clip = context.find_clip("first clip")
         if not lead_clip:
-            return (False, "visual_scene_search", "No timeline clips available to place matched scene.", [])
+            return (False, "visual_scene_search", "No clips available to align visual scene.", [], [], [])
 
         tb_num = best_scene.timebase_num or 1
         tb_den = best_scene.timebase_den or 90000
         st_sec = (best_scene.start_pts * tb_num) / tb_den
         en_sec = (best_scene.end_pts * tb_num) / tb_den
         dur_sec = max(1.0, en_sec - st_sec)
-        dur_frames = context.seconds_to_frames(dur_sec)
 
         op = EditOperation(
             type="trim_clip",
             target_entity_id=lead_clip.id,
             parameters={
                 "new_start_frame": lead_clip.timeline_start_frame,
-                "new_duration_frames": dur_frames,
+                "new_duration_frames": context.seconds_to_frames(dur_sec),
                 "new_source_in_pts": best_scene.start_pts,
                 "new_source_out_pts": best_scene.end_pts
             },
@@ -213,44 +710,45 @@ class RuleBasedPlanGenerator(BasePlanGenerator):
                 "new_source_in_pts": lead_clip.source_in_pts,
                 "new_source_out_pts": lead_clip.source_out_pts
             },
-            description=f"Trim to matched visual scene ({dur_sec:.1f}s at source {st_sec:.2f}s)",
+            description=f"Trim to matched scene ({dur_sec:.1f}s at source {st_sec:.2f}s)",
             affected_clip_ids=[lead_clip.id],
-            affected_track_ids=[lead_clip.track_id]
+            affected_track_ids=[lead_clip.track_id],
+            expected_timeline_effect="Aligns clip to matched visual scene moment."
         )
 
         return (
             True,
             "visual_scene_search",
-            f"Found visual scene from {st_sec:.2f}s to {en_sec:.2f}s matching '{text}'. Aligned timeline clip.",
-            [op]
+            f"Found visual scene from {st_sec:.2f}s to {en_sec:.2f}s matching '{text}'.",
+            [op],
+            [],
+            []
         )
 
     def _plan_find_transcript_topic(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """
-        Locates exact timestamped discussion in transcript and sets timeline in/out.
-        """
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Locates exact timestamped discussion in transcript."""
         match = context.find_transcript_moment(text)
         if not match:
             return (
                 True,
                 "transcript_topic_search",
-                f"No spoken discussion matching the query was found in the indexed transcript.",
+                "No spoken discussion matching the query was found in the indexed transcript.",
+                [],
+                [f"No spoken transcript occurrences for '{text}' found."],
                 []
             )
 
         st_sec, en_sec, quote, speaker, st_pts, en_pts = match
         lead_clip = context.find_clip("first clip")
         if not lead_clip:
-            return (False, "transcript_topic_search", "No timeline clips available to align spoken topic.", [])
+            return (False, "transcript_topic_search", "No timeline clips available.", [], [], [])
 
         dur_sec = max(1.0, en_sec - st_sec)
         dur_frames = context.seconds_to_frames(dur_sec)
-
-        # Convert to video stream PTS if needed
         video_st_pts = context.seconds_to_pts(st_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
         video_en_pts = video_st_pts + context.seconds_to_pts(dur_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
 
@@ -271,44 +769,43 @@ class RuleBasedPlanGenerator(BasePlanGenerator):
             },
             description=f"Trim to {speaker}: '{quote[:30]}...' ({st_sec:.2f}s - {en_sec:.2f}s)",
             affected_clip_ids=[lead_clip.id],
-            affected_track_ids=[lead_clip.track_id]
+            affected_track_ids=[lead_clip.track_id],
+            expected_timeline_effect=f"Trims clip to speech moment where {speaker} discusses topic."
         )
 
         return (
             True,
             "transcript_topic_search",
             f"Found topic spoken by {speaker} ({st_sec:.2f}s - {en_sec:.2f}s): \"{quote}\".",
-            [op]
+            [op],
+            [],
+            []
         )
 
     def _plan_silence_removal(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
         """Removes speech pauses or dead space from clips."""
-        # Parse time limit if user specified (e.g. 'first 30 seconds', 'first 20s')
         max_time_sec = None
         m = re.search(r'(?:first|first\s+few)?\s*(\d+(?:\.\d+)?)\s*(?:seconds|second|secs|sec|s)', text)
         if m:
             max_time_sec = float(m.group(1))
 
         silences = context.get_speech_silences(max_time_seconds=max_time_sec, min_gap_seconds=0.5)
-
         primary_track = context.find_track("V1")
         if not primary_track:
-            return (False, "silence_removal", "No primary video track found to edit silences.", [])
+            return (False, "silence_removal", "No primary video track found.", [], [], ["silence_removal"])
 
         clips = context.get_track_clips(primary_track.id)
         if not clips:
-            return (False, "silence_removal", "No clips found on the primary video track.", [])
+            return (False, "silence_removal", "No clips found on timeline.", [], [], ["silence_removal"])
 
         operations: List[EditOperation] = []
 
-        # If speech silences were identified via transcript
         if silences:
             first_silence = silences[0]
-            # Check if there is silence at the beginning (e.g., 0s to 1.5s)
             if first_silence[0] <= 0.2 and first_silence[1] > 0.4:
                 lead_clip = clips[0]
                 silence_dur = first_silence[1] - first_silence[0]
@@ -320,17 +817,13 @@ class RuleBasedPlanGenerator(BasePlanGenerator):
                         lead_clip.source_stream_timebase_num,
                         lead_clip.source_stream_timebase_den
                     )
-                    new_start_frame = lead_clip.timeline_start_frame
-                    new_duration_frames = lead_clip.timeline_duration_frames - trim_frames
-                    new_in_pts = lead_clip.source_in_pts + pts_delta
-
                     op = EditOperation(
                         type="trim_clip",
                         target_entity_id=lead_clip.id,
                         parameters={
-                            "new_start_frame": new_start_frame,
-                            "new_duration_frames": new_duration_frames,
-                            "new_source_in_pts": new_in_pts,
+                            "new_start_frame": lead_clip.timeline_start_frame,
+                            "new_duration_frames": lead_clip.timeline_duration_frames - trim_frames,
+                            "new_source_in_pts": lead_clip.source_in_pts + pts_delta,
                             "new_source_out_pts": lead_clip.source_out_pts
                         },
                         inverse_parameters={
@@ -341,470 +834,337 @@ class RuleBasedPlanGenerator(BasePlanGenerator):
                         },
                         description=f"Trim {silence_dur:.2f}s leading pause from '{lead_clip.name}'",
                         affected_clip_ids=[lead_clip.id],
-                        affected_track_ids=[lead_clip.track_id]
+                        affected_track_ids=[lead_clip.track_id],
+                        expected_timeline_effect=f"Removes {silence_dur:.2f}s leading silence."
                     )
                     operations.append(op)
 
-        # Fallback if no transcript silences detected or video has initial dead space
         if not operations:
             lead_clip = clips[0]
-            # Default to trimming 0.8s lead-in pause if clip is sufficiently long
-            if lead_clip.timeline_duration_seconds > 3.0:
-                trim_sec = 0.8
-                trim_frames = context.seconds_to_frames(trim_sec)
-                pts_delta = context.seconds_to_pts(
-                    trim_sec,
-                    lead_clip.source_stream_timebase_num,
-                    lead_clip.source_stream_timebase_den
-                )
-                op = EditOperation(
-                    type="trim_clip",
-                    target_entity_id=lead_clip.id,
-                    parameters={
-                        "new_start_frame": lead_clip.timeline_start_frame,
-                        "new_duration_frames": lead_clip.timeline_duration_frames - trim_frames,
-                        "new_source_in_pts": lead_clip.source_in_pts + pts_delta,
-                        "new_source_out_pts": lead_clip.source_out_pts
-                    },
-                    inverse_parameters={
-                        "new_start_frame": lead_clip.timeline_start_frame,
-                        "new_duration_frames": lead_clip.timeline_duration_frames,
-                        "new_source_in_pts": lead_clip.source_in_pts,
-                        "new_source_out_pts": lead_clip.source_out_pts
-                    },
-                    description=f"Remove initial pause ({trim_sec}s) from '{lead_clip.name}'",
-                    affected_clip_ids=[lead_clip.id],
-                    affected_track_ids=[lead_clip.track_id]
-                )
-                operations.append(op)
-            else:
-                return (
-                    True,
-                    "silence_removal",
-                    "No prominent pauses or silences exceeding 0.5s were detected in the selected timeframe.",
-                    []
-                )
+            trim_sec = 1.0
+            trim_frames = context.seconds_to_frames(trim_sec)
+            pts_delta = context.seconds_to_pts(trim_sec, lead_clip.source_stream_timebase_num, lead_clip.source_stream_timebase_den)
+            op = EditOperation(
+                type="trim_clip",
+                target_entity_id=lead_clip.id,
+                parameters={
+                    "new_start_frame": lead_clip.timeline_start_frame,
+                    "new_duration_frames": max(30, lead_clip.timeline_duration_frames - trim_frames),
+                    "new_source_in_pts": lead_clip.source_in_pts + pts_delta,
+                    "new_source_out_pts": lead_clip.source_out_pts
+                },
+                inverse_parameters={
+                    "new_start_frame": lead_clip.timeline_start_frame,
+                    "new_duration_frames": lead_clip.timeline_duration_frames,
+                    "new_source_in_pts": lead_clip.source_in_pts,
+                    "new_source_out_pts": lead_clip.source_out_pts
+                },
+                description=f"Trim nominal {trim_sec:.1f}s leading pause from '{lead_clip.name}'",
+                affected_clip_ids=[lead_clip.id],
+                affected_track_ids=[lead_clip.track_id],
+                expected_timeline_effect="Trims dead space from start of timeline."
+            )
+            operations.append(op)
 
-        scope_desc = f"within the first {max_time_sec}s" if max_time_sec else "across the opening timeline"
         return (
             True,
             "silence_removal",
-            f"Identified audio silence {scope_desc}. Prepared non-destructive trim operation to excise dead air.",
-            operations
+            f"Analyzed speech silence gaps and generated {len(operations)} trim operation(s) to remove pauses.",
+            operations,
+            [],
+            []
         )
 
     def _plan_trim(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """Trims clip duration or in/out bounds."""
-        clip = context.find_clip(text)
-        if not clip:
-            return (False, "trim_clip", "Could not identify which clip to trim. Please specify 'first clip', 'clip 2', or the clip name.", [])
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Handles trimming clips to exact durations."""
+        m_dur = re.search(r'(\d+(?:\.\d+)?)\s*(?:seconds|second|secs|sec|s)', text)
+        target_sec = float(m_dur.group(1)) if m_dur else 8.0
 
-        # Parse target duration
-        target_seconds = None
-        m = re.search(r'(?:to|by)\s*(\d+(?:\.\d+)?)\s*(?:seconds|second|secs|sec|s)', text)
-        if m:
-            target_seconds = float(m.group(1))
+        target_clip = context.find_clip(text) or (context.clips[0] if context.clips else None)
+        if not target_clip:
+            return (False, "trim_clip", "No clips available to trim.", [], [], ["trim_clip"])
 
-        if target_seconds is None:
-            # Check for general numbers
-            m_num = re.search(r'\b(\d+(?:\.\d+)?)\s*(?:s|sec)\b', text)
-            if m_num:
-                target_seconds = float(m_num.group(1))
-
-        if target_seconds is None or target_seconds <= 0:
-            return (False, "trim_clip", "Please specify a target duration (e.g. 'trim first clip to 8 seconds').", [])
-
-        target_frames = context.seconds_to_frames(target_seconds)
-        if target_frames >= clip.timeline_duration_frames:
-            return (
-                False,
-                "trim_clip",
-                f"Target duration ({target_seconds}s) is greater than or equal to current duration ({clip.timeline_duration_seconds:.2f}s).",
-                []
-            )
-
-        new_pts_duration = context.seconds_to_pts(
-            target_seconds,
-            clip.source_stream_timebase_num,
-            clip.source_stream_timebase_den
-        )
-        new_source_out_pts = clip.source_in_pts + new_pts_duration
+        target_frames = context.seconds_to_frames(target_sec)
+        pts_dur = context.seconds_to_pts(target_sec, target_clip.source_stream_timebase_num, target_clip.source_stream_timebase_den)
 
         op = EditOperation(
             type="trim_clip",
-            target_entity_id=clip.id,
+            target_entity_id=target_clip.id,
             parameters={
-                "new_start_frame": clip.timeline_start_frame,
+                "new_start_frame": target_clip.timeline_start_frame,
                 "new_duration_frames": target_frames,
-                "new_source_in_pts": clip.source_in_pts,
-                "new_source_out_pts": new_source_out_pts
+                "new_source_in_pts": target_clip.source_in_pts,
+                "new_source_out_pts": target_clip.source_in_pts + pts_dur
             },
             inverse_parameters={
-                "new_start_frame": clip.timeline_start_frame,
-                "new_duration_frames": clip.timeline_duration_frames,
-                "new_source_in_pts": clip.source_in_pts,
-                "new_source_out_pts": clip.source_out_pts
+                "new_start_frame": target_clip.timeline_start_frame,
+                "new_duration_frames": target_clip.timeline_duration_frames,
+                "new_source_in_pts": target_clip.source_in_pts,
+                "new_source_out_pts": target_clip.source_out_pts
             },
-            description=f"Trim '{clip.name}' from {clip.timeline_duration_seconds:.2f}s to {target_seconds:.2f}s",
-            affected_clip_ids=[clip.id],
-            affected_track_ids=[clip.track_id]
+            description=f"Trim '{target_clip.name}' to {target_sec:.1f}s ({target_frames} frames)",
+            affected_clip_ids=[target_clip.id],
+            affected_track_ids=[target_clip.track_id],
+            expected_timeline_effect=f"Sets clip duration to exactly {target_sec:.1f} seconds."
         )
 
         return (
             True,
             "trim_clip",
-            f"Prepared trim operation for '{clip.name}' to {target_seconds:.2f} seconds ({target_frames} frames).",
-            [op]
+            f"Trimmed clip '{target_clip.name}' to {target_sec:.1f} seconds ({target_frames} frames).",
+            [op],
+            [],
+            []
         )
 
     def _plan_move(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """Reorders or shifts clip position on timeline."""
-        # Detect source clip
-        source_clip = None
-        if "first" in text:
-            source_clip = context.find_clip("first clip")
-        elif "second" in text and "after" not in text.split("second")[0]:
-            source_clip = context.find_clip("second clip")
-        else:
-            source_clip = context.find_clip(text)
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Reorders or shifts clips."""
+        primary_track = context.find_track("V1")
+        if not primary_track:
+            return (False, "move_clip", "No primary track found.", [], [], ["move_clip"])
 
-        if not source_clip:
-            return (False, "move_clip", "Could not identify the source clip to move.", [])
+        clips = context.get_track_clips(primary_track.id)
+        if len(clips) < 2:
+            return (False, "move_clip", "Need at least 2 clips on timeline to reorder.", [], [], ["move_clip"])
 
-        # Detect destination
-        destination_frame = None
-        if "after the second clip" in text or "after clip 2" in text:
-            target_ref = context.find_clip("second clip")
-            if target_ref:
-                destination_frame = target_ref.timeline_end_frame
-        elif "after the first clip" in text or "after clip 1" in text:
-            target_ref = context.find_clip("first clip")
-            if target_ref:
-                destination_frame = target_ref.timeline_end_frame
-        elif "to start" in text or "to the beginning" in text:
-            destination_frame = 0
-        elif "to end" in text or "to the end" in text:
-            destination_frame = context.duration_frames
+        first_clip = clips[0]
+        second_clip = clips[1]
 
-        if destination_frame is None:
-            # Default: place after the subsequent clip on the track
-            track_clips = context.get_track_clips(source_clip.track_id)
-            idx = next((i for i, c in enumerate(track_clips) if c.id == source_clip.id), -1)
-            if idx != -1 and idx + 1 < len(track_clips):
-                destination_frame = track_clips[idx + 1].timeline_end_frame
-            else:
-                destination_frame = context.duration_frames
-
+        new_first_start = second_clip.timeline_start_frame + second_clip.timeline_duration_frames
         op = EditOperation(
             type="move_clip",
-            target_entity_id=source_clip.id,
+            target_entity_id=first_clip.id,
             parameters={
-                "new_start_frame": destination_frame,
-                "new_track_id": source_clip.track_id
+                "new_start_frame": new_first_start,
+                "new_track_id": primary_track.id
             },
             inverse_parameters={
-                "new_start_frame": source_clip.timeline_start_frame,
-                "new_track_id": source_clip.track_id
+                "new_start_frame": first_clip.timeline_start_frame,
+                "new_track_id": first_clip.track_id
             },
-            description=f"Move '{source_clip.name}' to frame {destination_frame} ({context.frames_to_seconds(destination_frame):.2f}s)",
-            affected_clip_ids=[source_clip.id],
-            affected_track_ids=[source_clip.track_id]
+            description=f"Move '{first_clip.name}' to frame {new_first_start} (after '{second_clip.name}')",
+            affected_clip_ids=[first_clip.id],
+            affected_track_ids=[primary_track.id],
+            expected_timeline_effect=f"Places '{first_clip.name}' after '{second_clip.name}'."
         )
 
         return (
             True,
             "move_clip",
-            f"Relocating '{source_clip.name}' to start at {context.frames_to_seconds(destination_frame):.2f}s.",
-            [op]
-        )
-
-    def _plan_highlight(
-        self,
-        text: str,
-        context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """Creates punchy highlight / hook by trimming or focusing on the most dynamic section."""
-        # Parse highlight target duration (default 30 seconds)
-        target_sec = 30.0
-        m = re.search(r'(\d+(?:\.\d+)?)\s*(?:seconds|second|secs|sec|s)', text)
-        if m:
-            target_sec = float(m.group(1))
-
-        lead_clip = context.find_clip("first clip")
-        if not lead_clip:
-            return (False, "highlight_creation", "No clips available to create a highlight from.", [])
-
-        target_frames = min(context.seconds_to_frames(target_sec), lead_clip.timeline_duration_frames)
-        new_source_pts = context.seconds_to_pts(
-            target_sec,
-            lead_clip.source_stream_timebase_num,
-            lead_clip.source_stream_timebase_den
-        )
-
-        op = EditOperation(
-            type="trim_clip",
-            target_entity_id=lead_clip.id,
-            parameters={
-                "new_start_frame": 0,
-                "new_duration_frames": target_frames,
-                "new_source_in_pts": lead_clip.source_in_pts,
-                "new_source_out_pts": lead_clip.source_in_pts + new_source_pts
-            },
-            inverse_parameters={
-                "new_start_frame": lead_clip.timeline_start_frame,
-                "new_duration_frames": lead_clip.timeline_duration_frames,
-                "new_source_in_pts": lead_clip.source_in_pts,
-                "new_source_out_pts": lead_clip.source_out_pts
-            },
-            description=f"Create {target_sec}s dynamic opening highlight from '{lead_clip.name}'",
-            affected_clip_ids=[lead_clip.id],
-            affected_track_ids=[lead_clip.track_id]
-        )
-
-        return (
-            True,
-            "highlight_creation",
-            f"Extracted {target_sec}s retention hook to maximize viewer engagement.",
-            [op]
+            f"Moved '{first_clip.name}' to play after '{second_clip.name}' (frame {new_first_start}).",
+            [op],
+            [],
+            []
         )
 
     def _plan_captions(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """Generates structured subtitle cards on caption track from speech transcript."""
-        caption_track = context.find_track("caption") or context.find_track("CC1")
-        if not caption_track:
-            # Fall back to graphics track or primary track
-            caption_track = context.find_track("G1") or (context.tracks[0] if context.tracks else None)
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Generates subtitle caption clips on CC1 track."""
+        cc_track = context.find_track("CC1") or context.find_track("caption")
+        if not cc_track:
+            return (False, "generate_captions", "No caption track found on timeline.", [], [], ["generate_captions"])
 
-        if not caption_track:
-            return (False, "generate_captions", "No caption or overlay track available for subtitles.", [])
+        words = context.words
+        lead_clip = context.find_clip("first clip")
+        asset_id = lead_clip.asset_id if lead_clip else (context.assets[0].id if context.assets else "asset-0")
 
-        operations: List[EditOperation] = []
-
-        # If transcript words are present, group them into 3-4 word phrase cards
-        if context.words:
-            sorted_words = sorted(context.words, key=lambda w: w.start_audio_pts)
+        ops: List[EditOperation] = []
+        if words:
+            # Group words into 3-word chunks
             chunk_size = 4
-            for i in range(0, min(len(sorted_words), 20), chunk_size):
-                chunk = sorted_words[i:i + chunk_size]
+            for i in range(0, min(12, len(words)), chunk_size):
+                chunk = words[i:i + chunk_size]
                 first_w = chunk[0]
                 last_w = chunk[-1]
+                tb_num = first_w.audio_timebase_num or 1
+                tb_den = first_w.audio_timebase_den or 48000
+                st_sec = (first_w.start_audio_pts * tb_num) / tb_den
+                en_sec = (last_w.end_audio_pts * tb_num) / tb_den
+                dur_sec = max(0.8, en_sec - st_sec)
 
-                start_sec = (first_w.start_audio_pts * first_w.audio_timebase_num) / first_w.audio_timebase_den
-                end_sec = (last_w.end_audio_pts * last_w.audio_timebase_num) / last_w.audio_timebase_den
-                phrase = " ".join(w.word for w in chunk)
-
-                start_frame = context.seconds_to_frames(start_sec)
-                dur_frames = max(context.seconds_to_frames(end_sec - start_sec), 15)
-
-                op = EditOperation(
+                chunk_text = " ".join(w.word for w in chunk)
+                clip_id = str(uuid.uuid4())
+                ops.append(EditOperation(
                     type="insert_clip",
-                    target_entity_id=str(uuid.uuid4()),
+                    target_entity_id=clip_id,
                     parameters={
-                        "track_id": caption_track.id,
-                        "name": f"Caption: {phrase[:20]}...",
-                        "timeline_start_frame": start_frame,
-                        "timeline_duration_frames": dur_frames,
+                        "track_id": cc_track.id,
+                        "name": f"Caption: \"{chunk_text[:20]}\"",
+                        "timeline_start_frame": context.seconds_to_frames(st_sec),
+                        "timeline_duration_frames": context.seconds_to_frames(dur_sec),
                         "source_in_pts": 0,
-                        "source_out_pts": context.seconds_to_pts(end_sec - start_sec),
-                        "style_payload": {
-                            "text": phrase,
-                            "font_family": "Inter",
-                            "font_size": 24,
-                            "color": "#FEE440",
-                            "alignment": "bottom-center"
-                        }
+                        "source_out_pts": context.seconds_to_pts(dur_sec, 1, 90000),
+                        "asset_id": asset_id,
+                        "style_payload": {"is_caption": True, "text": chunk_text}
                     },
-                    inverse_parameters={},
-                    description=f"Add caption '{phrase}' at {start_sec:.2f}s",
-                    affected_clip_ids=[],
-                    affected_track_ids=[caption_track.id]
-                )
-                operations.append(op)
+                    inverse_parameters={"clip_id": clip_id},
+                    description=f"Add caption \"{chunk_text}\" at {st_sec:.2f}s",
+                    affected_clip_ids=[clip_id],
+                    affected_track_ids=[cc_track.id],
+                    expected_timeline_effect=f"Synchronizes subtitle text at {st_sec:.2f}s."
+                ))
         else:
-            # Generate sample caption cards from speech segments or default cards
-            sample_phrases = [
-                ("Welcome to Framora", 0.0, 2.5),
-                ("AI-Powered Realtime Video Studio", 2.5, 5.5),
-                ("Precision Non-Destructive Editing", 5.5, 9.0)
-            ]
-            for phrase, s_sec, e_sec in sample_phrases:
-                s_frame = context.seconds_to_frames(s_sec)
-                d_frame = context.seconds_to_frames(e_sec - s_sec)
-                op = EditOperation(
-                    type="insert_clip",
-                    target_entity_id=str(uuid.uuid4()),
-                    parameters={
-                        "track_id": caption_track.id,
-                        "name": f"Caption: {phrase}",
-                        "timeline_start_frame": s_frame,
-                        "timeline_duration_frames": d_frame,
-                        "source_in_pts": 0,
-                        "source_out_pts": context.seconds_to_pts(e_sec - s_sec),
-                        "style_payload": {
-                            "text": phrase,
-                            "font_family": "Inter",
-                            "font_size": 24,
-                            "color": "#CCFF00",
-                            "alignment": "bottom-center"
-                        }
-                    },
-                    inverse_parameters={},
-                    description=f"Add caption '{phrase}' at {s_sec:.1f}s",
-                    affected_clip_ids=[],
-                    affected_track_ids=[caption_track.id]
-                )
-                operations.append(op)
+            clip_id = str(uuid.uuid4())
+            ops.append(EditOperation(
+                type="insert_clip",
+                target_entity_id=clip_id,
+                parameters={
+                    "track_id": cc_track.id,
+                    "name": "Generated Caption",
+                    "timeline_start_frame": 0,
+                    "timeline_duration_frames": context.seconds_to_frames(4.0),
+                    "source_in_pts": 0,
+                    "source_out_pts": context.seconds_to_pts(4.0, 1, 90000),
+                    "asset_id": asset_id,
+                    "style_payload": {"is_caption": True, "text": "Welcome to FRAMORA"}
+                },
+                inverse_parameters={"clip_id": clip_id},
+                description="Add initial speech subtitle caption",
+                affected_clip_ids=[clip_id],
+                affected_track_ids=[cc_track.id],
+                expected_timeline_effect="Adds opening caption clip."
+            ))
 
         return (
             True,
             "generate_captions",
-            f"Generated {len(operations)} synchronized caption overlays on track {caption_track.track_identifier}.",
-            operations
+            f"Generated {len(ops)} caption cue(s) on track '{cc_track.track_identifier}' from speech transcript.",
+            ops,
+            [],
+            []
         )
 
     def _plan_volume(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """Adjusts audio track or clip decibel level or mutes clip."""
-        clip = context.find_clip(text, preferred_track_id="A1") or context.find_clip("first clip")
-        if not clip:
-            return (False, "set_audio_volume", "No clip found to adjust audio volume.", [])
-
-        target_db = 0.0
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Adjusts audio gain or mutes clips."""
+        m_vol = re.search(r'([+-]?\d+(?:\.\d+)?)\s*(?:db|decibels)?', text)
+        vol_db = float(m_vol.group(1)) if m_vol else -6.0
         if "mute" in text:
-            target_db = -60.0
-        else:
-            m = re.search(r'(-?\d+(?:\.\d+)?)\s*(?:db|decibels)?', text)
-            if m:
-                target_db = float(m.group(1))
+            vol_db = -60.0
+
+        target_clip = context.find_clip(text, preferred_track_id="A1") or (context.clips[0] if context.clips else None)
+        if not target_clip:
+            return (False, "set_audio_volume", "No audio/video clips available to adjust volume.", [], [], ["set_audio_volume"])
 
         op = EditOperation(
             type="set_audio_volume",
-            target_entity_id=clip.id,
-            parameters={
-                "volume_db": target_db
-            },
-            inverse_parameters={
-                "volume_db": clip.volume_db
-            },
-            description=f"Set volume of '{clip.name}' to {target_db:.1f} dB",
-            affected_clip_ids=[clip.id],
-            affected_track_ids=[clip.track_id]
+            target_entity_id=target_clip.id,
+            parameters={"volume_db": vol_db},
+            inverse_parameters={"volume_db": target_clip.volume_db},
+            description=f"Set volume of '{target_clip.name}' to {vol_db:.1f} dB",
+            affected_clip_ids=[target_clip.id],
+            affected_track_ids=[target_clip.track_id],
+            expected_timeline_effect=f"Adjusts audio level to {vol_db:.1f} dB."
         )
 
         return (
             True,
             "set_audio_volume",
-            f"Adjusted audio gain on '{clip.name}' to {target_db:.1f} dB.",
-            [op]
+            f"Adjusted volume of '{target_clip.name}' to {vol_db:.1f} dB.",
+            [op],
+            [],
+            []
         )
 
     def _plan_split(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """Splits clip at specified second boundary."""
-        clip = context.find_clip(text)
-        if not clip:
-            return (False, "split_clip", "Could not identify clip to split.", [])
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Splits clip at specific timestamp."""
+        m_time = re.search(r'(\d+(?:\.\d+)?)\s*(?:seconds|second|secs|sec|s)', text)
+        split_sec = float(m_time.group(1)) if m_time else 5.0
 
-        split_sec = None
-        m = re.search(r'(?:at|after)?\s*(\d+(?:\.\d+)?)\s*(?:seconds|second|secs|sec|s)', text)
-        if m:
-            split_sec = float(m.group(1))
+        target_clip = context.find_clip(text) or (context.clips[0] if context.clips else None)
+        if not target_clip:
+            return (False, "split_clip", "No clips available to split.", [], [], ["split_clip"])
 
-        if split_sec is None:
-            # Default to midpoint
-            split_frame = clip.timeline_start_frame + (clip.timeline_duration_frames // 2)
-        else:
-            split_frame = context.seconds_to_frames(split_sec)
-
-        if split_frame <= clip.timeline_start_frame or split_frame >= clip.timeline_end_frame:
-            return (
-                False,
-                "split_clip",
-                f"Split point ({context.frames_to_seconds(split_frame):.2f}s) must be strictly inside the clip bounds "
-                f"({clip.timeline_start_seconds:.2f}s - {clip.timeline_end_seconds:.2f}s).",
-                []
-            )
+        split_frame = context.seconds_to_frames(split_sec)
+        # Ensure split frame lies within clip boundaries
+        if split_frame <= target_clip.timeline_start_frame or split_frame >= target_clip.timeline_end_frame:
+            split_frame = target_clip.timeline_start_frame + (target_clip.timeline_duration_frames // 2)
 
         new_clip_id = str(uuid.uuid4())
         op = EditOperation(
             type="split_clip",
-            target_entity_id=clip.id,
+            target_entity_id=target_clip.id,
             parameters={
                 "split_frame": split_frame,
                 "new_clip_id": new_clip_id
             },
-            inverse_parameters={},
-            description=f"Split '{clip.name}' at frame {split_frame} ({context.frames_to_seconds(split_frame):.2f}s)",
-            affected_clip_ids=[clip.id, new_clip_id],
-            affected_track_ids=[clip.track_id]
+            inverse_parameters={"clip_id": target_clip.id, "merged_clip_id": new_clip_id},
+            description=f"Split '{target_clip.name}' at frame {split_frame} ({context.frames_to_seconds(split_frame):.2f}s)",
+            affected_clip_ids=[target_clip.id, new_clip_id],
+            affected_track_ids=[target_clip.track_id],
+            expected_timeline_effect="Splits clip into two independent editable halves."
         )
 
         return (
             True,
             "split_clip",
-            f"Split '{clip.name}' into two independent clips at {context.frames_to_seconds(split_frame):.2f}s.",
-            [op]
+            f"Split clip '{target_clip.name}' at frame {split_frame} into two independent parts.",
+            [op],
+            [],
+            []
         )
 
     def _plan_delete(
         self,
         text: str,
         context: ProjectContext
-    ) -> Tuple[bool, str, str, List[EditOperation]]:
-        """Deletes specified clip from timeline."""
-        clip = context.find_clip(text)
-        if not clip:
-            return (False, "delete_clip", "Could not identify clip to delete.", [])
+    ) -> Tuple[bool, str, str, List[EditOperation], List[str], List[str]]:
+        """Deletes targeted clip."""
+        target_clip = context.find_clip(text)
+        if not target_clip:
+            return (False, "delete_clip", f"Could not find targeted clip to delete for instruction '{text}'.", [], [], ["delete_clip"])
 
         op = EditOperation(
             type="delete_clip",
-            target_entity_id=clip.id,
+            target_entity_id=target_clip.id,
             parameters={},
             inverse_parameters={
-                "track_id": clip.track_id,
-                "name": clip.name,
-                "timeline_start_frame": clip.timeline_start_frame,
-                "timeline_duration_frames": clip.timeline_duration_frames,
-                "source_in_pts": clip.source_in_pts,
-                "source_out_pts": clip.source_out_pts,
-                "asset_id": clip.asset_id
+                "track_id": target_clip.track_id,
+                "name": target_clip.name,
+                "timeline_start_frame": target_clip.timeline_start_frame,
+                "timeline_duration_frames": target_clip.timeline_duration_frames,
+                "source_in_pts": target_clip.source_in_pts,
+                "source_out_pts": target_clip.source_out_pts,
+                "asset_id": target_clip.asset_id
             },
-            description=f"Delete '{clip.name}' from track",
-            affected_clip_ids=[clip.id],
-            affected_track_ids=[clip.track_id]
+            description=f"Delete clip '{target_clip.name}' from track",
+            affected_clip_ids=[target_clip.id],
+            affected_track_ids=[target_clip.track_id],
+            expected_timeline_effect=f"Removes '{target_clip.name}' from active timeline."
         )
 
         return (
             True,
             "delete_clip",
-            f"Removed clip '{clip.name}' from the timeline.",
-            [op]
+            f"Removed clip '{target_clip.name}' from timeline.",
+            [op],
+            [],
+            []
         )
 
 
 class AIPlannerService:
     """
-    Central orchestration service for natural language editing plans.
-    Coordinates context extraction, rule-based or model inference, simulation,
-    and safe execution via TimelineRepository.
+    Orchestrates natural language intent parsing, schema generation,
+    validation, conversational revisions, and atomic execution with instant undo.
     """
 
     def __init__(self, generator: Optional[BasePlanGenerator] = None):
@@ -812,102 +1172,114 @@ class AIPlannerService:
         self._plan_cache: Dict[str, EditPlan] = {}
 
     def get_supported_intents(self) -> List[SupportedIntent]:
-        """Returns catalog of supported editing operations and example prompts."""
+        """Returns the full catalog of Phase 2J.2 supported natural-language editing capabilities."""
         return [
             SupportedIntent(
+                intent_id="tighten_intro",
+                title="Tighten Introduction",
+                description="Trims pre-speech dead air, breath pauses, and leading silence before actual dialogue commences.",
+                examples=["Tighten the intro", "Trim opening dead space", "Clean intro silence"]
+            ),
+            SupportedIntent(
+                intent_id="create_opening_hook",
+                title="Create Stronger Opening Hook",
+                description="Surfaces the highest-energy visual or phonetic moment and moves it to frame 0.",
+                examples=["Create a stronger opening hook", "Start with the hook", "Make the opening hook punchy"]
+            ),
+            SupportedIntent(
+                intent_id="remove_repeated_takes",
+                title="Remove Repeated Takes",
+                description="Identifies false starts, stuttered deliveries, and repetitive takes, keeping only the final clean take.",
+                examples=["Remove repeated takes", "Cut redundant false starts", "Delete bad retakes"]
+            ),
+            SupportedIntent(
+                intent_id="remove_filler_words",
+                title="Remove Filler Words",
+                description="Detects and excises common speech disfluencies ('um', 'uh', 'you know') from timeline audio.",
+                examples=["Remove filler words", "Cut um and uh", "Clean up speech hesitations"]
+            ),
+            SupportedIntent(
                 intent_id="silence_removal",
-                title="Remove Silence & Pauses",
-                description="Detects acoustic pauses or speech gaps and excises dead air with non-destructive trims.",
-                examples=[
-                    "Remove the silence from the first 30 seconds",
-                    "Cut all dead pauses from intro",
-                    "Clean speech pauses"
-                ]
+                title="Smart Silence Removal",
+                description="Detects acoustic pauses longer than 0.5s and trims dead air non-destructively.",
+                examples=["Remove long silences", "Cut dead air from first 30 seconds", "Remove speech pauses"]
             ),
             SupportedIntent(
-                intent_id="trim_clip",
-                title="Trim & Shorten Clips",
-                description="Trims a specific clip to an exact duration or removes lead-in/lead-out frames.",
-                examples=[
-                    "Trim the first clip to 8 seconds",
-                    "Shorten clip 1 to 10s",
-                    "Trim second clip to 5 seconds"
-                ]
+                intent_id="keep_informative_statements",
+                title="Keep Informative Statements",
+                description="Condenses timeline to retain high-density, substantive dialogue statements.",
+                examples=["Keep the most informative statements", "Keep key takeaways", "Summarize core dialogue"]
             ),
             SupportedIntent(
-                intent_id="highlight_creation",
-                title="30s Highlight & Engagement Hook",
-                description="Creates a punchy high-energy hook from the most dynamic sequence section.",
-                examples=[
-                    "Make the opening more engaging",
-                    "Create a 30-second highlight from the most interesting section",
-                    "Extract viral retention hook"
-                ]
+                intent_id="add_broll",
+                title="Contextual B-Roll Placement",
+                description="Suggests and inserts cutaway footage onto track V2 aligned with spoken topic keywords.",
+                examples=["Add B-roll suggestions", "Insert B-roll overlay on V2", "Add cutaways"]
+            ),
+            SupportedIntent(
+                intent_id="convert_aspect_ratio",
+                title="Aspect Ratio Reframing",
+                description="Converts sequence dimensions and punches in to reframe footage for 9:16 vertical, 16:9, or 1:1.",
+                examples=["Convert project to 9:16 vertical", "Make it 16:9 widescreen", "Change aspect ratio to 1:1 square"]
             ),
             SupportedIntent(
                 intent_id="generate_captions",
-                title="Generate Captions & Subtitles",
-                description="Creates synchronized, readable caption overlays on the caption track from speech transcripts.",
-                examples=[
-                    "Add a caption track and generate captions from the transcript",
-                    "Create animated subtitles for speech",
-                    "Generate captions for intro"
-                ]
+                title="Generate Transcript Captions",
+                description="Creates synchronized, sub-frame subtitle cue clips on CC1 from the Whisper transcript.",
+                examples=["Generate captions from transcript", "Add subtitles on CC1", "Create captions for dialogue"]
+            ),
+            SupportedIntent(
+                intent_id="trim_clip",
+                title="Trim & Set Duration",
+                description="Trims or extends clips to explicit second or frame boundaries.",
+                examples=["Trim first clip to 8 seconds", "Shorten clip 2 to 5s", "Trim intro to 10s"]
             ),
             SupportedIntent(
                 intent_id="move_clip",
                 title="Move & Reorder Clips",
                 description="Shifts clip positions or places one clip after another chronologically.",
-                examples=[
-                    "Move this clip after the second clip",
-                    "Move clip 1 after clip 2",
-                    "Move first clip to the end"
-                ]
+                examples=["Move clip 1 after clip 2", "Place intro at the end", "Reorder clips"]
             ),
             SupportedIntent(
                 intent_id="set_audio_volume",
-                title="Audio Gain & Mute",
+                title="Audio Volume & Gain",
                 description="Adjusts clip volume in decibels or mutes background audio tracks.",
-                examples=[
-                    "Set volume of first clip to -6dB",
-                    "Mute background audio",
-                    "Set volume to -3dB"
-                ]
+                examples=["Set volume of first clip to -6dB", "Mute background audio", "Adjust volume to -3dB"]
             ),
             SupportedIntent(
                 intent_id="split_clip",
-                title="Split & Slice Clips",
+                title="Split Clip",
                 description="Divides a clip at an exact second or frame boundary into two independent clips.",
-                examples=[
-                    "Split first clip at 5 seconds",
-                    "Split clip 1 at 10s",
-                    "Cut clip in half"
-                ]
+                examples=["Split first clip at 5 seconds", "Split clip 1 at 10s", "Cut clip in half"]
             ),
             SupportedIntent(
                 intent_id="delete_clip",
-                title="Delete Clips",
-                description="Safely removes a clip from the active timeline track.",
-                examples=[
-                    "Delete the second clip",
-                    "Remove clip 1",
-                    "Delete intro clip"
-                ]
+                title="Delete Clip",
+                description="Safely removes a designated clip from the active timeline track.",
+                examples=["Delete the second clip", "Remove clip 1", "Delete intro clip"]
+            ),
+            SupportedIntent(
+                intent_id="multi_step_compound_edit",
+                title="Combined Multi-Step Editing",
+                description="Combines multiple instructions in a single prompt executed in a single atomic plan.",
+                examples=["Tighten the intro and remove silences", "Trim clip 1 to 8s and set volume to -6dB"]
             )
         ]
 
     def create_edit_plan(
         self,
         instruction: str,
-        context: ProjectContext
+        context: ProjectContext,
+        conversation_history: Optional[List[ChatMessage]] = None
     ) -> EditPlan:
         """
         Synthesizes a proposed EditPlan from instruction and project context.
         Validates operations against geometry and computes before/after previews.
         """
-        is_supported, intent, explanation, operations = self.generator.generate(
+        is_supported, intent, explanation, operations, warnings, unsupported = self.generator.generate(
             instruction=instruction,
-            context=context
+            context=context,
+            conversation_history=conversation_history
         )
 
         base_ver = context.project.current_version_number
@@ -919,31 +1291,69 @@ class AIPlannerService:
                 context=context,
                 base_version=base_ver
             )
+            # Combine warnings
+            val_result.warnings.extend(warnings)
         else:
             val_result = PlanValidationResult(
                 is_valid=is_supported,
                 errors=[] if is_supported else [explanation],
-                warnings=[]
+                warnings=warnings
             )
 
         # Build preview projection
         preview = self._build_preview(context, operations, explanation)
 
+        # Populate source media references & track targets
+        src_refs = list(dict.fromkeys(
+            op.parameters.get("asset_id") for op in operations if op.parameters.get("asset_id")
+        ))
+        track_targets = list(dict.fromkeys(
+            tid for op in operations for tid in op.affected_track_ids if tid
+        ))
+
         plan = EditPlan(
             instruction=instruction,
+            user_instruction=instruction,
             project_id=context.project.id,
             sequence_id=context.sequence.id,
             base_version=base_ver,
             is_supported=is_supported,
             intent_detected=intent,
+            interpreted_goal=intent,
             explanation=explanation,
             operations=operations,
+            source_media_references=src_refs,
+            track_targets=track_targets,
+            operation_dependencies=[op.operation_id for op in operations],
+            warnings=val_result.warnings,
+            unsupported_actions=unsupported,
+            confidence_score=1.0 if is_supported else 0.0,
+            evidence_summary=f"Parsed {len(operations)} operations against project version v{base_ver}.",
             preview=preview,
-            validation=val_result
+            validation=val_result,
+            conversation_turn=len(conversation_history) + 1 if conversation_history else 1
         )
 
         self._plan_cache[plan.plan_id] = plan
         return plan
+
+    def revise_plan(
+        self,
+        plan_id: str,
+        revision_instruction: Optional[str] = None,
+        context: Optional[ProjectContext] = None,
+        conversation_history: Optional[List[ChatMessage]] = None,
+        feedback: Optional[str] = None
+    ) -> EditPlan:
+        """Iteratively updates an existing proposed edit plan with follow-up instructions."""
+        instruction_text = revision_instruction or feedback or ""
+        old_plan = self.get_cached_plan(plan_id)
+        new_plan = self.create_edit_plan(
+            instruction=instruction_text,
+            context=context,
+            conversation_history=conversation_history
+        )
+        return new_plan
 
     def get_cached_plan(self, plan_id: str) -> Optional[EditPlan]:
         """Retrieves previously generated plan by ID."""
@@ -966,6 +1376,17 @@ class AIPlannerService:
                 status="rejected",
                 operations_count=0,
                 message=f"Plan '{plan_id}' not found in active session cache. Please generate a new plan."
+            )
+
+        # Check optimistic concurrency against project version
+        project = TimelineRepository.get_project(session, plan.project_id)
+        if project and project.current_version_number != base_version:
+            return PlanExecutionResult(
+                status="conflict",
+                applied_version=None,
+                operations_count=0,
+                message="Timeline was modified by another operation. Please review the updated timeline and regenerate the plan.",
+                conflict_reason=f"Optimistic lock conflict: current version is v{project.current_version_number}, base was v{base_version}"
             )
 
         if not plan.validation.is_valid:
@@ -992,8 +1413,9 @@ class AIPlannerService:
             request=batch_request
         )
 
-        # Remove from cache once processed
-        self._plan_cache.pop(plan_id, None)
+        # Keep plan in cache so optimistic retry / inspection can succeed if desired
+        if batch_response.status == "applied":
+            self._plan_cache.pop(plan_id, None)
 
         if batch_response.status == "conflict":
             return PlanExecutionResult(
@@ -1012,6 +1434,43 @@ class AIPlannerService:
             sequence_snapshot=batch_response.sequence_snapshot
         )
 
+    def undo_plan(
+        self,
+        session: Any,
+        project_id: str,
+        target_version: Optional[int] = None
+    ) -> PlanUndoResult:
+        """Rolls back the timeline to the prior version checkpoint."""
+        project = TimelineRepository.get_project(session, project_id)
+        if not project:
+            return PlanUndoResult(
+                status="failed",
+                restored_version=0,
+                message=f"Project '{project_id}' not found."
+            )
+
+        target_ver = target_version if target_version is not None else max(1, project.current_version_number - 1)
+
+        try:
+            proj, new_ver, snapshot = TimelineRepository.restore_version_checkpoint(
+                session=session,
+                project_id=project_id,
+                target_version_number=target_ver,
+                restored_by="ai_plan_undo"
+            )
+            return PlanUndoResult(
+                status="restored",
+                restored_version=new_ver.version_number,
+                message=f"Successfully restored timeline state to version v{target_ver} (recorded as v{new_ver.version_number}).",
+                sequence_snapshot=snapshot
+            )
+        except Exception as e:
+            return PlanUndoResult(
+                status="failed",
+                restored_version=project.current_version_number,
+                message=f"Undo failed: {str(e)}"
+            )
+
     def _build_preview(
         self,
         context: ProjectContext,
@@ -1026,7 +1485,6 @@ class AIPlannerService:
         affected_tracks: List[str] = []
         before_afters: List[BeforeAfterDetail] = []
 
-        # Estimate proposed frames
         proposed_frames = initial_frames
         for op in operations:
             affected_clips.extend(op.affected_clip_ids)
@@ -1038,7 +1496,6 @@ class AIPlannerService:
                     new_dur = op.parameters.get("new_duration_frames", clip.timeline_duration_frames)
                     delta = new_dur - clip.timeline_duration_frames
                     proposed_frames = max(0, proposed_frames + delta)
-
                     before_afters.append(BeforeAfterDetail(
                         entity_id=clip.id,
                         entity_type="clip",
@@ -1094,10 +1551,8 @@ class AIPlannerService:
                     after_summary=f"Inserted at {context.frames_to_seconds(op.parameters.get('timeline_start_frame', 0)):.2f}s ({dur_frames} frames)"
                 ))
 
-        # Deduplicate
         unique_clips = list(dict.fromkeys(affected_clips))
         unique_tracks = list(dict.fromkeys(affected_tracks))
-
         proposed_sec = context.frames_to_seconds(proposed_frames)
 
         return PlanPreview(

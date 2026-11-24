@@ -814,6 +814,12 @@ export interface BackendEditOperation {
 	description: string;
 	affected_clip_ids: string[];
 	affected_track_ids: string[];
+	preconditions?: Record<string, any>;
+	validation_result?: string;
+	expected_timeline_effect?: string;
+	source_media_id?: string | null;
+	source_in_pts?: number | null;
+	source_out_pts?: number | null;
 }
 
 export interface BackendBeforeAfterDetail {
@@ -843,6 +849,13 @@ export interface BackendPlanValidationResult {
 	warnings: string[];
 }
 
+export interface BackendChatMessage {
+	role: 'user' | 'assistant' | 'system';
+	content: string;
+	timestamp?: string;
+	plan_id?: string | null;
+}
+
 export interface BackendEditPlan {
 	plan_id: string;
 	instruction: string;
@@ -856,6 +869,14 @@ export interface BackendEditPlan {
 	preview: BackendPlanPreview;
 	validation: BackendPlanValidationResult;
 	created_at: string;
+	interpreted_goal?: string;
+	source_media_references?: string[];
+	track_targets?: string[];
+	warnings?: string[];
+	unsupported_actions?: string[];
+	confidence_score?: number;
+	evidence_summary?: string;
+	conversation_turn?: number;
 }
 
 export interface BackendSupportedIntent {
@@ -872,6 +893,15 @@ export interface BackendPlanExecutionResult {
 	message: string;
 	sequence_snapshot?: BackendSequenceSnapshot | null;
 	conflict_reason?: string | null;
+	plan_id?: string;
+	pre_execution_version?: number;
+}
+
+export interface BackendPlanUndoResult {
+	success: boolean;
+	restored_version: number;
+	plan_id: string;
+	message: string;
 }
 
 /**
@@ -891,7 +921,9 @@ export async function fetchSupportedIntents(projectId: string): Promise<BackendS
 export async function generateEditPlan(
 	projectId: string,
 	instruction: string,
-	sequenceId?: string
+	sequenceId?: string,
+	conversationHistory?: BackendChatMessage[],
+	modelProvider?: string
 ): Promise<BackendEditPlan> {
 	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan`, {
 		method: 'POST',
@@ -899,13 +931,41 @@ export async function generateEditPlan(
 		body: JSON.stringify({
 			project_id: projectId,
 			instruction,
-			sequence_id: sequenceId || null
+			sequence_id: sequenceId || null,
+			conversation_history: conversationHistory || [],
+			model_provider: modelProvider || 'deterministic'
 		})
 	});
 
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to generate AI edit plan: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+/**
+ * Conversationally refines an existing EditPlan with feedback.
+ */
+export async function reviseEditPlan(
+	projectId: string,
+	planId: string,
+	feedback: string,
+	conversationHistory?: BackendChatMessage[]
+): Promise<BackendEditPlan> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan/${planId}/revise`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			plan_id: planId,
+			feedback,
+			conversation_history: conversationHistory || []
+		})
+	});
+
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to revise AI edit plan: ${res.statusText}`);
 	}
 	return await res.json();
 }
@@ -942,6 +1002,31 @@ export async function applyEditPlan(
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to apply AI edit plan: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+/**
+ * Undoes an applied AI EditPlan by reverting to the pre-execution version checkpoint.
+ */
+export async function undoEditPlan(
+	projectId: string,
+	planId: string,
+	targetVersion?: number
+): Promise<BackendPlanUndoResult> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/undo`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({
+			project_id: projectId,
+			plan_id: planId,
+			target_version: targetVersion || null
+		})
+	});
+
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to undo AI edit plan: ${res.statusText}`);
 	}
 	return await res.json();
 }
