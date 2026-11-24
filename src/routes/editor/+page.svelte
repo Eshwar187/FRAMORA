@@ -16,6 +16,7 @@
 	import AiEditingModal from '$lib/components/editor/AiEditingModal.svelte';
 	import MediaIntelligenceModal from '$lib/components/editor/MediaIntelligenceModal.svelte';
 	import IntelligentWorkflowsModal from '$lib/components/editor/IntelligentWorkflowsModal.svelte';
+	import FinishingAssistantModal from '$lib/components/editor/FinishingAssistantModal.svelte';
 
 	let isExportModalOpen = $state(false);
 
@@ -163,6 +164,12 @@
 
 	<!-- 10. Phase 2F Intelligent Editing Workflows Modal -->
 	<IntelligentWorkflowsModal />
+
+	<!-- 11. Phase 2J.5 Professional Finishing & Audio Suite Modal -->
+	<FinishingAssistantModal
+		isOpen={editor.isFinishingModalOpen}
+		onClose={() => editor.closeFinishingModal()}
+	/>
 </div>
 
 <svelte:window onkeydown={handleGlobalKeyDown} />

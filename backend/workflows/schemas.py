@@ -403,3 +403,151 @@ class WorkflowExportResponse(BaseModel):
     quality: str
     target_resolution: str
     message: str
+
+
+# ============================================================================
+# 6. Audio Intelligence, Caption Engine & Finishing Schemas (Phase 2J.5)
+# ============================================================================
+
+class AudioDiagnosisRequest(BaseModel):
+    """Request for acoustic quality analysis and EBU R128 loudness diagnostics."""
+    target_platform: Literal["youtube", "apple_podcasts", "broadcast_ebu", "tiktok"] = "youtube"
+
+
+class AudioDiagnosisResponse(BaseModel):
+    """Acoustic health report and measured loudness metrics."""
+    project_id: str
+    health_status: str
+    summary: str
+    target_platform: str
+    target_platform_name: str
+    target_lufs: float
+    max_true_peak_dbtp: float
+    measured_metrics: Dict[str, Any]
+    evidence_disclosure: Dict[str, Any]
+    issues: List[str]
+    recommendations: List[str]
+    compliance_pass: bool
+
+
+class DialogueEnhanceRequest(BaseModel):
+    """Parameters for dialogue audio enhancement."""
+    denoise_enabled: bool = True
+    denoise_strength_db: float = Field(default=10.0, ge=3.0, le=25.0)
+    dehum_enabled: bool = False
+    dehum_frequency_hz: int = 60
+    highpass_enabled: bool = True
+    highpass_cutoff_hz: int = Field(default=80, ge=40, le=160)
+    lowpass_enabled: bool = True
+    lowpass_cutoff_hz: int = Field(default=12000, ge=8000, le=18000)
+    clarity_eq_enabled: bool = True
+    clarity_boost_db: float = Field(default=2.5, ge=0.5, le=6.0)
+    compressor_enabled: bool = True
+    compressor_ratio: float = Field(default=3.0, ge=1.5, le=6.0)
+    compressor_threshold_db: float = Field(default=-18.0, ge=-32.0, le=-6.0)
+    limiter_enabled: bool = True
+    limiter_ceiling_dbtp: float = Field(default=-1.0, ge=-3.0, le=-0.1)
+    loudness_norm_enabled: bool = True
+    target_lufs: float = Field(default=-14.0, ge=-24.0, le=-10.0)
+    preview_only: bool = True
+
+
+class DialogueEnhanceResponse(BaseModel):
+    """Result of non-destructive dialogue audio enhancement."""
+    project_id: str
+    success: bool
+    message: str
+    filter_chain: str
+    target_lufs: float
+    stem_path: Optional[str] = None
+    edit_plan: Optional[EditPlan] = None
+
+
+class MusicDuckingRequest(BaseModel):
+    """Parameters for automatic speech-activated music ducking."""
+    ducking_enabled: bool = True
+    ducking_depth_db: float = Field(default=-14.0, ge=-30.0, le=-3.0)
+    ducking_threshold_db: float = Field(default=-22.0, ge=-40.0, le=-10.0)
+    attack_ms: int = Field(default=120, ge=20, le=500)
+    release_ms: int = Field(default=600, ge=100, le=2000)
+    fade_in_sec: float = Field(default=1.2, ge=0.0, le=5.0)
+    fade_out_sec: float = Field(default=1.8, ge=0.0, le=8.0)
+    master_dialogue_gain_db: float = Field(default=0.0, ge=-12.0, le=6.0)
+    master_music_gain_db: float = Field(default=-8.0, ge=-30.0, le=0.0)
+    peak_protection: bool = True
+
+
+class MusicDuckingResponse(BaseModel):
+    """Calculated ducking keyframes and filter chain."""
+    project_id: str
+    ducking_enabled: bool
+    speech_intervals_count: int
+    keyframes_count: int
+    keyframes: List[Dict[str, Any]]
+    sidechain_filter: str
+    summary: str
+
+
+class CaptionRefineAndValidateRequest(BaseModel):
+    """Parameters for sentence-aware caption grouping and quality validation."""
+    max_words_per_group: int = Field(default=4, ge=1, le=10)
+    max_line_chars: int = Field(default=34, ge=15, le=60)
+    preset: str = "word-highlight"
+    max_cps: float = Field(default=22.0, ge=12.0, le=35.0)
+
+
+class CaptionRefineAndValidateResponse(BaseModel):
+    """Result of caption refinement, word-timing synchronization, and quality audit."""
+    project_id: str
+    total_segments: int
+    total_words: int
+    duration_seconds: float
+    average_cps: float
+    max_cps: float
+    issues_count: int
+    errors_count: int
+    warnings_count: int
+    passed_audit: bool
+    preset: str
+    issues: List[Dict[str, Any]]
+    segments: List[Dict[str, Any]]
+
+
+class CaptionAutoFixRequest(BaseModel):
+    """Request to automatically fix timing overlaps, short durations, and boundaries."""
+    min_duration_sec: float = Field(default=0.75, ge=0.4, le=1.5)
+
+
+class CaptionAutoFixResponse(BaseModel):
+    """Result of automated caption timing and formatting repair."""
+    project_id: str
+    fixed_count: int
+    segments: List[Dict[str, Any]]
+    message: str
+
+
+class ExportQAAuditRequest(BaseModel):
+    """Parameters for running pre-delivery or post-render export QA audit."""
+    target_platform: Literal["youtube", "apple_podcasts", "broadcast_ebu", "tiktok"] = "youtube"
+    expected_resolution: str = "1080x1920"
+    expected_aspect_ratio: str = "9:16"
+    expected_fps: int = 30
+    file_path: Optional[str] = None
+
+
+class ExportQAAuditResponse(BaseModel):
+    """Structured pre-delivery export QA audit report."""
+    project_id: str
+    export_id: str
+    file_path: str
+    overall_status: str
+    checks_passed_count: int
+    checks_warning_count: int
+    checks_failed_count: int
+    total_checks_count: int
+    readiness_percentage: int
+    target_platform: str
+    is_ready_for_delivery: bool
+    checks: List[Dict[str, Any]]
+    summary: str
+

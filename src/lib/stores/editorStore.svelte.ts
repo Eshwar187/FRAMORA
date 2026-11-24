@@ -64,6 +64,12 @@ import {
 	operateWorkflowBRoll,
 	exportWorkflowTimeline,
 	getWorkflowExportStatus,
+	diagnoseProjectAudio,
+	enhanceProjectDialogue,
+	calculateMusicDucking,
+	refineAndValidateCaptions,
+	autoFixProjectCaptions,
+	runFinishingQACheck,
 	type BackendSequenceSnapshot,
 	type BackendTimelineOperation,
 	type BackendOperationBatchRequest,
@@ -87,7 +93,15 @@ import {
 	type BackendBRollCoverageReport,
 	type BackendBRollCoverageGap,
 	type BackendBatchApplyBRollResponse,
-	type BackendWorkflowExportResponse
+	type BackendWorkflowExportResponse,
+	type BackendAudioDiagnosisResponse,
+	type BackendDialogueEnhanceRequest,
+	type BackendDialogueEnhanceResponse,
+	type BackendMusicDuckingRequest,
+	type BackendMusicDuckingResponse,
+	type BackendCaptionRefineResponse,
+	type BackendCaptionAutoFixResponse,
+	type BackendExportQAReport
 } from '$lib/api/timelineClient';
 
 class EditorState {
@@ -186,6 +200,21 @@ class EditorState {
 	isExportingWorkflow = $state<boolean>(false);
 	activeExportJob = $state<any | null>(null);
 	workflowError = $state<string | null>(null);
+
+	// Phase 2J.5: Audio Intelligence, Caption Engine & Professional Finishing State
+	isFinishingModalOpen = $state<boolean>(false);
+	finishingActiveTab = $state<'audio' | 'dialogue' | 'ducking' | 'captions' | 'qa'>('audio');
+	isDiagnosingAudio = $state<boolean>(false);
+	audioHealthReport = $state<BackendAudioDiagnosisResponse | null>(null);
+	isEnhancingDialogue = $state<boolean>(false);
+	dialogueEnhancementResult = $state<BackendDialogueEnhanceResponse | null>(null);
+	isCalculatingDucking = $state<boolean>(false);
+	musicDuckingResult = $state<BackendMusicDuckingResponse | null>(null);
+	isValidatingCaptions = $state<boolean>(false);
+	captionValidationReport = $state<BackendCaptionRefineResponse | null>(null);
+	isAutoFixingCaptions = $state<boolean>(false);
+	isCheckingExportQa = $state<boolean>(false);
+	exportQaReport = $state<BackendExportQAReport | null>(null);
 
 	// Active Loaded Media
 	currentClip = $state<VideoClip | null>(null);
@@ -2232,6 +2261,108 @@ class EditorState {
 			this.workflowError = err.message || 'Failed to start export.';
 		} finally {
 			this.isExportingWorkflow = false;
+		}
+	}
+
+	// Phase 2J.5: Finishing Assistant Actions
+	openFinishingModal(tab: 'audio' | 'dialogue' | 'ducking' | 'captions' | 'qa' = 'audio') {
+		this.finishingActiveTab = tab;
+		this.isFinishingModalOpen = true;
+		if (tab === 'audio' && !this.audioHealthReport) {
+			this.runAudioDiagnosis();
+		} else if (tab === 'captions' && !this.captionValidationReport) {
+			this.validateCaptions();
+		} else if (tab === 'qa' && !this.exportQaReport) {
+			this.runExportQaCheck();
+		}
+	}
+
+	closeFinishingModal() {
+		this.isFinishingModalOpen = false;
+	}
+
+	async runAudioDiagnosis(platform: string = 'youtube') {
+		if (!this.backendProjectId) return;
+		this.isDiagnosingAudio = true;
+		this.workflowError = null;
+		try {
+			this.audioHealthReport = await diagnoseProjectAudio(this.backendProjectId, platform);
+		} catch (err: any) {
+			this.workflowError = err.message || 'Audio diagnosis failed.';
+		} finally {
+			this.isDiagnosingAudio = false;
+		}
+	}
+
+	async applyDialogueEnhancement(config?: BackendDialogueEnhanceRequest) {
+		if (!this.backendProjectId) return;
+		this.isEnhancingDialogue = true;
+		this.workflowError = null;
+		try {
+			this.dialogueEnhancementResult = await enhanceProjectDialogue(this.backendProjectId, config || {});
+			await this.runAudioDiagnosis();
+		} catch (err: any) {
+			this.workflowError = err.message || 'Dialogue enhancement failed.';
+		} finally {
+			this.isEnhancingDialogue = false;
+		}
+	}
+
+	async applyMusicDucking(config?: BackendMusicDuckingRequest) {
+		if (!this.backendProjectId) return;
+		this.isCalculatingDucking = true;
+		this.workflowError = null;
+		try {
+			this.musicDuckingResult = await calculateMusicDucking(this.backendProjectId, config || {});
+		} catch (err: any) {
+			this.workflowError = err.message || 'Music ducking calculation failed.';
+		} finally {
+			this.isCalculatingDucking = false;
+		}
+	}
+
+	async validateCaptions(preset: string = 'word-highlight') {
+		if (!this.backendProjectId) return;
+		this.isValidatingCaptions = true;
+		this.workflowError = null;
+		try {
+			this.captionValidationReport = await refineAndValidateCaptions(this.backendProjectId, { preset });
+		} catch (err: any) {
+			this.workflowError = err.message || 'Caption validation failed.';
+		} finally {
+			this.isValidatingCaptions = false;
+		}
+	}
+
+	async autoFixCaptions() {
+		if (!this.backendProjectId) return;
+		this.isAutoFixingCaptions = true;
+		this.workflowError = null;
+		try {
+			await autoFixProjectCaptions(this.backendProjectId, 0.75);
+			await this.validateCaptions();
+		} catch (err: any) {
+			this.workflowError = err.message || 'Auto-fixing captions failed.';
+		} finally {
+			this.isAutoFixingCaptions = false;
+		}
+	}
+
+	async runExportQaCheck(platform: string = 'youtube') {
+		if (!this.backendProjectId) return;
+		this.isCheckingExportQa = true;
+		this.workflowError = null;
+		try {
+			this.exportQaReport = await runFinishingQACheck(this.backendProjectId, {
+				target_platform: platform,
+				expected_resolution: this.exportSettings.resolution || '1080x1920',
+				expected_aspect_ratio: this.framing.aspectRatio || '9:16',
+				expected_fps: this.exportSettings.fps || 30
+			});
+		} catch (err: any) {
+			this.workflowError = err.message || 'Export QA audit failed.';
+		} finally {
+			this.isCheckingExportQa = false;
 		}
 	}
 

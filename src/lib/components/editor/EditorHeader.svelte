@@ -7,7 +7,7 @@
 	import Logo from '$lib/components/Logo.svelte';
 	import {
 		ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot,
-		UploadCloud, Flame, Type, History, RefreshCw, Wand2,
+		UploadCloud, Flame, Type, History, RefreshCw, Wand2, Sliders,
 		Undo2, Redo2, Save, Check
 	} from 'lucide-svelte';
 
@@ -200,6 +200,16 @@
 		>
 			<Wand2 size={13} class="wand-glow-icon" />
 			<span>WORKFLOWS</span>
+		</button>
+
+		<button
+			type="button"
+			class="workflows-nav-btn finishing-btn"
+			onclick={() => editor.openFinishingModal()}
+			title="Open Professional Finishing, Audio Suite & Export QA (Phase 2J.5)"
+		>
+			<Sliders size={13} class="sliders-glow-icon" />
+			<span>FINISHING</span>
 		</button>
 
 		<button

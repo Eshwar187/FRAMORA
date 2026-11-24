@@ -1935,4 +1935,262 @@ export async function cancelExportJob(jobId: string): Promise<{ status: string; 
 	return await res.json();
 }
 
+// ============================================================================
+// Phase 2J.5: Audio Intelligence, Caption Engine & Finishing Client
+// ============================================================================
+
+export interface BackendAudioDiagnosisResponse {
+	project_id: string;
+	health_status: 'optimal' | 'too_quiet' | 'hot_clipping' | 'unbalanced' | 'attention_needed' | string;
+	summary: string;
+	target_platform: string;
+	target_platform_name: string;
+	target_lufs: number;
+	max_true_peak_dbtp: number;
+	measured_metrics: {
+		integrated_lufs: number;
+		loudness_range_lu: number;
+		true_peak_dbtp: number;
+		average_rms_db: number;
+		peak_db: number;
+		clipping_events_count: number;
+		channel_balance_delta_db: number;
+		sample_rate_hz: number;
+		channels_count: number;
+		duration_seconds: number;
+	};
+	evidence_disclosure: {
+		method: string;
+		is_genuine_measurement: boolean;
+		notes: string;
+	};
+	issues: string[];
+	recommendations: string[];
+	compliance_pass: boolean;
+}
+
+export interface BackendDialogueEnhanceRequest {
+	denoise_enabled?: boolean;
+	denoise_strength_db?: number;
+	dehum_enabled?: boolean;
+	dehum_frequency_hz?: number;
+	highpass_enabled?: boolean;
+	highpass_cutoff_hz?: number;
+	lowpass_enabled?: boolean;
+	lowpass_cutoff_hz?: number;
+	clarity_eq_enabled?: boolean;
+	clarity_boost_db?: number;
+	compressor_enabled?: boolean;
+	compressor_ratio?: number;
+	compressor_threshold_db?: number;
+	limiter_enabled?: boolean;
+	limiter_ceiling_dbtp?: number;
+	loudness_norm_enabled?: boolean;
+	target_lufs?: number;
+	preview_only?: boolean;
+}
+
+export interface BackendDialogueEnhanceResponse {
+	project_id: string;
+	success: boolean;
+	message: string;
+	filter_chain: string;
+	target_lufs: number;
+	stem_path?: string;
+}
+
+export interface BackendMusicDuckingRequest {
+	ducking_enabled?: boolean;
+	ducking_depth_db?: number;
+	ducking_threshold_db?: number;
+	attack_ms?: number;
+	release_ms?: number;
+	fade_in_sec?: number;
+	fade_out_sec?: number;
+	master_dialogue_gain_db?: number;
+	master_music_gain_db?: number;
+	peak_protection?: boolean;
+}
+
+export interface BackendMusicDuckingResponse {
+	project_id: string;
+	ducking_enabled: boolean;
+	speech_intervals_count: number;
+	keyframes_count: number;
+	keyframes: Array<{
+		time_seconds: number;
+		gain_db: number;
+		volume_multiplier: number;
+	}>;
+	sidechain_filter: string;
+	summary: string;
+}
+
+export interface BackendCaptionValidationIssue {
+	severity: 'error' | 'warning' | 'info';
+	code: string;
+	segment_id: string;
+	start: number;
+	end: number;
+	description: string;
+	suggested_fix: string;
+	can_autofix: boolean;
+}
+
+export interface BackendCaptionRefineResponse {
+	project_id: string;
+	total_segments: number;
+	total_words: number;
+	duration_seconds: number;
+	average_cps: number;
+	max_cps: number;
+	issues_count: number;
+	errors_count: number;
+	warnings_count: number;
+	passed_audit: boolean;
+	preset: string;
+	issues: BackendCaptionValidationIssue[];
+	segments: Array<{
+		id: string;
+		start: number;
+		end: number;
+		text: string;
+		words: Array<{ word: string; start: number; end: number; confidence: number; needs_review: boolean }>;
+		reading_speed_cps: number;
+		line_count: number;
+		safe_zone_pass: boolean;
+		duration_pass: boolean;
+	}>;
+}
+
+export interface BackendCaptionAutoFixResponse {
+	project_id: string;
+	fixed_count: number;
+	segments: any[];
+	message: string;
+}
+
+export interface BackendExportQACheck {
+	check_name: string;
+	category: string;
+	status: 'passed' | 'warning' | 'failed';
+	measured_value: string;
+	target_criteria: string;
+	details: string;
+	remediation_hint?: string;
+}
+
+export interface BackendExportQAReport {
+	project_id: string;
+	export_id: string;
+	file_path: string;
+	overall_status: 'passed' | 'warning' | 'failed';
+	checks_passed_count: number;
+	checks_warning_count: number;
+	checks_failed_count: number;
+	total_checks_count: number;
+	readiness_percentage: number;
+	target_platform: string;
+	is_ready_for_delivery: boolean;
+	checks: BackendExportQACheck[];
+	summary: string;
+}
+
+export async function diagnoseProjectAudio(
+	projectId: string,
+	targetPlatform: string = 'youtube'
+): Promise<BackendAudioDiagnosisResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/diagnose`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ target_platform: targetPlatform })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({}));
+		throw new Error(err.detail || `Audio diagnosis failed: ${res.statusText}`);
+	}
+	return res.json();
+}
+
+export async function enhanceProjectDialogue(
+	projectId: string,
+	req: BackendDialogueEnhanceRequest = {}
+): Promise<BackendDialogueEnhanceResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/enhance`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(req)
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({}));
+		throw new Error(err.detail || `Dialogue enhancement failed: ${res.statusText}`);
+	}
+	return res.json();
+}
+
+export async function calculateMusicDucking(
+	projectId: string,
+	req: BackendMusicDuckingRequest = {}
+): Promise<BackendMusicDuckingResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/duck`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(req)
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({}));
+		throw new Error(err.detail || `Music ducking failed: ${res.statusText}`);
+	}
+	return res.json();
+}
+
+export async function refineAndValidateCaptions(
+	projectId: string,
+	req: { max_words_per_group?: number; max_line_chars?: number; preset?: string; max_cps?: number } = {}
+): Promise<BackendCaptionRefineResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/captions/refine-and-validate`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(req)
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({}));
+		throw new Error(err.detail || `Caption validation failed: ${res.statusText}`);
+	}
+	return res.json();
+}
+
+export async function autoFixProjectCaptions(
+	projectId: string,
+	minDurationSec: number = 0.75
+): Promise<BackendCaptionAutoFixResponse> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/captions/auto-fix`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ min_duration_sec: minDurationSec })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({}));
+		throw new Error(err.detail || `Caption auto-fix failed: ${res.statusText}`);
+	}
+	return res.json();
+}
+
+export async function runFinishingQACheck(
+	projectId: string,
+	req: { target_platform?: string; expected_resolution?: string; expected_aspect_ratio?: string; expected_fps?: number; file_path?: string } = {}
+): Promise<BackendExportQAReport> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/finishing/qa-check`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(req)
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({}));
+		throw new Error(err.detail || `Finishing QA check failed: ${res.statusText}`);
+	}
+	return res.json();
+}
+
+
 
