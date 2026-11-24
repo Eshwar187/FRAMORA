@@ -30,16 +30,27 @@ IS_POSTGRES = DATABASE_URL.startswith("postgresql")
 
 # Configure Engine
 connect_args = {}
+engine_kwargs = {
+    "echo": os.getenv("SQL_ECHO", "false").lower() in ("true", "1"),
+    "pool_pre_ping": True,
+}
+
 if IS_SQLITE:
     connect_args["check_same_thread"] = False
     connect_args["timeout"] = 15.0
+else:
+    # Production PostgreSQL / Supabase pooler options
+    engine_kwargs.update({
+        "pool_size": int(os.getenv("DB_POOL_SIZE", "10")),
+        "max_overflow": int(os.getenv("DB_MAX_OVERFLOW", "20")),
+        "pool_recycle": int(os.getenv("DB_POOL_RECYCLE", "1800")), # 30 min recycle
+        "pool_timeout": float(os.getenv("DB_POOL_TIMEOUT", "30.0"))
+    })
 
 engine = create_engine(
     DATABASE_URL,
     connect_args=connect_args,
-    echo=os.getenv("SQL_ECHO", "false").lower() in ("true", "1"),
-    pool_pre_ping=True,
-    **({} if IS_SQLITE else {"pool_size": 10, "max_overflow": 20})
+    **engine_kwargs
 )
 
 # Enable Foreign Keys & WAL Mode for SQLite

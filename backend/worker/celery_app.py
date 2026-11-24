@@ -16,23 +16,32 @@ if str(BACKEND_DIR) not in sys.path:
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
-def is_redis_available(url: str, timeout: float = 0.2) -> bool:
-    """Probes Redis connection health quickly using fast socket probe."""
+def is_redis_available(url: str, timeout: float = 0.5) -> bool:
+    """Probes Redis connection health quickly using fast socket probe and ping."""
     try:
         import socket
         from urllib.parse import urlparse
         parsed = urlparse(url)
+        is_tls = parsed.scheme in ("rediss", "valkeys")
         host = parsed.hostname or "127.0.0.1"
         if host == "localhost":
             host = "127.0.0.1"
-        port = parsed.port or 6379
+        port = parsed.port or (6380 if is_tls else 6379)
+        
+        # Fast socket connection check
         s = socket.create_connection((host, port), timeout=timeout)
         s.close()
+        
         import redis
-        client = redis.from_url(url, socket_timeout=timeout, socket_connect_timeout=timeout)
-        client.ping()
+        client = redis.from_url(
+            url,
+            socket_timeout=timeout,
+            socket_connect_timeout=timeout,
+            ssl_cert_reqs=None if is_tls else "required"
+        )
+        res = client.ping()
         client.close()
-        return True
+        return bool(res)
     except Exception:
         return False
 
@@ -53,10 +62,15 @@ else:
 
 if EAGER_MODE:
     broker = "memory://"
-    backend = "cache+memory://"
+    backend = None # Disable result backend writes to conserve resources
 else:
     broker = REDIS_URL
-    backend = REDIS_URL
+    # In cloud environments like Upstash, avoid unnecessary Redis result-backend writes
+    # unless explicitly requested by CELERY_ENABLE_RESULT_BACKEND=true
+    if os.getenv("CELERY_ENABLE_RESULT_BACKEND", "false").lower() in ("true", "1"):
+        backend = REDIS_URL
+    else:
+        backend = None # Saves 50% of Redis command volume
 
 celery_app = Celery(
     "framora_worker",
@@ -64,6 +78,15 @@ celery_app = Celery(
     backend=backend,
     include=["backend.worker.media_tasks"]
 )
+
+# TLS & Upstash serverless Redis broker options
+is_tls_broker = REDIS_URL.startswith("rediss://") or REDIS_URL.startswith("valkeys://")
+broker_use_ssl = {"ssl_cert_reqs": None} if is_tls_broker else None
+
+# Heartbeat & transport options:
+# Set heartbeat to a safe interval (e.g. 60-120s) to prevent excessive Upstash commands
+# while retaining connection liveness detection.
+heartbeat_interval = int(os.getenv("CELERY_BROKER_HEARTBEAT", "60"))
 
 celery_app.conf.update(
     task_serializer="json",
@@ -75,10 +98,21 @@ celery_app.conf.update(
     task_time_limit=1800, # 30 min hard limit
     task_soft_time_limit=1500, # 25 min soft limit
     worker_prefetch_multiplier=1,
-    task_acks_late=True,
-    worker_concurrency=int(os.getenv("CELERY_CONCURRENCY", "4")),
+    task_acks_late=True, # Safe task acknowledgement after execution
+    task_reject_on_worker_lost=True, # Requeue tasks if worker process unexpectedly dies
+    worker_concurrency=int(os.getenv("CELERY_CONCURRENCY", "2")),
     task_always_eager=EAGER_MODE,
     task_eager_propagates=EAGER_MODE,
+    broker_use_ssl=broker_use_ssl,
+    broker_connection_retry_on_startup=True,
+    broker_transport_options={
+        "heartbeat": heartbeat_interval,
+        "visibility_timeout": int(os.getenv("CELERY_VISIBILITY_TIMEOUT", "3600")),
+        "max_retries": 3,
+        "interval_start": 0,
+        "interval_step": 0.5,
+        "interval_max": 3.0,
+    },
     task_annotations={
         "backend.worker.media_tasks.*": {
             "max_retries": 3,

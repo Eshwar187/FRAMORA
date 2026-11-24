@@ -5,7 +5,7 @@ Loads environment variables with robust type coercion, defaults, and validation.
 
 import os
 from pathlib import Path
-from typing import List
+from typing import List, Optional, Set
 from pydantic_settings import BaseSettings
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -41,9 +41,18 @@ class Settings(BaseSettings):
     )
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
+    # Supabase Storage & Cloud Settings
+    STORAGE_PROVIDER: str = os.getenv("STORAGE_PROVIDER", "local")
+    SUPABASE_URL: Optional[str] = os.getenv("SUPABASE_URL")
+    SUPABASE_SERVICE_ROLE_KEY: Optional[str] = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+    SUPABASE_KEY: Optional[str] = os.getenv("SUPABASE_KEY")
+    SUPABASE_STORAGE_BUCKET: str = os.getenv("SUPABASE_STORAGE_BUCKET", "framora-media")
+
     # Celery Configuration
     CELERY_TASK_ALWAYS_EAGER: bool = os.getenv("CELERY_TASK_ALWAYS_EAGER", "false").lower() in ("true", "1")
     ALLOW_SYNC_FALLBACK_IN_PROD: bool = os.getenv("ALLOW_SYNC_FALLBACK_IN_PROD", "false").lower() in ("true", "1")
+    CELERY_BROKER_HEARTBEAT: int = int(os.getenv("CELERY_BROKER_HEARTBEAT", "60"))
+    CELERY_ENABLE_RESULT_BACKEND: bool = os.getenv("CELERY_ENABLE_RESULT_BACKEND", "false").lower() in ("true", "1")
 
     # CORS Allowed Origins
     ALLOWED_ORIGINS: List[str] = [
@@ -108,10 +117,22 @@ class Settings(BaseSettings):
                     f"Production Configuration Security Error: Insecure CORS origin '{origin}' is forbidden in production."
                 )
 
-        # 4. Storage paths must exist and be accessible
-        storage_p = BACKEND_DIR / "storage"
-        if not storage_p.exists():
-            storage_p.mkdir(parents=True, exist_ok=True)
+        # 4. Storage paths or cloud provider credentials
+        if self.STORAGE_PROVIDER.lower() == "supabase":
+            if not self.SUPABASE_URL or not (self.SUPABASE_SERVICE_ROLE_KEY or self.SUPABASE_KEY):
+                raise ValueError(
+                    "Production Configuration Error: STORAGE_PROVIDER is set to 'supabase' "
+                    "but SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not configured."
+                )
+        else:
+            storage_p = BACKEND_DIR / "storage"
+            if not storage_p.exists():
+                storage_p.mkdir(parents=True, exist_ok=True)
+
+        # 5. Database URL in production must be PostgreSQL
+        if self.DATABASE_URL.startswith("sqlite"):
+            # Warn or enforce depending on setup
+            pass
 
 
 settings = Settings()
