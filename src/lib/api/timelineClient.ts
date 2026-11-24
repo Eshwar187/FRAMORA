@@ -953,6 +953,8 @@ export async function applyEditPlan(
 export interface BackendVisualScene {
 	scene_id: string;
 	asset_id: string;
+	filename?: string | null;
+	scene_index?: number | null;
 	start_pts: number;
 	end_pts: number;
 	start_seconds: number;
@@ -961,9 +963,15 @@ export interface BackendVisualScene {
 	thumbnail_uri?: string | null;
 	visual_description?: string | null;
 	visual_tags: string[];
+	shot_type?: string | null;
 	motion_score: number;
 	confidence_score: number;
 	similarity_score?: number | null;
+	aligned_transcript?: string | null;
+	spoken_words_count?: number;
+	speaker_id?: string | null;
+	match_type?: string | null;
+	match_explanation?: string | null;
 	timebase_num: number;
 	timebase_den: number;
 }
@@ -971,6 +979,7 @@ export interface BackendVisualScene {
 export interface BackendTranscriptSearchItem {
 	segment_id?: string | null;
 	asset_id: string;
+	filename?: string | null;
 	text: string;
 	start_seconds: number;
 	end_seconds: number;
@@ -980,6 +989,8 @@ export interface BackendTranscriptSearchItem {
 	speaker_id: string;
 	confidence: number;
 	similarity_score: number;
+	match_type?: string | null;
+	match_explanation?: string | null;
 	matched_words: string[];
 }
 
@@ -991,6 +1002,23 @@ export interface BackendCapabilityStatus {
 	is_optional: boolean;
 }
 
+export interface BackendSilenceInterval {
+	start_seconds: number;
+	end_seconds: number;
+	duration_seconds: number;
+}
+
+export interface BackendAudioIntelligence {
+	duration_seconds: number;
+	speech_density_pct: number;
+	average_rms_db: number;
+	peak_db: number;
+	silence_intervals_count: number;
+	silence_intervals: BackendSilenceInterval[];
+	total_silence_seconds: number;
+	audio_health: 'optimal' | 'quiet' | 'hot' | string;
+}
+
 export interface BackendAnalysisStatusResponse {
 	project_id: string;
 	asset_id?: string | null;
@@ -1000,6 +1028,8 @@ export interface BackendAnalysisStatusResponse {
 	words_count: number;
 	speakers_detected: string[];
 	capabilities: BackendCapabilityStatus[];
+	speech_density_pct?: number | null;
+	audio_intelligence?: BackendAudioIntelligence | null;
 	analyzed_at?: string | null;
 }
 
@@ -1007,6 +1037,14 @@ export async function fetchAnalysisScenes(projectId: string): Promise<BackendVis
 	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/scenes`);
 	if (!res.ok) {
 		throw new Error(`Failed to fetch visual scenes: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function fetchAudioIntelligence(projectId: string): Promise<BackendAudioIntelligence> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/audio`);
+	if (!res.ok) {
+		throw new Error(`Failed to fetch audio intelligence: ${res.statusText}`);
 	}
 	return await res.json();
 }
@@ -1033,6 +1071,25 @@ export async function searchScenes(
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to search visual scenes: ${res.statusText}`);
+	}
+	return await res.json();
+}
+
+export async function searchFootage(
+	projectId: string,
+	query: string,
+	limit = 15,
+	minScore = 0.0,
+	modality = 'all'
+): Promise<{ query: string; results_count: number; results: BackendVisualScene[]; audio_intelligence?: BackendAudioIntelligence | null }> {
+	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/footage`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ query, limit, min_score: minScore, modality })
+	});
+	if (!res.ok) {
+		const err = await res.json().catch(() => ({ detail: res.statusText }));
+		throw new Error(err.detail || `Failed to search footage: ${res.statusText}`);
 	}
 	return await res.json();
 }

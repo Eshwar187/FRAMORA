@@ -47,7 +47,9 @@ import {
 	applyEditPlan,
 	fetchAnalysisScenes,
 	fetchAnalysisStatus,
+	fetchAudioIntelligence,
 	searchScenes,
+	searchFootage,
 	searchTranscript,
 	generateWorkflowShorts,
 	materializeWorkflowShort,
@@ -70,6 +72,7 @@ import {
 	type BackendVisualScene,
 	type BackendTranscriptSearchItem,
 	type BackendAnalysisStatusResponse,
+	type BackendAudioIntelligence,
 	type BackendShortEditSuggestion,
 	type BackendSilenceDetectionResponse,
 	type BackendHookEvaluationResponse,
@@ -140,12 +143,13 @@ class EditorState {
 	aiPlanError = $state<string | null>(null);
 	supportedIntents = $state<BackendSupportedIntent[]>([]);
 
-	// Phase 2E: Multimodal Media Intelligence State
+	// Phase 2E / Phase 2J.1: Multimodal Media Intelligence State
 	isIntelligenceModalOpen = $state<boolean>(false);
 	analyzedScenes = $state<BackendVisualScene[]>([]);
 	sceneSearchResults = $state<BackendVisualScene[]>([]);
 	transcriptSearchResults = $state<BackendTranscriptSearchItem[]>([]);
 	analysisStatus = $state<BackendAnalysisStatusResponse | null>(null);
+	audioIntelligence = $state<BackendAudioIntelligence | null>(null);
 	isSearchingIntelligence = $state<boolean>(false);
 	isLoadingScenes = $state<boolean>(false);
 
@@ -1780,13 +1784,15 @@ class EditorState {
 			if (!this.backendProjectId) return;
 
 			this.isLoadingScenes = true;
-			const [scenes, status] = await Promise.all([
+			const [scenes, status, audioIntel] = await Promise.all([
 				fetchAnalysisScenes(this.backendProjectId).catch(() => []),
-				fetchAnalysisStatus(this.backendProjectId).catch(() => null)
+				fetchAnalysisStatus(this.backendProjectId).catch(() => null),
+				fetchAudioIntelligence(this.backendProjectId).catch(() => null)
 			]);
 
 			this.analyzedScenes = scenes;
 			this.analysisStatus = status;
+			this.audioIntelligence = audioIntel || (status?.audio_intelligence ?? null);
 		} catch (err: any) {
 			console.warn('[Media Intelligence] Failed to load analysis data:', err.message);
 		} finally {
@@ -1803,12 +1809,15 @@ class EditorState {
 
 		this.isSearchingIntelligence = true;
 		try {
-			const [scenesResp, transcriptResp] = await Promise.all([
-				searchScenes(this.backendProjectId, query.trim(), 12, 0.0).catch(() => ({ results: [] })),
+			const [footageResp, transcriptResp] = await Promise.all([
+				searchFootage(this.backendProjectId, query.trim(), 15, 0.0, 'all').catch(() => ({ results: [], audio_intelligence: null })),
 				searchTranscript(this.backendProjectId, query.trim(), 20).catch(() => ({ results: [] }))
 			]);
 
-			this.sceneSearchResults = scenesResp.results || [];
+			this.sceneSearchResults = footageResp.results || [];
+			if (footageResp.audio_intelligence) {
+				this.audioIntelligence = footageResp.audio_intelligence;
+			}
 			this.transcriptSearchResults = transcriptResp.results || [];
 		} catch (err: any) {
 			console.warn('[Media Intelligence] Search failed:', err.message);

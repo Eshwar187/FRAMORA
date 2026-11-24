@@ -39,10 +39,12 @@ try:
     from intelligence.scene_detector import SceneDetector
     from intelligence.visual_analyzer import visual_analyzer
     from intelligence.diarization import speaker_diarizer
+    from intelligence.audio_analyzer import audio_analyzer
 except ImportError:
     from ..intelligence.scene_detector import SceneDetector
     from ..intelligence.visual_analyzer import visual_analyzer
     from ..intelligence.diarization import speaker_diarizer
+    from ..intelligence.audio_analyzer import audio_analyzer
 
 ensure_ffmpeg_on_path()
 
@@ -464,18 +466,56 @@ def process_media_asset_pipeline(self, job_id: str, project_id: str, asset_id: s
         if check_cancelled():
             return {"status": "cancelled"}
 
-        # 6. Scene Boundary Detection & Visual Feature Indexing (Phase 2E)
-        update_job("scene_detection", 88, "Detecting visual scene boundaries and indexing keyframes...")
+        # 6. Transcription & Source-Stream PTS Word Indexing
+        update_job("transcribing", 88, "Running Whisper speech recognition and sub-frame word alignment...")
+        tx_result = transcribe_video(file_path)
+
+        # Store word tokens in source stream PTS
+        words_data = []
+        tb_den = probe_info["audio_sample_rate"]
+        for w in tx_result.get("all_words", []):
+            st = float(w.get("start", 0.0))
+            en = float(w.get("end", st + 0.1))
+            words_data.append({
+                "word": w.get("word", ""),
+                "start_audio_pts": int(st * tb_den),
+                "end_audio_pts": int(en * tb_den),
+                "audio_timebase_num": 1,
+                "audio_timebase_den": tb_den,
+                "confidence": float(w.get("score", 1.0))
+            })
+
+        # 7. Speaker Segmentation & Transcript Diarization
+        update_job("diarization", 91, "Segmenting speaker turns and clustering acoustic pauses...")
+        speaker_turns, updated_words = speaker_diarizer.segment_speakers(words_data, audio_wav_path=audio_path)
+        active_words = updated_words if updated_words else words_data
+
+        # 8. Audio Characteristics & Silence Analysis (Phase 2J.1)
+        update_job("audio_intelligence", 93, "Analyzing acoustic characteristics, silence intervals, and speech density...")
+        audio_intel_data = audio_analyzer.analyze_audio(
+            audio_wav_path=audio_path,
+            duration_seconds=probe_info["duration"],
+            words_data=active_words
+        )
+
+        # 9. Scene Boundary Detection, Keyframe Extraction & Scene-to-Transcript Alignment (Phase 2J.1)
+        update_job("scene_detection", 95, "Detecting visual scene boundaries and temporally aligning spoken dialogue...")
         scene_det = SceneDetector(THUMBNAILS_DIR)
-        detected_scenes = scene_det.detect_scenes(
+        raw_scenes = scene_det.detect_scenes(
             video_path=file_path,
             asset_id=asset_id,
             duration_seconds=probe_info["duration"],
             timebase_num=probe_info["video_stream_timebase_num"],
             timebase_den=probe_info["video_stream_timebase_den"]
         )
+        detected_scenes = scene_det.align_transcript_to_scenes(
+            scenes=raw_scenes,
+            words=active_words,
+            speaker_turns=speaker_turns
+        )
 
         with transactional_session() as s:
+            # A. Persist visual scenes
             existing_scenes = s.execute(
                 select(MediaSegment).where(
                     and_(MediaSegment.asset_id == asset_id, MediaSegment.segment_type == "visual_scene")
@@ -496,7 +536,9 @@ def process_media_asset_pipeline(self, job_id: str, project_id: str, asset_id: s
                         visual_description=sc["visual_description"],
                         visual_tags=sc["visual_tags"],
                         motion_score=sc["motion_score"],
-                        confidence_score=1.0
+                        confidence_score=1.0,
+                        speaker_id=sc.get("speaker_id", "Speaker 1"),
+                        transcript_text=sc.get("aligned_transcript", "")
                     )
                     s.add(seg)
                     # Compute 512-dim visual scene vector embedding
@@ -509,53 +551,58 @@ def process_media_asset_pipeline(self, job_id: str, project_id: str, asset_id: s
                     )
                     s.add(v_emb)
 
-        if check_cancelled():
-            return {"status": "cancelled"}
+            # B. Persist speaker turns
+            existing_turns = s.execute(
+                select(MediaSegment).where(
+                    and_(MediaSegment.asset_id == asset_id, MediaSegment.segment_type == "speaker_turn")
+                )
+            ).scalars().all()
+            if not existing_turns:
+                for turn in speaker_turns:
+                    seg_id = str(uuid.uuid4())
+                    s.add(MediaSegment(
+                        id=seg_id,
+                        asset_id=asset_id,
+                        segment_type="speaker_turn",
+                        start_pts=turn["start_pts"],
+                        end_pts=turn["end_pts"],
+                        timebase_num=turn["timebase_num"],
+                        timebase_den=turn["timebase_den"],
+                        speaker_id=turn["speaker_id"],
+                        transcript_text=turn["text"]
+                    ))
 
-        # 7. Transcription & Source-Stream PTS Word Indexing
-        update_job("transcribing", 92, "Running Whisper speech recognition and sub-frame word alignment...")
-        tx_result = transcribe_video(file_path)
+            # C. Persist silence intervals as media segments
+            existing_silence = s.execute(
+                select(MediaSegment).where(
+                    and_(MediaSegment.asset_id == asset_id, MediaSegment.segment_type == "silence")
+                )
+            ).scalars().all()
+            if not existing_silence:
+                for si in audio_intel_data.get("silence_intervals", []):
+                    st_sec = si["start_seconds"]
+                    en_sec = si["end_seconds"]
+                    s.add(MediaSegment(
+                        id=str(uuid.uuid4()),
+                        asset_id=asset_id,
+                        segment_type="silence",
+                        start_pts=int(st_sec * tb_den),
+                        end_pts=int(en_sec * tb_den),
+                        timebase_num=1,
+                        timebase_den=tb_den,
+                        speaker_id="SILENCE",
+                        transcript_text=None,
+                        visual_description=f"Acoustic silence interval ({si['duration_seconds']}s)"
+                    ))
 
-        # Store word tokens in source stream PTS
-        words_data = []
-        tb_den = probe_info["audio_sample_rate"]
-        for w in tx_result.get("all_words", []):
-            st = float(w.get("start", 0.0))
-            en = float(w.get("end", st + 0.1))
-            words_data.append({
-                "word": w.get("word", ""),
-                "start_audio_pts": int(st * tb_den),
-                "end_audio_pts": int(en * tb_den),
-                "audio_timebase_num": 1,
-                "audio_timebase_den": tb_den,
-                "confidence": float(w.get("score", 1.0))
-            })
+            # D. Persist transcript words in source stream PTS
+            MediaAssetRepository.add_transcript_words(s, asset_id, active_words)
 
-        # 8. Speaker Segmentation & Transcript Diarization (Phase 2E)
-        speaker_turns, updated_words = speaker_diarizer.segment_speakers(words_data, audio_wav_path=audio_path)
-
-        with transactional_session() as s:
-            # Store speaker turns in media_segments
-            for turn in speaker_turns:
-                seg_id = str(uuid.uuid4())
-                s.add(MediaSegment(
-                    id=seg_id,
-                    asset_id=asset_id,
-                    segment_type="speaker_turn",
-                    start_pts=turn["start_pts"],
-                    end_pts=turn["end_pts"],
-                    timebase_num=turn["timebase_num"],
-                    timebase_den=turn["timebase_den"],
-                    speaker_id=turn["speaker_id"],
-                    transcript_text=turn["text"]
-                ))
-
-            MediaAssetRepository.add_transcript_words(s, asset_id, updated_words if updated_words else words_data)
             asset = MediaAssetRepository.get_media_asset(s, asset_id)
             if asset:
                 asset.indexing_status = "ready"
 
-        # 9. Candidate Highlights Detection
+        # 10. Candidate Highlights Detection
         candidates = generate_candidate_clips_from_segments(
             tx_result.get("segments", []),
             source_duration=probe_info["duration"]
@@ -573,6 +620,9 @@ def process_media_asset_pipeline(self, job_id: str, project_id: str, asset_id: s
             "candidates_count": len(candidates),
             "scenes_count": len(detected_scenes),
             "speaker_turns_count": len(speaker_turns),
+            "silence_intervals_count": audio_intel_data.get("silence_intervals_count", 0),
+            "speech_density_pct": audio_intel_data.get("speech_density_pct", 0.0),
+            "average_rms_db": audio_intel_data.get("average_rms_db", -20.0),
             "segments": tx_result.get("segments", [])
         }
 
