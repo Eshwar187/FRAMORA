@@ -1972,10 +1972,13 @@ class EditorState {
 	}
 
 	async runShortsGeneration(
-		targetDuration: 15 | 30 | 45 | 60 = 30,
+		targetDuration: 15 | 30 | 45 | 60 | number = 30,
 		count = 3,
 		aspectRatio: '9:16' | '1:1' | '16:9' = '9:16',
-		includeCaptions = true
+		includeCaptions = true,
+		captionStyle = 'bold_yellow',
+		customMinDuration?: number,
+		customMaxDuration?: number
 	) {
 		if (!this.backendProjectId) {
 			await this.initOrConnectBackendProject();
@@ -1989,7 +1992,10 @@ class EditorState {
 				target_duration: targetDuration,
 				count,
 				aspect_ratio: aspectRatio,
-				include_captions: includeCaptions
+				include_captions: includeCaptions,
+				caption_style: captionStyle,
+				custom_min_duration: customMinDuration,
+				custom_max_duration: customMaxDuration
 			});
 			this.generatedShorts = res.shorts || [];
 		} catch (err: any) {
@@ -1999,22 +2005,42 @@ class EditorState {
 		}
 	}
 
-	async materializeShortAsSequence(candidateId: string, sequenceName: string, aspectRatio: '9:16' | '1:1' | '16:9' = '9:16') {
+	async materializeShortAsSequence(
+		candidateId: string,
+		sequenceName: string,
+		aspectRatio: '9:16' | '1:1' | '16:9' = '9:16',
+		createAsNewProject = true,
+		captionStyle = 'bold_yellow',
+		adjustedStartSeconds?: number,
+		adjustedEndSeconds?: number,
+		customHookTitle?: string
+	) {
 		if (!this.backendProjectId) return;
 		try {
 			const res = await materializeWorkflowShort(this.backendProjectId, {
 				candidate_id: candidateId,
 				sequence_name: sequenceName,
-				aspect_ratio: aspectRatio
+				aspect_ratio: aspectRatio,
+				include_captions: true,
+				caption_style: captionStyle,
+				create_as_new_project: createAsNewProject,
+				adjusted_start_seconds: adjustedStartSeconds,
+				adjusted_end_seconds: adjustedEndSeconds,
+				custom_hook_title: customHookTitle
 			});
 			if (res && res.snapshot) {
-				const fallbackUrl = this.currentClip?.url || '';
-				const converted = backendSnapshotToFrontend(res.snapshot, fallbackUrl);
-				this.tracks = converted.tracks;
-				this.timelineClips = converted.clips;
-				this.duration = converted.duration;
-				this.backendVersionNumber = res.version_number;
-				this.syncStatus = 'synced';
+				if (createAsNewProject && res.project_id && res.project_id !== this.backendProjectId) {
+					// Load the newly spawned independent Short project
+					await this.loadBackendProject(res.project_id);
+				} else {
+					const fallbackUrl = this.currentClip?.url || '';
+					const converted = backendSnapshotToFrontend(res.snapshot, fallbackUrl);
+					this.tracks = converted.tracks;
+					this.timelineClips = converted.clips;
+					this.duration = converted.duration;
+					this.backendVersionNumber = res.version_number;
+					this.syncStatus = 'synced';
+				}
 				this.closeWorkflowsModal();
 			}
 		} catch (err: any) {

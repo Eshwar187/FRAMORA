@@ -74,7 +74,8 @@ def materialize_short_sequence(
     session: Session = Depends(get_session)
 ):
     """
-    Atomically saves an approved Short as an independent, editable Sequence in PostgreSQL.
+    Atomically saves an approved Short as an independent, editable Project or Sequence in PostgreSQL.
+    Leaves the original long-form project completely immutable.
     """
     with transactional_session() as s:
         # Fetch highlight from shorts generation run
@@ -93,7 +94,12 @@ def materialize_short_sequence(
             candidate=cand,
             sequence_name=request.sequence_name,
             aspect_ratio=request.aspect_ratio,
-            include_captions=request.include_captions
+            include_captions=request.include_captions,
+            caption_style=request.caption_style,
+            create_as_new_project=request.create_as_new_project,
+            adjusted_start_seconds=request.adjusted_start_seconds,
+            adjusted_end_seconds=request.adjusted_end_seconds,
+            custom_hook_title=request.custom_hook_title
         )
 
 

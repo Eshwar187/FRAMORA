@@ -220,6 +220,30 @@
 
 										<p class="explanation-text">{shortItem.candidate.explanation}</p>
 
+										{#if shortItem.candidate.scoring_breakdown}
+											<div class="p-2.5 my-2 rounded bg-[#121216] border border-[#27272A] text-[11px] font-mono grid grid-cols-3 gap-1.5 text-center">
+												<div>
+													<span class="text-[#71717A] text-[9px] block">DENSITY</span>
+													<span class="text-white font-bold">{shortItem.candidate.scoring_breakdown.speech_density_score}</span>
+												</div>
+												<div>
+													<span class="text-[#71717A] text-[9px] block">HOOK</span>
+													<span class="text-[#D4FF00] font-bold">{shortItem.candidate.scoring_breakdown.hook_quality_score}</span>
+												</div>
+												<div>
+													<span class="text-[#71717A] text-[9px] block">CLEANLINESS</span>
+													<span class="text-white font-bold">{shortItem.candidate.scoring_breakdown.sentence_cleanliness_score}</span>
+												</div>
+											</div>
+										{/if}
+
+										{#if shortItem.candidate.broll_suggestions && shortItem.candidate.broll_suggestions.length > 0}
+											<div class="broll-indicator text-[11px] font-mono text-[#D4FF00] flex items-center gap-1.5 py-1">
+												<Film size={12} />
+												<span>{shortItem.candidate.broll_suggestions.length} Contextual B-Roll suggestions ready</span>
+											</div>
+										{/if}
+
 										<div class="card-actions">
 											<button
 												type="button"
@@ -238,10 +262,11 @@
 												onclick={() => editor.materializeShortAsSequence(
 													shortItem.candidate.candidate_id,
 													`Short #${shortItem.short_index}: ${shortItem.candidate.suggested_hook.slice(0, 24)}`,
-													shortsAspectRatio
+													shortsAspectRatio,
+													true
 												)}
 											>
-												Save as Sequence
+												Spawn Independent Project
 											</button>
 										</div>
 									</div>

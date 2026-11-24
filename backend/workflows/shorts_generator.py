@@ -1,8 +1,8 @@
 """
-FRAMORA Automatic Shorts Generation Engine (Phase 2F).
+FRAMORA Automatic Shorts Generation Engine (Phase 2F & 2J.3).
 Discovers multiple non-overlapping highlight candidates, formats them for vertical (9:16),
-square (1:1), or landscape (16:9), generates caption overlays, and materializes each
-as an independent, editable, non-destructive Sequence in PostgreSQL.
+square (1:1), or landscape (16:9), generates synchronized caption overlays, and materializes each
+as an independent, editable Project or Sequence in PostgreSQL without mutating the source project.
 """
 
 import uuid
@@ -19,21 +19,21 @@ try:
     from ai.schemas import (
         EditPlan, EditOperation, PlanPreview, PlanValidationResult, BeforeAfterDetail
     )
-    from db.models import Project, Sequence, Track, Clip, MediaAsset, TranscriptWord, MediaSegment
+    from db.models import Project, Sequence, Track, Clip, MediaAsset, TranscriptWord, MediaSegment, ProjectVersion
     from db.schemas import SequenceSnapshot, TrackSchema, ClipSchema, TransformProperties
-    from db.repository import TimelineRepository
+    from db.repository import TimelineRepository, MediaAssetRepository
 except ImportError:
     from ..ai.schemas import (
         EditPlan, EditOperation, PlanPreview, PlanValidationResult, BeforeAfterDetail
     )
-    from ..db.models import Project, Sequence, Track, Clip, MediaAsset, TranscriptWord, MediaSegment
+    from ..db.models import Project, Sequence, Track, Clip, MediaAsset, TranscriptWord, MediaSegment, ProjectVersion
     from ..db.schemas import SequenceSnapshot, TrackSchema, ClipSchema, TransformProperties
-    from ..db.repository import TimelineRepository
+    from ..db.repository import TimelineRepository, MediaAssetRepository
 
 
 class ShortsGenerator:
     """
-    Transforms long-form footage into multiple distinct, editable vertical Short sequences.
+    Transforms long-form footage into multiple distinct, independently editable Short projects.
     """
 
     def generate_shorts(
@@ -43,7 +43,7 @@ class ShortsGenerator:
         request: ShortsGenerationRequest
     ) -> ShortsGenerationResponse:
         """
-        Discovers 3 non-duplicate highlight candidates and synthesizes editable EditPlans for each.
+        Discovers non-duplicate highlight candidates and synthesizes editable EditPlans for each.
         """
         project = session.execute(
             select(Project).where(and_(Project.id == project_id, Project.deleted_at.is_(None)))
@@ -66,10 +66,12 @@ class ShortsGenerator:
         words_data: List[Dict[str, Any]] = []
         for w in words_db:
             tb_den = w.audio_timebase_den or 48000
+            tb_num = w.audio_timebase_num or 1
             words_data.append({
                 "word": w.word,
-                "start": (w.start_audio_pts * (w.audio_timebase_num or 1)) / tb_den,
-                "end": (w.end_audio_pts * (w.audio_timebase_num or 1)) / tb_den
+                "start": (w.start_audio_pts * tb_num) / tb_den,
+                "end": (w.end_audio_pts * tb_num) / tb_den,
+                "confidence": getattr(w, "confidence", 0.95)
             })
 
         # 3. Fetch visual scenes
@@ -92,16 +94,20 @@ class ShortsGenerator:
             })
 
         # 4. Run highlight discovery engine with requested target duration
+        target_dur_val = float(request.target_duration or 30)
         criteria = request.criteria or HighlightCriteria(
-            target_duration_seconds=float(request.target_duration),
-            tolerance_seconds=min(8.0, float(request.target_duration) * 0.25)
+            target_duration_seconds=target_dur_val,
+            tolerance_seconds=min(8.0, target_dur_val * 0.25)
         )
         engine = HighlightEngine(criteria)
         candidates = engine.discover_highlights(
             words=words_data,
             scenes=scenes_data,
             source_duration=asset.duration_seconds,
-            target_count=request.count
+            target_count=request.count,
+            source_media_id=asset.id,
+            custom_min_duration=request.custom_min_duration,
+            custom_max_duration=request.custom_max_duration
         )
 
         # 5. Fetch active sequence snapshot
@@ -130,6 +136,7 @@ class ShortsGenerator:
                 primary_clip=primary_clip,
                 aspect_ratio=request.aspect_ratio,
                 include_captions=request.include_captions,
+                caption_style=request.caption_style,
                 words=words_data
             )
             short_suggestions.append(ShortEditSuggestion(
@@ -149,7 +156,7 @@ class ShortsGenerator:
             project_id=project_id,
             asset_id=asset.id,
             source_duration_seconds=asset.duration_seconds,
-            target_duration=request.target_duration,
+            target_duration=int(target_dur_val),
             aspect_ratio=request.aspect_ratio,
             candidates_count=len(short_suggestions),
             shorts=short_suggestions
@@ -165,6 +172,7 @@ class ShortsGenerator:
         primary_clip: Optional[ClipSchema],
         aspect_ratio: str,
         include_captions: bool,
+        caption_style: str,
         words: List[Dict[str, Any]]
     ) -> EditPlan:
         """Constructs an atomic EditPlan transforming the timeline into this Short."""
@@ -183,27 +191,26 @@ class ShortsGenerator:
             target_entity_id=target_clip_id,
             parameters={
                 "clip_id": target_clip_id,
-                "in_frame": in_frame,
-                "out_frame": out_frame,
-                "timeline_start_frame": 0
+                "new_start_frame": 0,
+                "new_duration_frames": dur_frames,
+                "new_source_in_pts": candidate.start_pts or int(candidate.start_seconds * 90000),
+                "new_source_out_pts": candidate.end_pts or int(candidate.end_seconds * 90000)
             },
             inverse_parameters={
                 "clip_id": target_clip_id,
-                "in_frame": primary_clip.source_in_pts if primary_clip else 0,
-                "out_frame": primary_clip.source_out_pts if primary_clip else dur_frames,
-                "timeline_start_frame": primary_clip.timeline_start_frame if primary_clip else 0
+                "new_start_frame": primary_clip.timeline_start_frame if primary_clip else 0,
+                "new_duration_frames": primary_clip.timeline_duration_frames if primary_clip else dur_frames,
+                "new_source_in_pts": primary_clip.source_in_pts if primary_clip else 0,
+                "new_source_out_pts": primary_clip.source_out_pts if primary_clip else (dur_frames * 3000)
             },
             description=f"Trim clip to {candidate.duration_seconds:.1f}s Short ({candidate.start_seconds:.1f}s - {candidate.end_seconds:.1f}s)",
             affected_clip_ids=[target_clip_id],
-            affected_track_ids=["track_v1"]
+            affected_track_ids=["track_v1"],
+            expected_timeline_effect=f"Trims master footage to candidate boundaries ({candidate.start_seconds:.1f}s - {candidate.end_seconds:.1f}s)."
         ))
 
         # Op 2: Set aspect framing transform
-        scale = 1.0
-        if aspect_ratio == "9:16":
-            scale = 1.0 # Centered vertical short
-        elif aspect_ratio == "1:1":
-            scale = 1.0 # Square
+        scale = 1.78 if aspect_ratio == "9:16" else (1.33 if aspect_ratio == "1:1" else 1.0)
 
         ops.append(EditOperation(
             operation_id=str(uuid.uuid4()),
@@ -213,7 +220,8 @@ class ShortsGenerator:
                 "clip_id": target_clip_id,
                 "scale": scale,
                 "pan_x": 0.0,
-                "pan_y": 0.0
+                "pan_y": 0.0,
+                "aspect_ratio": aspect_ratio
             },
             inverse_parameters={
                 "clip_id": target_clip_id,
@@ -221,9 +229,10 @@ class ShortsGenerator:
                 "pan_x": 0.0,
                 "pan_y": 0.0
             },
-            description=f"Configure framing transform for {aspect_ratio} vertical export",
+            description=f"Configure framing transform for {aspect_ratio} vertical export (scale {scale:.2f}x)",
             affected_clip_ids=[target_clip_id],
-            affected_track_ids=["track_v1"]
+            affected_track_ids=["track_v1"],
+            expected_timeline_effect=f"Applies non-distorting center-punch reframing for {aspect_ratio} display."
         ))
 
         # Op 3: Caption track population if requested
@@ -244,9 +253,9 @@ class ShortsGenerator:
                         "timeline_duration_frames": dur_frames,
                         "words_count": len(matching_words),
                         "style_payload": {
-                            "preset": "bold_yellow",
+                            "preset": caption_style,
                             "font_size": 48,
-                            "color": "#FFE500"
+                            "color": "#D4FF00" if caption_style == "bold_yellow" else "#FFFFFF"
                         }
                     },
                     inverse_parameters={
@@ -255,7 +264,8 @@ class ShortsGenerator:
                     },
                     description=f"Generate {len(matching_words)} kinetic captions on track CC1",
                     affected_clip_ids=[],
-                    affected_track_ids=["track_cc1"]
+                    affected_track_ids=["track_cc1"],
+                    expected_timeline_effect="Inserts word-level kinetic subtitle overlays synchronized with dialogue."
                 ))
 
         preview = PlanPreview(
@@ -300,16 +310,22 @@ class ShortsGenerator:
         candidate: HighlightCandidate,
         sequence_name: str,
         aspect_ratio: str = "9:16",
-        include_captions: bool = True
+        include_captions: bool = True,
+        caption_style: str = "bold_yellow",
+        create_as_new_project: bool = True,
+        adjusted_start_seconds: Optional[float] = None,
+        adjusted_end_seconds: Optional[float] = None,
+        custom_hook_title: Optional[str] = None
     ) -> MaterializeShortResponse:
         """
-        Creates and persists a brand-new, independent, non-destructive SequenceSnapshot in PostgreSQL.
+        Creates and persists an independent project or sequence in PostgreSQL.
+        Guarantees that the original source project remains completely immutable.
         """
-        project = session.execute(
+        source_project = session.execute(
             select(Project).where(and_(Project.id == project_id, Project.deleted_at.is_(None)))
         ).scalar_one_or_none()
-        if not project:
-            raise ValueError(f"Project '{project_id}' not found")
+        if not source_project:
+            raise ValueError(f"Source project '{project_id}' not found")
 
         asset = session.execute(
             select(MediaAsset).where(and_(MediaAsset.project_id == project_id, MediaAsset.deleted_at.is_(None)))
@@ -320,27 +336,37 @@ class ShortsGenerator:
         # Dimensions based on aspect ratio
         if aspect_ratio == "9:16":
             width, height = 1080, 1920
+            scale = 1.78
         elif aspect_ratio == "1:1":
             width, height = 1080, 1080
+            scale = 1.33
         else:
             width, height = 1920, 1080
+            scale = 1.0
+
+        # Adjust boundaries if customized by user
+        start_sec = adjusted_start_seconds if adjusted_start_seconds is not None else candidate.start_seconds
+        end_sec = adjusted_end_seconds if adjusted_end_seconds is not None else candidate.end_seconds
+        dur_sec = max(2.0, end_sec - start_sec)
 
         fps = 30
-        dur_frames = max(1, int(candidate.duration_seconds * fps))
-        in_pts = int(candidate.start_seconds * 90000)
-        out_pts = int(candidate.end_seconds * 90000)
+        dur_frames = max(1, int(dur_sec * fps))
+        in_pts = int(start_sec * 90000)
+        out_pts = int(end_sec * 90000)
 
         # Build Tracks
         track_v1_id = str(uuid.uuid4())
         track_a1_id = str(uuid.uuid4())
         track_cc1_id = str(uuid.uuid4())
 
+        hook_label = custom_hook_title or candidate.suggested_hook
+
         # Video Clip on V1
         clip_v1 = ClipSchema(
             id=str(uuid.uuid4()),
             track_id=track_v1_id,
             asset_id=asset.id,
-            name=f"Short Clip: {candidate.suggested_hook[:24]}",
+            name=f"Short: {hook_label[:24]}",
             timeline_start_frame=0,
             timeline_duration_frames=dur_frames,
             source_in_pts=in_pts,
@@ -349,7 +375,7 @@ class ShortsGenerator:
             source_stream_timebase_den=90000,
             speed_rational_num=1,
             speed_rational_den=1,
-            transform=TransformProperties(pan_x=0.0, pan_y=0.0, scale=1.0)
+            transform=TransformProperties(pan_x=0.0, pan_y=0.0, scale=scale)
         )
 
         # Audio Clip on A1
@@ -357,11 +383,11 @@ class ShortsGenerator:
             id=str(uuid.uuid4()),
             track_id=track_a1_id,
             asset_id=asset.id,
-            name=f"Audio: {candidate.suggested_hook[:24]}",
+            name=f"Audio: {hook_label[:24]}",
             timeline_start_frame=0,
             timeline_duration_frames=dur_frames,
-            source_in_pts=int(candidate.start_seconds * 48000),
-            source_out_pts=int(candidate.end_seconds * 48000),
+            source_in_pts=int(start_sec * 48000),
+            source_out_pts=int(end_sec * 48000),
             source_stream_timebase_num=1,
             source_stream_timebase_den=48000,
             volume_db=0.0
@@ -385,15 +411,31 @@ class ShortsGenerator:
         ]
 
         if include_captions:
+            # Query word tokens for candidate interval
+            words_db = session.execute(
+                select(TranscriptWord).where(
+                    and_(
+                        TranscriptWord.asset_id == asset.id,
+                        TranscriptWord.start_audio_pts >= int(start_sec * 48000),
+                        TranscriptWord.start_audio_pts <= int(end_sec * 48000)
+                    )
+                ).order_by(TranscriptWord.start_audio_pts.asc())
+            ).scalars().all()
+
             clip_cc = ClipSchema(
                 id=str(uuid.uuid4()),
                 track_id=track_cc1_id,
-                name=f"Subtitles: {candidate.suggested_hook[:20]}",
+                name=f"Subtitles: {hook_label[:20]}",
                 timeline_start_frame=0,
                 timeline_duration_frames=dur_frames,
                 source_in_pts=0,
                 source_out_pts=dur_frames,
-                style_payload={"preset": "bold_yellow", "font_size": 48}
+                style_payload={
+                    "preset": caption_style,
+                    "font_size": 48,
+                    "color": "#D4FF00" if caption_style == "bold_yellow" else "#FFFFFF",
+                    "words_count": len(words_db)
+                }
             )
             tracks.append(TrackSchema(
                 id=track_cc1_id,
@@ -403,39 +445,112 @@ class ShortsGenerator:
                 clips=[clip_cc]
             ))
 
-        new_snapshot = SequenceSnapshot(
-            id=str(uuid.uuid4()),
-            project_id=project_id,
-            version_number=project.current_version_number + 1,
-            name=sequence_name,
-            fps_numerator=fps,
-            fps_denominator=1,
-            width=width,
-            height=height,
-            sample_rate=48000,
-            duration_frames=dur_frames,
-            tracks=tracks
-        )
+        if create_as_new_project:
+            # Create a brand-new independent Project
+            short_project_title = f"{sequence_name} ({aspect_ratio})"
+            new_project = TimelineRepository.create_project(
+                session=session,
+                title=short_project_title,
+                user_id=source_project.user_id,
+                fps_numerator=fps,
+                fps_denominator=1,
+                width=width,
+                height=height,
+                sample_rate=48000
+            )
 
-        # Persist as new project version checkpoint
-        proj, new_ver = TimelineRepository.save_timeline_state(
-            session=session,
-            project_id=project_id,
-            snapshot=new_snapshot,
-            change_summary=f"Materialized Short sequence '{sequence_name}' ({aspect_ratio})",
-            created_by="ai_orchestrator"
-        )
+            # Link source media asset to new project so it has full asset representations
+            MediaAssetRepository.create_media_asset(
+                session=session,
+                project_id=new_project.id,
+                original_filename=asset.original_filename,
+                content_sha256=asset.content_sha256,
+                file_size_bytes=asset.file_size_bytes,
+                duration_seconds=asset.duration_seconds,
+                width=asset.width,
+                height=asset.height,
+                fps_num=asset.fps_num,
+                fps_den=asset.fps_den,
+                video_stream_timebase_num=asset.video_stream_timebase_num,
+                video_stream_timebase_den=asset.video_stream_timebase_den,
+                audio_stream_timebase_num=asset.audio_stream_timebase_num,
+                audio_stream_timebase_den=asset.audio_stream_timebase_den,
+                user_id=new_project.user_id
+            )
 
-        return MaterializeShortResponse(
-            sequence_id=new_snapshot.id,
-            sequence_name=sequence_name,
-            version_number=new_ver.version_number,
-            duration_frames=dur_frames,
-            duration_seconds=candidate.duration_seconds,
-            width=width,
-            height=height,
-            snapshot=new_snapshot
-        )
+            # Save snapshot to newly created project
+            new_snapshot = SequenceSnapshot(
+                id=str(uuid.uuid4()),
+                project_id=new_project.id,
+                version_number=1,
+                name="Short Sequence",
+                fps_numerator=fps,
+                fps_denominator=1,
+                width=width,
+                height=height,
+                sample_rate=48000,
+                duration_frames=dur_frames,
+                tracks=tracks
+            )
+
+            TimelineRepository.save_timeline_state(
+                session=session,
+                project_id=new_project.id,
+                snapshot=new_snapshot,
+                change_summary=f"Initialized independent Short project from '{source_project.title}'",
+                created_by="ai_orchestrator"
+            )
+
+            return MaterializeShortResponse(
+                project_id=new_project.id,
+                project_title=new_project.title,
+                sequence_id=new_snapshot.id,
+                sequence_name="Short Sequence",
+                version_number=1,
+                duration_frames=dur_frames,
+                duration_seconds=dur_sec,
+                width=width,
+                height=height,
+                snapshot=new_snapshot,
+                is_new_project=True
+            )
+        else:
+            # Materialize as new sequence in current project without mutating previous version
+            new_snapshot = SequenceSnapshot(
+                id=str(uuid.uuid4()),
+                project_id=project_id,
+                version_number=source_project.current_version_number + 1,
+                name=sequence_name,
+                fps_numerator=fps,
+                fps_denominator=1,
+                width=width,
+                height=height,
+                sample_rate=48000,
+                duration_frames=dur_frames,
+                tracks=tracks
+            )
+
+            proj, new_ver = TimelineRepository.save_timeline_state(
+                session=session,
+                project_id=project_id,
+                snapshot=new_snapshot,
+                change_summary=f"Materialized Short sequence '{sequence_name}' ({aspect_ratio})",
+                created_by="ai_orchestrator"
+            )
+
+            return MaterializeShortResponse(
+                project_id=project_id,
+                project_title=source_project.title,
+                sequence_id=new_snapshot.id,
+                sequence_name=sequence_name,
+                version_number=new_ver.version_number,
+                duration_frames=dur_frames,
+                duration_seconds=dur_sec,
+                width=width,
+                height=height,
+                snapshot=new_snapshot,
+                is_new_project=False
+            )
 
 
 shorts_generator = ShortsGenerator()

@@ -1200,12 +1200,29 @@ export async function searchTranscript(
 // Phase 2F: Intelligent Editing Workflows Types & APIs
 // ============================================================================
 
+export interface BackendScoringBreakdown {
+	speech_density_score: number;
+	hook_quality_score: number;
+	visual_motion_score: number;
+	sentence_cleanliness_score: number;
+	topic_relevance_score: number;
+	silence_penalty: number;
+	expressive_delivery_score: number;
+}
+
 export interface BackendHighlightCandidate {
 	candidate_id: string;
+	source_media_id?: string | null;
 	start_seconds: number;
 	end_seconds: number;
 	duration_seconds: number;
+	start_pts?: number | null;
+	end_pts?: number | null;
+	timebase_num?: number;
+	timebase_den?: number;
 	transcript_excerpt: string;
+	main_topic?: string;
+	speaker_id?: string | null;
 	scene_references: Array<{
 		scene_id: string;
 		start_seconds: number;
@@ -1217,6 +1234,7 @@ export interface BackendHighlightCandidate {
 	relevance_score: number;
 	engagement_score: number;
 	total_score: number;
+	scoring_breakdown?: BackendScoringBreakdown | null;
 	explanation: string;
 	suggested_hook: string;
 	suggested_ending: string;
@@ -1224,6 +1242,7 @@ export interface BackendHighlightCandidate {
 	words_per_second: number;
 	average_motion_score: number;
 	sentence_cleanliness: number;
+	broll_suggestions?: BackendBRollSuggestionItem[];
 }
 
 export interface BackendShortEditSuggestion {
@@ -1246,6 +1265,8 @@ export interface BackendShortsGenerationResponse {
 }
 
 export interface BackendMaterializeShortResponse {
+	project_id: string;
+	project_title: string;
 	sequence_id: string;
 	sequence_name: string;
 	version_number: number;
@@ -1254,6 +1275,7 @@ export interface BackendMaterializeShortResponse {
 	width: number;
 	height: number;
 	snapshot: BackendSequenceSnapshot;
+	is_new_project?: boolean;
 }
 
 export interface BackendSilenceInterval {
@@ -1326,10 +1348,13 @@ export interface BackendWorkflowExportResponse {
 export async function generateWorkflowShorts(
 	projectId: string,
 	options: {
-		target_duration?: 15 | 30 | 45 | 60;
+		target_duration?: 15 | 30 | 45 | 60 | number;
 		count?: number;
 		aspect_ratio?: '9:16' | '1:1' | '16:9';
 		include_captions?: boolean;
+		caption_style?: string;
+		custom_min_duration?: number;
+		custom_max_duration?: number;
 	} = {}
 ): Promise<BackendShortsGenerationResponse> {
 	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/generate`, {
@@ -1339,7 +1364,10 @@ export async function generateWorkflowShorts(
 			target_duration: options.target_duration ?? 30,
 			count: options.count ?? 3,
 			aspect_ratio: options.aspect_ratio ?? '9:16',
-			include_captions: options.include_captions ?? true
+			include_captions: options.include_captions ?? true,
+			caption_style: options.caption_style ?? 'bold_yellow',
+			custom_min_duration: options.custom_min_duration,
+			custom_max_duration: options.custom_max_duration
 		})
 	});
 	if (!res.ok) {
@@ -1356,6 +1384,11 @@ export async function materializeWorkflowShort(
 		sequence_name: string;
 		aspect_ratio?: '9:16' | '1:1' | '16:9';
 		include_captions?: boolean;
+		caption_style?: string;
+		create_as_new_project?: boolean;
+		adjusted_start_seconds?: number;
+		adjusted_end_seconds?: number;
+		custom_hook_title?: string;
 	}
 ): Promise<BackendMaterializeShortResponse> {
 	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/materialize`, {
@@ -1365,7 +1398,12 @@ export async function materializeWorkflowShort(
 			candidate_id: options.candidate_id,
 			sequence_name: options.sequence_name,
 			aspect_ratio: options.aspect_ratio ?? '9:16',
-			include_captions: options.include_captions ?? true
+			include_captions: options.include_captions ?? true,
+			caption_style: options.caption_style ?? 'bold_yellow',
+			create_as_new_project: options.create_as_new_project ?? true,
+			adjusted_start_seconds: options.adjusted_start_seconds,
+			adjusted_end_seconds: options.adjusted_end_seconds,
+			custom_hook_title: options.custom_hook_title
 		})
 	});
 	if (!res.ok) {

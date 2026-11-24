@@ -1,7 +1,7 @@
 """
-FRAMORA Intelligent Editing Workflows Schemas (Phase 2F).
-Defines typed Pydantic models for highlight discovery, automatic shorts generation,
-silence removal, hook optimization, B-roll suggestion, and FFmpeg export workflows.
+FRAMORA Intelligent Editing Workflows Schemas (Phase 2F & 2J.3).
+Defines typed Pydantic models for multi-factor highlight discovery, automatic shorts generation,
+explainable ranking, independent project materialization, vertical reframing, and caption styling.
 """
 
 import uuid
@@ -26,17 +26,18 @@ def utc_now() -> datetime:
 
 
 # ============================================================================
-# 1. Highlight Discovery & Shorts Schemas
+# 1. Highlight Discovery & Shorts Schemas (Phase 2J.3)
 # ============================================================================
 
 class HighlightCriteria(BaseModel):
     """Configurable scoring weights for intelligent highlight discovery."""
     target_duration_seconds: float = Field(default=30.0, ge=10.0, le=120.0)
     tolerance_seconds: float = Field(default=6.0, ge=1.0, le=20.0)
-    speech_density_weight: float = Field(default=0.30, ge=0.0, le=1.0)
+    speech_density_weight: float = Field(default=0.25, ge=0.0, le=1.0)
     transcript_relevance_weight: float = Field(default=0.30, ge=0.0, le=1.0)
-    motion_weight: float = Field(default=0.20, ge=0.0, le=1.0)
+    motion_weight: float = Field(default=0.15, ge=0.0, le=1.0)
     completeness_weight: float = Field(default=0.20, ge=0.0, le=1.0)
+    silence_penalty_weight: float = Field(default=0.10, ge=0.0, le=1.0)
     max_iou_overlap: float = Field(default=0.25, ge=0.0, le=0.9, description="Maximum temporal overlap between candidate highlights")
 
 
@@ -50,17 +51,51 @@ class SceneRef(BaseModel):
     visual_description: Optional[str] = None
 
 
+class ScoringBreakdown(BaseModel):
+    """Transparent, explainable multi-factor component breakdown (0-100 scale)."""
+    speech_density_score: float
+    hook_quality_score: float
+    visual_motion_score: float
+    sentence_cleanliness_score: float
+    topic_relevance_score: float
+    silence_penalty: float = 0.0
+    expressive_delivery_score: float = 50.0
+
+
+class BRollSuggestion(BaseModel):
+    """Contextual B-roll cutaway recommendation from indexed footage."""
+    suggestion_id: str = Field(default_factory=generate_uuid)
+    scene_id: str
+    target_timeline_start_seconds: float
+    duration_seconds: float
+    source_start_seconds: float
+    source_end_seconds: float
+    thumbnail_uri: Optional[str] = None
+    topic_matched: str
+    visual_description: str
+    relevance_explanation: str
+    score: float
+
+
 class HighlightCandidate(BaseModel):
-    """An intelligently discovered, ranked video section suitable for a Short."""
+    """An intelligently discovered, ranked video section suitable for an independent Short."""
     candidate_id: str = Field(default_factory=generate_uuid)
+    source_media_id: Optional[str] = None
     start_seconds: float
     end_seconds: float
     duration_seconds: float
+    start_pts: Optional[int] = None
+    end_pts: Optional[int] = None
+    timebase_num: int = 1
+    timebase_den: int = 90000
     transcript_excerpt: str
+    main_topic: str = "General Highlight"
+    speaker_id: Optional[str] = "SPEAKER_00"
     scene_references: List[SceneRef] = Field(default_factory=list)
     relevance_score: float = Field(ge=0.0, le=100.0)
     engagement_score: float = Field(ge=0.0, le=100.0)
     total_score: float = Field(ge=0.0, le=100.0)
+    scoring_breakdown: Optional[ScoringBreakdown] = None
     explanation: str
     suggested_hook: str
     suggested_ending: str
@@ -68,20 +103,23 @@ class HighlightCandidate(BaseModel):
     words_per_second: float
     average_motion_score: float
     sentence_cleanliness: float = 1.0
+    broll_suggestions: List[BRollSuggestion] = Field(default_factory=list)
 
 
 class ShortsGenerationRequest(BaseModel):
     """Request to automatically generate multiple Shorts from source material."""
-    target_duration: Literal[15, 30, 45, 60] = 30
-    count: int = Field(default=3, ge=1, le=5)
+    target_duration: Optional[int] = Field(default=30, ge=10, le=120)
+    count: int = Field(default=3, ge=1, le=10)
     aspect_ratio: Literal["9:16", "1:1", "16:9"] = "9:16"
     include_captions: bool = True
     caption_style: str = "bold_yellow"
+    custom_min_duration: Optional[float] = None
+    custom_max_duration: Optional[float] = None
     criteria: Optional[HighlightCriteria] = None
 
 
 class ShortEditSuggestion(BaseModel):
-    """A complete proposal for one Short, including highlight metadata and an editable EditPlan."""
+    """A complete proposal for one Short, including candidate metadata and an editable EditPlan."""
     short_index: int
     title: str
     candidate: HighlightCandidate
@@ -102,15 +140,22 @@ class ShortsGenerationResponse(BaseModel):
 
 
 class MaterializeShortRequest(BaseModel):
-    """Request to persist an approved Short as a separate editable Sequence in PostgreSQL."""
+    """Request to persist an approved Short as an independent project or sequence in PostgreSQL."""
     candidate_id: str
     sequence_name: str
     aspect_ratio: Literal["9:16", "1:1", "16:9"] = "9:16"
     include_captions: bool = True
+    caption_style: str = "bold_yellow"
+    create_as_new_project: bool = True  # Creates an independent Project entity if True
+    adjusted_start_seconds: Optional[float] = None
+    adjusted_end_seconds: Optional[float] = None
+    custom_hook_title: Optional[str] = None
 
 
 class MaterializeShortResponse(BaseModel):
-    """Details of the newly created persistent Sequence."""
+    """Details of the newly created persistent Sequence or Project."""
+    project_id: str
+    project_title: str
     sequence_id: str
     sequence_name: str
     version_number: int
@@ -119,6 +164,7 @@ class MaterializeShortResponse(BaseModel):
     width: int
     height: int
     snapshot: SequenceSnapshot
+    is_new_project: bool = True
 
 
 # ============================================================================
@@ -138,60 +184,62 @@ class SilenceInterval(BaseModel):
     end_seconds: float
     duration_seconds: float
     preceding_word: Optional[str] = None
+    following_word: Optional[str] = None
     next_word: Optional[str] = None
-    safe_cut_start: float
-    safe_cut_end: float
+    safe_cut_start: Optional[float] = None
+    safe_cut_end: Optional[float] = None
 
 
 class SilenceDetectionResponse(BaseModel):
-    """Summary of detected dead air and proposed non-destructive trimming."""
-    initial_duration_seconds: float
-    total_silence_seconds: float
-    projected_duration_seconds: float
-    intervals_count: int
-    intervals: List[SilenceInterval]
+    """Result of silence analysis with actionable removal plan."""
+    project_id: Optional[str] = None
+    initial_duration_seconds: Optional[float] = None
+    projected_duration_seconds: Optional[float] = None
+    total_silence_seconds: float = 0.0
+    silence_percentage: float = 0.0
+    intervals_count: int = 0
+    intervals: List[SilenceInterval] = Field(default_factory=list)
     proposed_plan: Optional[EditPlan] = None
+    edit_plan: Optional[EditPlan] = None
 
 
 # ============================================================================
-# 3. Hook & Retention Optimization Schemas
+# 3. Hook Optimization Schemas
 # ============================================================================
+
+class HookAlternative(BaseModel):
+    """A candidate alternative statement that could serve as a stronger opening hook."""
+    hook_id: str = Field(default_factory=generate_uuid)
+    start_seconds: Optional[float] = None
+    end_seconds: Optional[float] = None
+    source_timestamp_seconds: Optional[float] = None
+    title: Optional[str] = None
+    hook_text: str
+    hook_type: Literal["cold_open", "question_lead", "direct_problem", "provocative_question", "surprising_fact", "action_command", "direct_address"] = "provocative_question"
+    score: float = Field(default=80.0, ge=0.0, le=100.0)
+    hook_duration_seconds: float
+    rationale: str
+    edit_plan: Optional[EditPlan] = None
+
 
 class HookEvaluationRequest(BaseModel):
-    """Request to analyze video opening and generate alternative retention hooks."""
+    """Parameters for evaluating and re-ordering opening hooks."""
     opening_window_seconds: float = Field(default=20.0, ge=5.0, le=60.0)
 
 
-class HookAlternative(BaseModel):
-    """An alternative opening structure designed to maximize viewer retention."""
-    hook_id: str
-    hook_type: Literal["cold_open", "question_lead", "direct_problem"]
-    title: str
-    hook_text: str
-    source_timestamp_seconds: float
-    hook_duration_seconds: float
-    rationale: str
-    edit_plan: EditPlan
-
-
 class HookEvaluationResponse(BaseModel):
-    """Evaluation of the original opening and three proposed hook variations."""
+    """Evaluation of the current opening with recommended stronger alternatives."""
     original_opening_text: str
     original_assessment: str
     hook_alternatives: List[HookAlternative]
 
 
 # ============================================================================
-# 4. B-roll Suggestion Schemas
+# 4. Contextual B-Roll Suggestion Schemas
 # ============================================================================
 
-class BRollSuggestionRequest(BaseModel):
-    """Request to match project scenes to spoken transcript topics for overlay B-roll."""
-    max_suggestions: int = Field(default=4, ge=1, le=10)
-
-
 class BRollSuggestionItem(BaseModel):
-    """A suggested B-roll overlay cut matched to a specific transcript section."""
+    """A specific scene recommended as cutaway overlay over a talking head."""
     suggestion_id: str = Field(default_factory=generate_uuid)
     scene_id: str
     target_timeline_start_seconds: float
@@ -202,18 +250,25 @@ class BRollSuggestionItem(BaseModel):
     topic_matched: str
     visual_description: str
     relevance_explanation: str
-    score: float
+    score: float = Field(ge=0.0, le=100.0)
+
+
+class BRollSuggestionRequest(BaseModel):
+    """Request parameters for generating contextual B-roll placements."""
+    max_suggestions: int = Field(default=4, ge=1, le=10)
+    min_cutaway_duration: float = Field(default=2.0, ge=1.0, le=5.0)
+    max_cutaway_duration: float = Field(default=5.0, ge=2.0, le=10.0)
 
 
 class BRollSuggestionResponse(BaseModel):
-    """List of project footage B-roll recommendations."""
+    """Catalog of contextual cutaways matched to current timeline dialogue."""
     has_suggestions: bool
     message: str
     suggestions: List[BRollSuggestionItem]
 
 
 class ApplyBRollRequest(BaseModel):
-    """Request to insert chosen B-roll item onto Track V2."""
+    """Request to insert an accepted B-roll suggestion onto track V2."""
     suggestion_id: str
     scene_id: str
     target_timeline_start_seconds: float
@@ -223,21 +278,20 @@ class ApplyBRollRequest(BaseModel):
 
 
 # ============================================================================
-# 5. FFmpeg Export & Render Job Schemas
+# 5. FFmpeg Workflow Export Schemas
 # ============================================================================
 
 class WorkflowExportRequest(BaseModel):
-    """Configures preview or master FFmpeg export for an approved timeline."""
-    sequence_id: Optional[str] = None
+    """Parameters for exporting a workflow timeline directly to an MP4 video file."""
     preset: Literal["9:16_vertical", "1:1_square", "16:9_landscape"] = "9:16_vertical"
     quality: Literal["preview", "final_master"] = "final_master"
     burn_captions: bool = True
     caption_style: str = "bold_yellow"
-    fps: int = 30
+    fps: int = Field(default=30, ge=24, le=60)
 
 
 class WorkflowExportResponse(BaseModel):
-    """Initial response returning RenderJob ID."""
+    """Status details for an asynchronously launched FFmpeg export job."""
     job_id: str
     project_id: str
     status: str
