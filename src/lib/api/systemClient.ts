@@ -1,6 +1,7 @@
 import type { SystemCapabilities } from '$lib/types/system';
+import { API_BASE_URL } from '$lib/config/api';
 
-const API_BASE = 'http://localhost:8000';
+const API_BASE = API_BASE_URL;
 
 export async function fetchSystemCapabilities(): Promise<SystemCapabilities | null> {
 	try {

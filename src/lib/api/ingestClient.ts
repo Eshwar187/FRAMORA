@@ -7,10 +7,9 @@ import type {
 } from '$lib/types/ingest';
 import type { VideoClip, CaptionSegment, HighlightClip } from '$lib/types/editor';
 import { extractRealAudioWaveform } from '$lib/utils/audioWaveform';
+import { API_BASE_URL } from '$lib/config/api';
 
-export const API_BASE_URL = typeof window !== 'undefined' && window.location.hostname === 'localhost'
-	? 'http://localhost:8000'
-	: 'http://localhost:8000';
+export { API_BASE_URL };
 
 export const MAX_UPLOAD_SIZE_MB = 500;
 export const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024;

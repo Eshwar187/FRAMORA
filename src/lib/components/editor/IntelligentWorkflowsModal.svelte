@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { buildBackendUrl } from '$lib/config/api';
 	import {
 		Wand2, Scissors, Anchor, Film, Download, X, AlertCircle, CheckCircle2,
 		Sparkles, Play, Flame, Layers, Clock, Volume2, ArrowRight, RefreshCw
@@ -922,7 +923,7 @@
 									<div class="export-ready-box">
 										<p>Your video has rendered successfully.</p>
 										<a
-											href={`http://localhost:8000${editor.activeExportJob.output_uri || ''}`}
+											href={buildBackendUrl(editor.activeExportJob.output_uri || '')}
 											target="_blank"
 											download
 											class="download-ready-btn"

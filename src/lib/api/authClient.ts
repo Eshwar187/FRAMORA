@@ -14,10 +14,9 @@ import type {
 	DeleteAccountPayload
 } from '$lib/types/auth';
 
-const API_BASE =
-	typeof window !== 'undefined' && window.location.hostname === 'localhost'
-		? 'http://localhost:8000'
-		: 'http://localhost:8000';
+import { API_BASE_URL } from '$lib/config/api';
+
+const API_BASE = API_BASE_URL;
 
 /**
  * Authentication Client

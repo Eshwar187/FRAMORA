@@ -1,9 +1,7 @@
 import type { CandidateClip, OverlapPruneResult } from '$lib/types/review';
 import type { VideoClip, CaptionSegment, HighlightClip } from '$lib/types/editor';
 
-const API_BASE_URL = typeof window !== 'undefined' && window.location.hostname === 'localhost'
-	? 'http://localhost:8000'
-	: 'http://localhost:8000';
+import { API_BASE_URL } from '$lib/config/api';
 
 /**
  * Fetch candidate clips from real FastAPI backend, falling back gracefully to local analysis

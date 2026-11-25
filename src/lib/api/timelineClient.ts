@@ -12,16 +12,9 @@ import type {
 	VideoClip
 } from '$lib/types/editor';
 import { auth } from '$lib/stores/authStore.svelte';
+import { API_BASE_URL, WS_BASE_URL } from '$lib/config/api';
 
-export const API_BASE_URL =
-	typeof window !== 'undefined' && window.location.hostname === 'localhost'
-		? 'http://localhost:8000'
-		: 'http://localhost:8000';
-
-export const WS_BASE_URL =
-	typeof window !== 'undefined' && window.location.hostname === 'localhost'
-		? 'ws://localhost:8000'
-		: 'ws://localhost:8000';
+export { API_BASE_URL, WS_BASE_URL };
 
 // ============================================================================
 // Types mirroring Backend Schemas (Phase 2A & 2B)

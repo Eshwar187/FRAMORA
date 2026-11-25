@@ -5,9 +5,7 @@ import type {
 	RenderLogEntry
 } from '$lib/types/export';
 
-const API_BASE_URL = typeof window !== 'undefined' && window.location.hostname === 'localhost'
-	? 'http://localhost:8000'
-	: 'http://localhost:8000';
+import { API_BASE_URL } from '$lib/config/api';
 
 /**
  * Submit a video render job to the backend

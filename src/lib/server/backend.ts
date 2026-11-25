@@ -3,9 +3,19 @@
  * Used exclusively by SvelteKit +server.ts endpoints to interact with FastAPI.
  */
 
-const BACKEND_INTERNAL_URL =
+import { dev } from '$app/environment';
+import { env as publicEnv } from '$env/dynamic/public';
+
+const DEFAULT_DEV_BACKEND_URL = 'http://127.0.0.1:8000';
+const DEFAULT_PROD_BACKEND_URL = 'https://framora-api.onrender.com';
+
+const BACKEND_INTERNAL_URL = (
 	(typeof globalThis !== 'undefined' && (globalThis as any).process?.env?.BACKEND_INTERNAL_URL) ||
-	'http://127.0.0.1:8000';
+	publicEnv.PUBLIC_API_URL ||
+	(dev ? DEFAULT_DEV_BACKEND_URL : DEFAULT_PROD_BACKEND_URL)
+)
+	.trim()
+	.replace(/\/+$/, '');
 
 export async function callBackendApi(
 	path: string,

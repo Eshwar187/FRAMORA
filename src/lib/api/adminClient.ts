@@ -2,6 +2,8 @@
  * FRAMORA Phase 2K: Owner Control Center & Platform Administration API Client
  */
 
+import { API_BASE_URL } from '$lib/config/api';
+
 export interface PlatformOverview {
 	user_metrics: {
 		total_users: number;
@@ -179,7 +181,7 @@ export interface AdminAuditLog {
 }
 
 class AdminClient {
-	private baseUrl = '/api/v2/admin';
+	private baseUrl = `${API_BASE_URL}/api/v2/admin`;
 
 	private getHeaders(): HeadersInit {
 		const token = typeof localStorage !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
