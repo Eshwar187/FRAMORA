@@ -735,3 +735,106 @@ class SystemSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
     updated_by: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
+
+# ============================================================================
+# 7. AI HUMAN EVALUATION & BLIND MODEL COMPARISON (v4)
+# ============================================================================
+
+class BlindHighlightPair(Base):
+    """
+    Anonymized, randomized A/B highlight comparison pair from the same uploaded source video.
+    Never mutates production timelines or original uploads.
+    """
+    __tablename__ = "blind_highlight_pairs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    project_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    asset_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    source_video_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    owner_user_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    clip_a_source: Mapped[str] = mapped_column(String(32), nullable=False)  # 'heuristic' | 'highlightnet_v2'
+    clip_b_source: Mapped[str] = mapped_column(String(32), nullable=False)
+    clip_a_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    clip_b_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    model_version: Mapped[str] = mapped_column(String(32), nullable=False, default="2.0.0")
+    checkpoint_sha256: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="general")
+    content_type: Mapped[str] = mapped_column(String(64), nullable=False, default="video")
+    heuristic_neural_disagreement: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    consent_asset_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    consent_purpose: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, default="blind_highlight_eval")
+    consent_revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("clip_a_source IN ('heuristic', 'highlightnet_v2')", name="ck_blind_pair_clip_a_src"),
+        CheckConstraint("clip_b_source IN ('heuristic', 'highlightnet_v2')", name="ck_blind_pair_clip_b_src"),
+        CheckConstraint("clip_a_source != clip_b_source", name="ck_blind_pair_distinct_sources"),
+    )
+
+
+class BlindHighlightReview(Base):
+    """
+    Human reviewer preference & quality ratings for an anonymized BlindHighlightPair.
+    """
+    __tablename__ = "blind_highlight_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    pair_id: Mapped[str] = mapped_column(String(36), ForeignKey("blind_highlight_pairs.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    source_video_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    reviewer_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    preference: Mapped[str] = mapped_column(String(32), nullable=False)  # 'clip_a' | 'clip_b' | 'equally_good' | 'neither'
+    engagement_a: Mapped[int] = mapped_column(Integer, nullable=False)
+    engagement_b: Mapped[int] = mapped_column(Integer, nullable=False)
+    context_a: Mapped[int] = mapped_column(Integer, nullable=False)
+    context_b: Mapped[int] = mapped_column(Integer, nullable=False)
+    boundary_a: Mapped[int] = mapped_column(Integer, nullable=False)
+    boundary_b: Mapped[int] = mapped_column(Integer, nullable=False)
+    redundancy_a: Mapped[int] = mapped_column(Integer, nullable=False)
+    redundancy_b: Mapped[int] = mapped_column(Integer, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    user_consent_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    consent_asset_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    consent_purpose: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, default="blind_highlight_eval")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("pair_id", "reviewer_id", name="uq_blind_review_pair_reviewer"),
+        CheckConstraint("preference IN ('clip_a', 'clip_b', 'equally_good', 'neither')", name="ck_blind_review_pref"),
+        CheckConstraint("engagement_a BETWEEN 1 AND 5 AND engagement_b BETWEEN 1 AND 5", name="ck_blind_review_eng"),
+        CheckConstraint("context_a BETWEEN 1 AND 5 AND context_b BETWEEN 1 AND 5", name="ck_blind_review_ctx"),
+        CheckConstraint("boundary_a BETWEEN 1 AND 5 AND boundary_b BETWEEN 1 AND 5", name="ck_blind_review_bnd"),
+        CheckConstraint("redundancy_a BETWEEN 1 AND 5 AND redundancy_b BETWEEN 1 AND 5", name="ck_blind_review_red"),
+    )
+
+
+class BRollHumanReview(Base):
+    """
+    Human-reviewed transcript-to-footage B-roll relevance judgement (positive/borderline/negative).
+    Kept strictly separate from weak visual-cosine labels.
+    """
+    __tablename__ = "broll_human_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    source_video_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    transcript_segment: Mapped[str] = mapped_column(Text, nullable=False)
+    candidate_clip_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    candidate_description: Mapped[str] = mapped_column(Text, nullable=False)
+    relevance_rating: Mapped[str] = mapped_column(String(32), nullable=False)  # 'positive' | 'borderline' | 'negative'
+    reviewer_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    label_provenance: Mapped[str] = mapped_column(String(64), nullable=False, default="human_reviewed")
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="general")
+    content_type: Mapped[str] = mapped_column(String(64), nullable=False, default="video")
+    lexical_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    visual_embedding_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    learned_ranker_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    model_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0.0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("source_video_id", "candidate_clip_id", "reviewer_id", name="uq_broll_human_review_clip_reviewer"),
+        CheckConstraint("relevance_rating IN ('positive', 'borderline', 'negative')", name="ck_broll_human_rating"),
+        CheckConstraint("label_provenance = 'human_reviewed'", name="ck_broll_human_provenance"),
+    )
+

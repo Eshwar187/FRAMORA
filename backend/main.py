@@ -92,7 +92,7 @@ except ImportError:
 
 from ass_generator import generate_ass_content, write_ass_file
 from highlight_detector import generate_candidate_clips_from_segments
-from transcription import transcribe_video, load_colab_pipeline_transcript
+from transcription import transcribe_video, load_colab_pipeline_transcript, TranscriptionUnavailableError
 from render_engine import execute_ffmpeg_render
 
 try:
@@ -106,8 +106,10 @@ except ImportError:
 
 try:
     from ai import ai_router
+    from ai.eval_routes import router as ai_eval_router
 except ImportError:
     from .ai import ai_router
+    from .ai.eval_routes import router as ai_eval_router
 
 try:
     from intelligence import intelligence_router
@@ -205,6 +207,7 @@ app.include_router(auth_router)
 
 # Mount Phase 2D AI Edit Planner Router
 app.include_router(ai_router)
+app.include_router(ai_eval_router)
 
 # Mount Phase 2E Media Intelligence Router
 app.include_router(intelligence_router)
@@ -602,6 +605,8 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
 
         # Run transcription in worker thread to prevent event-loop blocking
         tx_result = await asyncio.to_thread(transcribe_video, file_path)
+        if not tx_result or (not tx_result.get("text") and not tx_result.get("segments")):
+            raise RuntimeError("Transcription returned empty results.")
         job["logs"].append({
             "timestamp": get_iso_time(),
             "stage": "transcribing",
@@ -716,6 +721,15 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
             "level": "success"
         })
 
+    except TranscriptionUnavailableError as exc:
+        job["status"] = "failed"
+        job["error"] = str(exc)
+        job["logs"].append({
+            "timestamp": get_iso_time(),
+            "stage": job.get("current_stage", "transcribing"),
+            "message": f"Transcription unavailable (recoverable): {str(exc)}",
+            "level": "error"
+        })
     except Exception as exc:
         job["status"] = "failed"
         job["error"] = str(exc)
@@ -882,6 +896,39 @@ def cancel_job(job_id: str):
             pass
 
     return {"job_id": job_id, "status": "cancelled", "message": "Job cancelled successfully."}
+
+
+@app.post("/api/ingest/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_ingest_job(job_id: str, background_tasks: BackgroundTasks):
+    """Retries a failed ingestion job using the preserved immutable uploaded media file."""
+    job = jobs_db.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Ingest job not found.")
+    if job.get("status") not in ("failed", "cancelled"):
+        raise HTTPException(status_code=409, detail=f"Job is in '{job.get('status')}' state and cannot be retried.")
+    file_path = job.get("file_path")
+    if not file_path or not os.path.exists(file_path):
+        raise HTTPException(status_code=410, detail="Original uploaded media file is no longer available on disk; please re-upload.")
+
+    job["status"] = "processing"
+    job["error"] = None
+    job["current_stage"] = "uploading"
+    job["stage_index"] = 1
+    job["progress_percent"] = 10
+    job["logs"].append({
+        "timestamp": get_iso_time(),
+        "stage": "uploading",
+        "message": "Retrying ingestion pipeline from preserved source media...",
+        "level": "info"
+    })
+    background_tasks.add_task(
+        run_video_pipeline,
+        job_id,
+        file_path,
+        job["file_name"],
+        job["file_size_bytes"]
+    )
+    return {"job_id": job_id, "status": "processing", "message": "Ingestion job retry dispatched."}
 
 def stream_video_with_range(file_path: str, range_header: Optional[str] = None, file_name: Optional[str] = None):
     """Streams a video or media file supporting HTTP 206 Partial Content for byte-range seeking in browsers and downloads."""
@@ -1874,7 +1921,7 @@ def create_render_zip(req: RenderBatchZipRequest):
         "zip_id": zip_id,
         "files_included": len(valid_files),
         "size_bytes": os.path.getsize(zip_path),
-        "download_url": f"http://localhost:8000/api/render/download_zip/{zip_id}"
+        "download_url": f"/api/render/download_zip/{zip_id}"
     }
 
 @app.get("/api/render/download_zip/{zip_id}")

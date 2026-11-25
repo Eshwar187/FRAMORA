@@ -98,10 +98,10 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		padding: 1rem;
+		padding: clamp(0.5rem, 2dvh, 1rem);
 		user-select: none;
 		animation: fadeIn 0.2s ease-out;
-		overflow-y: auto;
+		overflow: hidden;
 	}
 
 	@keyframes fadeIn {
@@ -110,10 +110,8 @@
 	}
 
 	.ingest-modal-window {
-		width: 100%;
-		max-width: 860px;
-		max-height: calc(100vh - 2rem);
-		height: fit-content;
+		width: min(860px, 100%);
+		max-height: 90dvh;
 		background: #090910;
 		border: 1px solid var(--border-medium);
 		border-radius: var(--radius-sm);
@@ -134,7 +132,8 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0.85rem 1.25rem;
+		gap: 0.75rem;
+		padding: 0.65rem 1.1rem;
 		background: #0d0d16;
 		border-bottom: 1px solid var(--border-subtle);
 		flex-shrink: 0;
@@ -143,7 +142,9 @@
 	.header-brand-title {
 		display: flex;
 		align-items: center;
-		gap: 0.85rem;
+		gap: 0.75rem;
+		min-width: 0;
+		flex-wrap: wrap;
 	}
 
 	.stage-tag {
@@ -177,15 +178,14 @@
 	}
 
 	.modal-scroll-body {
-		padding: 1.5rem 1.75rem;
+		padding: clamp(0.85rem, 2dvh, 1.25rem) clamp(0.9rem, 2.5vw, 1.4rem);
 		flex: 1 1 auto;
 		min-height: 0;
-		max-height: calc(100vh - 7rem);
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
+		gap: 0.85rem;
 	}
 
 	.modal-scroll-body::-webkit-scrollbar {
@@ -205,12 +205,12 @@
 	.ingest-headline-zone {
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
+		gap: 0.35rem;
 	}
 
 	.ingest-main-heading {
 		font-family: var(--font-display);
-		font-size: 1.6rem;
+		font-size: clamp(1.05rem, 2.2vw, 1.4rem);
 		font-weight: 900;
 		letter-spacing: 0.02em;
 		color: #fff;
@@ -223,9 +223,20 @@
 
 	.ingest-subtext {
 		color: var(--text-secondary);
-		font-size: 0.875rem;
-		line-height: 1.5;
+		font-size: clamp(0.78rem, 1.3vw, 0.85rem);
+		line-height: 1.45;
 		margin: 0;
 		max-width: 720px;
+	}
+
+	@media (max-width: 640px) {
+		.ingest-modal-window {
+			max-height: 94dvh;
+		}
+		.stage-tag {
+			padding-left: 0;
+			border-left: none;
+			font-size: 0.6rem;
+		}
 	}
 </style>

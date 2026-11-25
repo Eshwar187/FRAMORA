@@ -184,3 +184,13 @@ def undo_applied_plan(
         )
 
     return result
+
+
+@router.get("/models/status")
+def get_hybrid_ai_models_status(project_id: str):
+    """Returns availability and registry metrics for FRAMORA's hybrid AI models without loading PyTorch."""
+    try:
+        from ai.hybrid_inference import get_hybrid_models_status
+    except ImportError:
+        from .hybrid_inference import get_hybrid_models_status
+    return get_hybrid_models_status()

@@ -1,0 +1,13 @@
+{
+  "model_name": "framora_vision",
+  "version": "1.0.0",
+  "base_checkpoint": "google/mobilenet_v2_1.0_224",
+  "training_type": "fine_tune",
+  "dataset": "ucf101_subset",
+  "dataset_licence": "Academic / Research",
+  "num_classes": 10,
+  "fp16": true,
+  "learning_rate": 0.0002,
+  "epochs": 5,
+  "batch_size": 32
+}

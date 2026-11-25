@@ -1,0 +1,16 @@
+{
+  "model_name": "framora_asr",
+  "version": "1.0.0",
+  "base_checkpoint": "openai/whisper-tiny",
+  "training_type": "lora_fine_tune",
+  "dataset": "mozilla-foundation/common_voice_17_0",
+  "dataset_licence": "CC0-1.0",
+  "max_train_samples": 1000,
+  "max_eval_samples": 200,
+  "fp16": true,
+  "learning_rate": 0.0005,
+  "epochs": 3,
+  "batch_size": 16,
+  "lora_r": 16,
+  "lora_alpha": 32
+}

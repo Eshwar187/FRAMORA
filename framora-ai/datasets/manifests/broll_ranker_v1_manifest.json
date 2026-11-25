@@ -1,0 +1,23 @@
+{
+  "dataset_name": "FRAMORA B-Roll Ranker v1 Synthetic Pair Benchmark",
+  "licence": "MIT (Internal Benchmark)",
+  "splits": {
+    "train": {
+      "samples": 876,
+      "source_videos": 73
+    },
+    "val": {
+      "samples": 168,
+      "source_videos": 14
+    },
+    "test": {
+      "samples": 156,
+      "source_videos": 13
+    }
+  },
+  "source_video_leakage_verified": true,
+  "metadata": {
+    "dialogue_dim": 12,
+    "broll_dim": 12
+  }
+}

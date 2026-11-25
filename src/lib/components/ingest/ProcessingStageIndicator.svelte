@@ -167,20 +167,20 @@
 	.processing-pipeline-container {
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
+		gap: 0.85rem;
 		background: #08080e;
 		border: 1px solid var(--border-medium);
 		border-radius: var(--radius-sm);
-		padding: 1.75rem;
+		padding: clamp(0.85rem, 2vw, 1.25rem);
 		position: relative;
-		overflow: hidden;
 	}
 
 	.pipeline-header {
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
-		gap: 1rem;
+		flex-wrap: wrap;
+		gap: 0.65rem;
 	}
 
 	.header-left {
@@ -250,11 +250,12 @@
 
 	.pipeline-title {
 		font-family: var(--font-display);
-		font-size: 1.4rem;
+		font-size: clamp(1rem, 2vw, 1.25rem);
 		font-weight: 800;
 		color: #fff;
 		margin: 0;
 		letter-spacing: 0.02em;
+		word-break: break-word;
 	}
 
 	.header-right {
@@ -350,12 +351,18 @@
 	/* 6-Stage Stepper Grid */
 	.stages-stepper-grid {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 0.75rem;
-		margin-top: 0.25rem;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0.6rem;
+		margin-top: 0.15rem;
 	}
 
-	@media (max-width: 800px) {
+	@media (max-width: 860px) {
+		.stages-stepper-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	@media (max-width: 560px) {
 		.stages-stepper-grid {
 			grid-template-columns: 1fr;
 		}
@@ -365,10 +372,10 @@
 		background: #0d0d16;
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-xs);
-		padding: 0.85rem;
+		padding: 0.65rem 0.75rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.45rem;
+		gap: 0.35rem;
 		position: relative;
 		transition: all 0.2s ease;
 	}
@@ -400,8 +407,8 @@
 	}
 
 	.stage-icon-circle {
-		width: 32px;
-		height: 32px;
+		width: 28px;
+		height: 28px;
 		border-radius: 50%;
 		background: #151522;
 		border: 1px solid var(--border-subtle);
@@ -442,7 +449,7 @@
 
 	.stage-name {
 		font-family: var(--font-display);
-		font-size: 0.95rem;
+		font-size: clamp(0.82rem, 1.4vw, 0.92rem);
 		font-weight: 700;
 		color: #fff;
 		letter-spacing: 0.03em;
@@ -478,10 +485,11 @@
 	.pipeline-error-box {
 		display: flex;
 		align-items: center;
-		gap: 0.85rem;
+		flex-wrap: wrap;
+		gap: 0.75rem;
 		background: rgba(255, 71, 87, 0.08);
 		border: 1px solid rgba(255, 71, 87, 0.4);
-		padding: 0.85rem 1.25rem;
+		padding: 0.75rem 1rem;
 		border-radius: var(--radius-xs);
 		color: #fff;
 	}

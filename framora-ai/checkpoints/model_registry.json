@@ -1,0 +1,56 @@
+{
+  "highlightnet:1.0.0": {
+    "model_name": "highlightnet",
+    "version": "1.0.0",
+    "training_type": "from_scratch",
+    "checkpoint_path": "framora-ai\\checkpoints\\highlightnet_v1\\best.pt",
+    "metrics": {
+      "loss": 0.6688,
+      "accuracy": 0.5477,
+      "f1": 0.441,
+      "precision": 0.3381,
+      "recall": 0.6339,
+      "roc_auc": 0.6199,
+      "pr_auc": 0.3538,
+      "spearman_rho": 0.152
+    },
+    "registered_at": "2026-11-25T12:25:41.205769+00:00"
+  },
+  "broll_ranker:1.0.0": {
+    "model_name": "broll_ranker",
+    "version": "1.0.0",
+    "training_type": "from_scratch",
+    "checkpoint_path": "framora-ai\\checkpoints\\broll_ranker_v1\\best.pt",
+    "metrics": {
+      "loss": 0.2394,
+      "accuracy": 0.939,
+      "f1": 0.8148,
+      "roc_auc": 0.9632,
+      "mrr": 0.9314,
+      "recall_at_1": 0.5882,
+      "recall_at_3": 0.9706,
+      "recall_at_5": 1.0,
+      "ndcg_at_3": 0.9375,
+      "ndcg_at_5": 0.953,
+      "precision_at_3": 0.5294
+    },
+    "registered_at": "2026-11-25T12:28:59.073417+00:00"
+  },
+  "highlightnet:2.0.0": {
+    "model_name": "highlightnet",
+    "version": "2.0.0",
+    "training_type": "from_scratch",
+    "checkpoint_path": "framora-ai\\checkpoints\\highlightnet_v1\\best.pt",
+    "metrics": {
+      "loss": 0.6537,
+      "accuracy": 0.5804,
+      "f1": 0.5074,
+      "precision": 0.3789,
+      "recall": 0.7679,
+      "roc_auc": 0.7085,
+      "pr_auc": 0.4835,
+      "spearman_rho": 0.2952
+    },
+    "registered_at": "2026-11-25T12:51:23.611722+00:00"
+  }
+}

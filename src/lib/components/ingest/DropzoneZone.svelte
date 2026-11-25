@@ -249,8 +249,8 @@
 	}
 
 	.icon-disc {
-		width: 64px;
-		height: 64px;
+		width: 52px;
+		height: 52px;
 		border-radius: 50%;
 		background: #11111a;
 		border: 1px solid var(--border-medium);
@@ -258,7 +258,7 @@
 		align-items: center;
 		justify-content: center;
 		color: var(--color-lime);
-		margin-bottom: 0.5rem;
+		margin-bottom: 0.25rem;
 		transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s;
 	}
 
@@ -270,7 +270,7 @@
 
 	.drop-title {
 		font-family: var(--font-display);
-		font-size: 1.35rem;
+		font-size: clamp(1.05rem, 2vw, 1.25rem);
 		font-weight: 800;
 		letter-spacing: 0.05em;
 		color: #fff;

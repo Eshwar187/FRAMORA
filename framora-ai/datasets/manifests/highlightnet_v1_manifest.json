@@ -1,0 +1,23 @@
+{
+  "dataset_name": "FRAMORA HighlightNet v1 Synthetic Feature Benchmark",
+  "licence": "MIT (Internal Benchmark)",
+  "splits": {
+    "train": {
+      "samples": 486,
+      "source_videos": 81
+    },
+    "val": {
+      "samples": 150,
+      "source_videos": 25
+    },
+    "test": {
+      "samples": 84,
+      "source_videos": 14
+    }
+  },
+  "source_video_leakage_verified": true,
+  "metadata": {
+    "seq_len": 32,
+    "input_dim": 16
+  }
+}

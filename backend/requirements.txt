@@ -22,8 +22,9 @@ argon2-cffi>=23.1.0
 redis>=5.0.0
 celery>=5.3.0
 
-# Cloud Object Storage (Supabase Storage)
+# Cloud Object Storage (Supabase Storage) & HTTP Client
 supabase>=2.4.0
+httpx>=0.27.0
 
 # Media Intelligence & Telemetry Runtime Imports
 numpy>=1.26.0

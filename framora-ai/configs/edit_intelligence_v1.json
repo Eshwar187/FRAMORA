@@ -1,0 +1,9 @@
+{
+  "model_name": "edit_intelligence",
+  "version": "1.0.0",
+  "architecture": "HybridNeuralDeterministicPlanner",
+  "components": ["highlightnet_v1", "broll_ranker_v1", "TimelineValidator"],
+  "min_highlight_score": 0.55,
+  "min_broll_score": 0.5,
+  "enforce_timeline_invariants": true
+}

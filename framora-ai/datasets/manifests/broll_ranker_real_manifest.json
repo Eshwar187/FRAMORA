@@ -1,0 +1,29 @@
+{
+  "dataset_name": "TVSum + SumMe Real Metadata & Shot B-Roll Ranking Benchmark",
+  "licence": "TVSum: YouTube CC-BY 3.0; SumMe: ETH Zurich non-commercial research",
+  "splits": {
+    "train": {
+      "samples": 456,
+      "source_videos": 45
+    },
+    "val": {
+      "samples": 126,
+      "source_videos": 13
+    },
+    "test": {
+      "samples": 164,
+      "source_videos": 17
+    }
+  },
+  "source_video_leakage_verified": true,
+  "metadata": {
+    "feature_dim": 12,
+    "extractor": "extract_broll_pair_features (P0)",
+    "hard_negative_strategy": "cross_topic_duration_motion_matched_within_split",
+    "class_balance": {
+      "train_pos_rate": 0.2105,
+      "val_pos_rate": 0.1746,
+      "test_pos_rate": 0.1707
+    }
+  }
+}

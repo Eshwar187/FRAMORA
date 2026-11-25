@@ -70,6 +70,7 @@
 	.terminal-log-card {
 		display: flex;
 		flex-direction: column;
+		flex-shrink: 0;
 		background: #06060a;
 		border: 1px solid var(--border-medium);
 		border-radius: var(--radius-xs);
@@ -82,7 +83,7 @@
 		align-items: center;
 		justify-content: space-between;
 		background: #0d0d15;
-		padding: 0.5rem 0.85rem;
+		padding: 0.45rem 0.75rem;
 		border-bottom: 1px solid var(--border-subtle);
 		user-select: none;
 	}
@@ -134,13 +135,14 @@
 	}
 
 	.terminal-body {
-		max-height: 160px;
-		min-height: 90px;
+		max-height: clamp(110px, 22dvh, 180px);
+		min-height: 76px;
 		overflow-y: auto;
-		padding: 0.75rem 0.85rem;
+		overscroll-behavior: contain;
+		padding: 0.6rem 0.75rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.35rem;
+		gap: 0.3rem;
 		font-size: 0.7rem;
 		line-height: 1.4;
 	}

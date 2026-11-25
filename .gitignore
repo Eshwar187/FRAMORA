@@ -30,6 +30,9 @@ backend/storage/
 backend/data/*.db
 backend/data/*.db-wal
 backend/data/*.db-shm
+backend/data/ai_shadow_eval.jsonl
+framora-ai/datasets/raw/
+framora-ai/datasets/processed/
 
 # System & Editor files
 .DS_Store

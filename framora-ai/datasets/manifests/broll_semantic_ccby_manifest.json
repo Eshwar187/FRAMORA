@@ -1,0 +1,27 @@
+{
+  "dataset_name": "FRAMORA Hardened Semantic B-Roll Benchmark (No Title-Token Shortcuts)",
+  "licence": "TVSum Only: YouTube CC-BY 3.0 (SumMe excluded for commercial-compatible subset)",
+  "splits": {
+    "train": {
+      "samples": 118,
+      "source_videos": 11
+    },
+    "val": {
+      "samples": 29,
+      "source_videos": 3
+    },
+    "test": {
+      "samples": 50,
+      "source_videos": 5
+    }
+  },
+  "source_video_leakage_verified": true,
+  "metadata": {
+    "include_summe": false,
+    "split_key": "source_video_id",
+    "uses_category_labels": false,
+    "positive_shared_distinctive_tokens_max": 0,
+    "label_provenance": "weak_visual_cosine",
+    "human_reviewed_records_count": 0
+  }
+}

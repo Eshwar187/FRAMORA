@@ -1,7 +1,12 @@
 """
-FRAMORA Whisper Transcription Service
-Integrates Whisper speech recognition with word-level timestamps.
-Provides seamless fallback to the Colab pipeline pre-aligned transcript data only when explicitly permitted.
+FRAMORA Transcription Service & Pluggable Provider Abstraction.
+Supports:
+1. GroqWhisperProvider: Zero-local-RAM cloud Whisper API (free tier, no credit card, word timestamps).
+2. FasterWhisperProvider: Lightweight CTranslate2 local inference (no PyTorch required).
+3. LocalWhisperProvider: Local OpenAI Whisper + PyTorch inference.
+
+Preserves word-level timestamps, never fabricates transcripts, and raises a clear
+recoverable TranscriptionUnavailableError when no provider is configured/installed.
 """
 
 import os
@@ -9,6 +14,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import importlib.util
 from typing import Dict, Any, List, Optional, Tuple
 
 
@@ -26,6 +32,7 @@ def ensure_ffmpeg_on_path():
                 os.environ["PATH"] = c + os.pathsep + os.environ["PATH"]
                 break
 
+
 ensure_ffmpeg_on_path()
 
 COLAB_PIPELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "colab_pipeline")
@@ -34,22 +41,46 @@ COLAB_PIPELINE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "c
 _LOADED_WHISPER_CACHE: Dict[str, Any] = {}
 WORD_TIMESTAMPS_PATH = os.path.join(COLAB_PIPELINE_DIR, "word_timestamps.json")
 
+GROQ_API_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_MAX_FILE_BYTES = 25 * 1024 * 1024  # 25 MB free-tier request cap
+
+
+class TranscriptionUnavailableError(RuntimeError):
+    """Raised when no transcription provider is available or configured."""
+
 
 def is_whisper_available() -> Tuple[bool, str]:
-    """Check if OpenAI Whisper or faster-whisper package is installed."""
-    try:
-        import whisper
-        return True, "whisper"
-    except ImportError:
-        pass
-        
-    try:
-        import faster_whisper
+    """Check if any transcription provider (Groq API, faster-whisper, or local whisper) is available."""
+    if os.getenv("GROQ_API_KEY", "").strip():
+        return True, "groq"
+
+    if importlib.util.find_spec("faster_whisper") is not None:
         return True, "faster_whisper"
-    except ImportError:
-        pass
-        
+
+    if importlib.util.find_spec("whisper") is not None and importlib.util.find_spec("torch") is not None:
+        return True, "whisper"
+
     return False, "none"
+
+
+def get_transcription_capabilities() -> Dict[str, Any]:
+    """Reports honest availability of configured transcription providers without loading heavy weights."""
+    groq_configured = bool(os.getenv("GROQ_API_KEY", "").strip())
+    faster_installed = importlib.util.find_spec("faster_whisper") is not None
+    whisper_installed = (
+        importlib.util.find_spec("whisper") is not None
+        and importlib.util.find_spec("torch") is not None
+    )
+    available, active_provider = is_whisper_available()
+    return {
+        "available": available,
+        "active_provider": active_provider,
+        "providers": {
+            "groq": {"available": groq_configured, "memory_footprint_mb": 0},
+            "faster_whisper": {"available": faster_installed, "memory_footprint_mb": "~300-500"},
+            "local_whisper": {"available": whisper_installed, "memory_footprint_mb": "~400-650+"},
+        },
+    }
 
 
 def extract_audio_ffmpeg(video_path: str, output_wav_path: str) -> bool:
@@ -58,7 +89,7 @@ def extract_audio_ffmpeg(video_path: str, output_wav_path: str) -> bool:
     ffmpeg_cmd = shutil.which("ffmpeg")
     if not ffmpeg_cmd:
         return False
-        
+
     cmd = [
         ffmpeg_cmd, "-y",
         "-i", video_path,
@@ -75,12 +106,344 @@ def extract_audio_ffmpeg(video_path: str, output_wav_path: str) -> bool:
         return False
 
 
+def extract_compressed_audio_ffmpeg(video_path: str, output_mp3_path: str) -> bool:
+    """Extracts lightweight 16kHz mono MP3 (48 kbps) for cloud transcription APIs."""
+    ensure_ffmpeg_on_path()
+    ffmpeg_cmd = shutil.which("ffmpeg")
+    if not ffmpeg_cmd:
+        return False
+
+    cmd = [
+        ffmpeg_cmd, "-y",
+        "-i", video_path,
+        "-vn",
+        "-acodec", "libmp3lame",
+        "-ar", "16000",
+        "-ac", "1",
+        "-b:a", "48k",
+        output_mp3_path
+    ]
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        return res.returncode == 0 and os.path.exists(output_mp3_path) and os.path.getsize(output_mp3_path) > 0
+    except Exception:
+        return False
+
+
+class BaseTranscriptionProvider:
+    """Abstract interface for speech-to-text transcription providers."""
+
+    name: str = "base"
+
+    def is_available(self) -> bool:
+        return False
+
+    def transcribe_video(self, file_path: str) -> Dict[str, Any]:
+        raise NotImplementedError
+
+
+class GroqWhisperProvider(BaseTranscriptionProvider):
+    """
+    Zero-local-RAM transcription using Groq's OpenAI-compatible Whisper API.
+    Free tier requires no credit card and supports word-level timestamps.
+    """
+
+    name = "groq"
+
+    def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
+        self.api_key = (api_key if api_key is not None else os.getenv("GROQ_API_KEY", "")).strip()
+        self.model = (model or os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")).strip()
+
+    def is_available(self) -> bool:
+        return bool(self.api_key)
+
+    def transcribe_video(self, file_path: str) -> Dict[str, Any]:
+        if not self.is_available():
+            raise TranscriptionUnavailableError("GROQ_API_KEY is not configured.")
+
+        import httpx
+
+        # Prefer compact 16kHz mono MP3 to stay well under Groq's 25 MB limit; fall back to WAV if needed.
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
+            temp_audio_path = tmp_mp3.name
+        mime_type = "audio/mpeg"
+
+        try:
+            if not extract_compressed_audio_ffmpeg(file_path, temp_audio_path):
+                # Fallback to WAV if libmp3lame is unavailable in FFmpeg build
+                try:
+                    os.remove(temp_audio_path)
+                except OSError:
+                    pass
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_wav:
+                    temp_audio_path = tmp_wav.name
+                mime_type = "audio/wav"
+                if not extract_audio_ffmpeg(file_path, temp_audio_path) or os.path.getsize(temp_audio_path) == 0:
+                    raise RuntimeError(f"FFmpeg failed to extract audio from '{os.path.basename(file_path)}'.")
+
+            audio_size = os.path.getsize(temp_audio_path)
+            if audio_size > GROQ_MAX_FILE_BYTES:
+                raise RuntimeError(
+                    f"Extracted audio ({audio_size / (1024 * 1024):.1f} MB) exceeds Groq free-tier 25 MB per-request limit."
+                )
+
+            headers = {"Authorization": f"Bearer {self.api_key}"}
+            data = [
+                ("model", self.model),
+                ("response_format", "verbose_json"),
+                ("timestamp_granularities[]", "word"),
+                ("timestamp_granularities[]", "segment"),
+            ]
+
+            with open(temp_audio_path, "rb") as audio_file:
+                files = {"file": (os.path.basename(temp_audio_path), audio_file, mime_type)}
+                with httpx.Client(timeout=120.0) as client:
+                    response = client.post(GROQ_API_URL, headers=headers, data=data, files=files)
+
+            if response.status_code == 401:
+                raise TranscriptionUnavailableError("Groq transcription authentication failed (invalid GROQ_API_KEY).")
+            if response.status_code == 429:
+                raise RuntimeError("Groq transcription rate limit reached. Please retry shortly.")
+            if response.status_code >= 400:
+                raise RuntimeError(f"Groq transcription API error ({response.status_code}): {response.text[:300]}")
+
+            payload = response.json()
+            raw_segments = payload.get("segments") or []
+            top_words = payload.get("words") or []
+            full_text = (payload.get("text") or "").strip()
+
+            # Groq/OpenAI verbose_json may return words at top-level rather than nested inside segments.
+            if top_words and raw_segments and not any(seg.get("words") for seg in raw_segments):
+                for seg in raw_segments:
+                    s_start = float(seg.get("start", 0.0))
+                    s_end = float(seg.get("end", s_start + 1.0))
+                    seg["words"] = [
+                        w for w in top_words
+                        if s_start - 0.05 <= float(w.get("start", 0.0)) <= s_end + 0.05
+                    ]
+            elif top_words and not raw_segments:
+                raw_segments = [{
+                    "id": 0,
+                    "start": float(top_words[0].get("start", 0.0)),
+                    "end": float(top_words[-1].get("end", 1.0)),
+                    "text": full_text,
+                    "words": top_words,
+                }]
+
+            if not full_text and not raw_segments:
+                raise RuntimeError("Transcription provider returned an empty transcript.")
+
+            return _format_transcript_result(
+                raw_segments,
+                full_text,
+                f"Groq-{self.model}",
+                is_fallback=False,
+            )
+        finally:
+            if os.path.exists(temp_audio_path):
+                try:
+                    os.remove(temp_audio_path)
+                except OSError:
+                    pass
+
+
+class FasterWhisperProvider(BaseTranscriptionProvider):
+    """Lightweight CTranslate2 local Whisper provider (no PyTorch required)."""
+
+    name = "faster_whisper"
+
+    def is_available(self) -> bool:
+        return importlib.util.find_spec("faster_whisper") is not None
+
+    def transcribe_video(self, file_path: str) -> Dict[str, Any]:
+        if not self.is_available():
+            raise TranscriptionUnavailableError("faster-whisper is not installed.")
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_audio:
+            temp_wav_path = tmp_audio.name
+
+        try:
+            if not extract_audio_ffmpeg(file_path, temp_wav_path) or os.path.getsize(temp_wav_path) == 0:
+                raise RuntimeError(f"FFmpeg failed to extract audio from '{os.path.basename(file_path)}'.")
+
+            from faster_whisper import WhisperModel
+
+            model_name = os.getenv("WHISPER_MODEL", "tiny").strip().lower()
+            cache_key = f"faster_{model_name}_cpu"
+            if cache_key in _LOADED_WHISPER_CACHE:
+                model = _LOADED_WHISPER_CACHE[cache_key]
+            else:
+                model = WhisperModel(model_name, device="cpu", compute_type="int8")
+                _LOADED_WHISPER_CACHE[cache_key] = model
+
+            segments_iter, _info = model.transcribe(temp_wav_path, word_timestamps=True, beam_size=1)
+            raw_segments: List[Dict[str, Any]] = []
+            text_parts: List[str] = []
+            for idx, seg in enumerate(segments_iter):
+                seg_text = (seg.text or "").strip()
+                if seg_text:
+                    text_parts.append(seg_text)
+                words = [
+                    {"word": w.word, "start": w.start, "end": w.end}
+                    for w in (seg.words or [])
+                ]
+                raw_segments.append({
+                    "id": idx,
+                    "start": seg.start,
+                    "end": seg.end,
+                    "text": seg_text,
+                    "words": words,
+                })
+
+            full_text = " ".join(text_parts).strip()
+            if not full_text and not raw_segments:
+                raise RuntimeError("faster-whisper returned an empty transcript.")
+
+            return _format_transcript_result(
+                raw_segments,
+                full_text,
+                f"FasterWhisper-{model_name.capitalize()} (CPU-INT8)",
+                is_fallback=False,
+            )
+        finally:
+            if os.path.exists(temp_wav_path):
+                try:
+                    os.remove(temp_wav_path)
+                except OSError:
+                    pass
+
+
+class LocalWhisperProvider(BaseTranscriptionProvider):
+    """Local OpenAI Whisper + PyTorch provider (suitable for local dev or GPU workers)."""
+
+    name = "local_whisper"
+
+    def is_available(self) -> bool:
+        return (
+            importlib.util.find_spec("whisper") is not None
+            and importlib.util.find_spec("torch") is not None
+        )
+
+    def transcribe_video(self, file_path: str) -> Dict[str, Any]:
+        if not self.is_available():
+            raise TranscriptionUnavailableError("Local openai-whisper / PyTorch is not installed.")
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_audio:
+            temp_wav_path = tmp_audio.name
+
+        try:
+            extract_ok = extract_audio_ffmpeg(file_path, temp_wav_path)
+            if not extract_ok or not os.path.exists(temp_wav_path) or os.path.getsize(temp_wav_path) == 0:
+                raise RuntimeError(f"FFmpeg failed to extract audio from '{os.path.basename(file_path)}'.")
+
+            import torch
+            import whisper
+
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            whisper_cache = os.path.join(os.path.expanduser("~"), ".cache", "whisper")
+            small_cached = os.path.exists(os.path.join(whisper_cache, "small.pt")) and os.path.getsize(os.path.join(whisper_cache, "small.pt")) > 400 * 1024 * 1024
+            tiny_cached = os.path.exists(os.path.join(whisper_cache, "tiny.pt")) and os.path.getsize(os.path.join(whisper_cache, "tiny.pt")) > 30 * 1024 * 1024
+
+            requested_model = os.getenv("WHISPER_MODEL", "").strip().lower()
+            if requested_model in ["small", "tiny", "base", "medium"]:
+                preferred_models = [requested_model]
+            elif device == "cpu":
+                preferred_models = ["tiny", "base", "small"] if tiny_cached else ["tiny", "base"]
+            elif small_cached:
+                preferred_models = ["small", "tiny", "base"]
+            elif tiny_cached:
+                preferred_models = ["tiny", "small", "base"]
+            else:
+                preferred_models = ["tiny", "base", "small"]
+
+            model = None
+            model_name = preferred_models[0]
+
+            for candidate_name in preferred_models:
+                cache_key = f"{candidate_name}_{device}"
+                if cache_key in _LOADED_WHISPER_CACHE:
+                    model = _LOADED_WHISPER_CACHE[cache_key]
+                    model_name = candidate_name
+                    break
+                try:
+                    model = whisper.load_model(candidate_name, device=device)
+                    _LOADED_WHISPER_CACHE[cache_key] = model
+                    model_name = candidate_name
+                    break
+                except Exception:
+                    continue
+
+            if model is None:
+                raise RuntimeError(
+                    "Failed to load any local Whisper model (tried: small, tiny, base). "
+                    "Ensure internet access to download model weights."
+                )
+
+            result = model.transcribe(
+                temp_wav_path,
+                word_timestamps=True,
+                fp16=(device == "cuda"),
+                condition_on_previous_text=False,
+                temperature=0.0,
+                best_of=1,
+                beam_size=1
+            )
+            raw_segments = result.get("segments", [])
+            full_text = result.get("text", "").strip()
+            if not full_text and not raw_segments:
+                raise RuntimeError("Local Whisper returned an empty transcript.")
+
+            engine_name = f"Whisper-{model_name.capitalize()} ({device.upper()})"
+            return _format_transcript_result(
+                raw_segments,
+                full_text,
+                engine_name,
+                is_fallback=False
+            )
+        finally:
+            if os.path.exists(temp_wav_path):
+                try:
+                    os.remove(temp_wav_path)
+                except OSError:
+                    pass
+
+
+def get_transcription_provider(preferred: Optional[str] = None) -> BaseTranscriptionProvider:
+    """Selects the active transcription provider based on TRANSCRIPTION_PROVIDER or auto-detection."""
+    mode = (preferred or os.getenv("TRANSCRIPTION_PROVIDER", "auto")).strip().lower()
+    providers: Dict[str, BaseTranscriptionProvider] = {
+        "groq": GroqWhisperProvider(),
+        "faster_whisper": FasterWhisperProvider(),
+        "local_whisper": LocalWhisperProvider(),
+    }
+
+    if mode != "auto":
+        provider = providers.get(mode)
+        if not provider:
+            raise TranscriptionUnavailableError(f"Unknown TRANSCRIPTION_PROVIDER '{mode}'.")
+        if not provider.is_available():
+            raise TranscriptionUnavailableError(
+                f"Configured transcription provider '{mode}' is not available in this environment."
+            )
+        return provider
+
+    for key in ("groq", "faster_whisper", "local_whisper"):
+        if providers[key].is_available():
+            return providers[key]
+
+    raise TranscriptionUnavailableError(
+        "No transcription provider is configured or installed. "
+        "Set GROQ_API_KEY for zero-RAM cloud transcription (free tier, no credit card) "
+        "or install faster-whisper / openai-whisper for local inference."
+    )
+
+
 def load_colab_pipeline_transcript() -> Dict[str, Any]:
     """Loads the pre-aligned transcript dataset from the Colab pipeline for reference."""
     if os.path.exists(WORD_TIMESTAMPS_PATH):
         with open(WORD_TIMESTAMPS_PATH, "r", encoding="utf-8") as f:
             return json.load(f)
-            
+
     return {
         "text": "Your whole life changes the minute you decide that there is nothing in your way.",
         "segments": [
@@ -116,44 +479,43 @@ def compute_waveform_from_words(
     """Computes a 60-bar audio waveform based on speech activity over time."""
     if duration <= 0 or not words:
         return [20 + (i % 7) * 4 for i in range(num_bars)]
-        
+
     bucket_size = duration / num_bars
     bars = [0.0] * num_bars
-    
+
     for w in words:
         st = float(w.get("start", 0.0))
         en = float(w.get("end", st + 0.1))
-        
+
         start_idx = min(num_bars - 1, max(0, int(st / bucket_size)))
         end_idx = min(num_bars - 1, max(0, int(en / bucket_size)))
-        
+
         word_str = w.get("word", "")
         weight = 1.0 + min(len(word_str) * 0.1, 1.2)
-        
+
         for idx in range(start_idx, end_idx + 1):
             bars[idx] += weight
-            
+
     max_val = max(bars) if max(bars) > 0 else 1.0
     normalized = []
     for b in bars:
         ratio = b / max_val
         val = int(18 + ratio * 77)
         normalized.append(min(98, max(14, val)))
-        
+
     return normalized
 
 
 def transcribe_video(file_path: str, allow_reference_fallback: bool = False) -> Dict[str, Any]:
     """
     Main transcription entry point.
-    Extracts audio via FFmpeg and executes real Whisper inference.
-    
+    Extracts audio via FFmpeg and executes real speech-to-text via the active provider.
+
     CRITICAL: Never substitutes old reference JSON files for real video uploads
     unless explicitly requested (allow_reference_fallback=True).
     """
     ensure_ffmpeg_on_path()
-    whisper_available, whisper_lib = is_whisper_available()
-    
+
     if not os.path.exists(file_path):
         if allow_reference_fallback:
             data = load_colab_pipeline_transcript()
@@ -171,106 +533,20 @@ def transcribe_video(file_path: str, allow_reference_fallback: bool = False) -> 
             "Please ensure FFmpeg is installed and added to PATH to extract audio for transcription."
         )
 
-    if not whisper_available:
+    try:
+        provider = get_transcription_provider()
+    except TranscriptionUnavailableError:
         if allow_reference_fallback:
             data = load_colab_pipeline_transcript()
             return _format_transcript_result(
                 data.get("segments", []),
                 data.get("text", ""),
-                "Colab-Reference-Fixture (Whisper Uninstalled)",
+                "Colab-Reference-Fixture (Provider Unavailable)",
                 is_fallback=True
             )
-        raise RuntimeError(
-            "OpenAI Whisper is not installed on this system. "
-            "Install it via: pip install openai-whisper"
-        )
+        raise
 
-    # 1. Extract 16kHz PCM WAV audio
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_audio:
-        temp_wav_path = tmp_audio.name
-
-    try:
-        extract_ok = extract_audio_ffmpeg(file_path, temp_wav_path)
-        if not extract_ok or not os.path.exists(temp_wav_path) or os.path.getsize(temp_wav_path) == 0:
-            raise RuntimeError(f"FFmpeg failed to extract audio from '{os.path.basename(file_path)}'.")
-
-        # 2. Perform real Whisper inference
-        import torch
-        import whisper
-
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        
-        # Check cached models on disk
-        whisper_cache = os.path.join(os.path.expanduser("~"), ".cache", "whisper")
-        small_cached = os.path.exists(os.path.join(whisper_cache, "small.pt")) and os.path.getsize(os.path.join(whisper_cache, "small.pt")) > 400 * 1024 * 1024
-        tiny_cached = os.path.exists(os.path.join(whisper_cache, "tiny.pt")) and os.path.getsize(os.path.join(whisper_cache, "tiny.pt")) > 30 * 1024 * 1024
-
-        requested_model = os.getenv("WHISPER_MODEL", "").strip().lower()
-        if requested_model in ["small", "tiny", "base", "medium"]:
-            preferred_models = [requested_model]
-        elif device == "cpu":
-            # On CPU, prioritize lightweight, cached models for real-time responsiveness
-            if tiny_cached:
-                preferred_models = ["tiny", "base", "small"]
-            else:
-                preferred_models = ["tiny", "base"]
-        elif small_cached:
-            preferred_models = ["small", "tiny", "base"]
-        elif tiny_cached:
-            preferred_models = ["tiny", "small", "base"]
-        else:
-            preferred_models = ["tiny", "base", "small"]
-        
-        model = None
-        model_name = preferred_models[0]
-        
-        for candidate_name in preferred_models:
-            cache_key = f"{candidate_name}_{device}"
-            if cache_key in _LOADED_WHISPER_CACHE:
-                model = _LOADED_WHISPER_CACHE[cache_key]
-                model_name = candidate_name
-                break
-            try:
-                model = whisper.load_model(candidate_name, device=device)
-                _LOADED_WHISPER_CACHE[cache_key] = model
-                model_name = candidate_name
-                break
-            except Exception:
-                continue
-
-        if model is None:
-            raise RuntimeError(
-                "Failed to load any local Whisper model (tried: small, tiny, base). "
-                "Ensure internet access to download model weights or install via: pip install openai-whisper"
-            )
-
-        # Transcribe audio track with word-level timestamps (optimized for CPU/GPU velocity)
-        result = model.transcribe(
-            temp_wav_path,
-            word_timestamps=True,
-            fp16=(device == "cuda"),
-            condition_on_previous_text=False,
-            temperature=0.0,
-            best_of=1,
-            beam_size=1
-        )
-        raw_segments = result.get("segments", [])
-        full_text = result.get("text", "").strip()
-        engine_name = f"Whisper-{model_name.capitalize()} ({device.upper()})"
-
-        return _format_transcript_result(
-            raw_segments,
-            full_text,
-            engine_name,
-            is_fallback=False
-        )
-
-    finally:
-        if os.path.exists(temp_wav_path):
-            try:
-                os.remove(temp_wav_path)
-            except OSError:
-                pass
+    return provider.transcribe_video(file_path)
 
 
 def _format_transcript_result(
@@ -279,16 +555,16 @@ def _format_transcript_result(
     engine_name: str,
     is_fallback: bool
 ) -> Dict[str, Any]:
-    """Helper to convert raw Whisper segments into FRAMORA caption models."""
+    """Helper to convert raw segments/words into FRAMORA caption models."""
     formatted_segments = []
     all_words: List[Dict[str, Any]] = []
-    
+
     for seg in raw_segments:
         seg_id = f"cap-{seg.get('id', len(formatted_segments))}"
         seg_start = round(float(seg.get("start", 0.0)), 2)
         seg_end = round(float(seg.get("end", seg_start + 1.0)), 2)
         seg_text = seg.get("text", "").strip()
-        
+
         words_list = []
         for w in seg.get("words", []):
             word_str = w.get("word", "").strip()
@@ -296,9 +572,9 @@ def _format_transcript_result(
                 continue
             w_start = round(float(w.get("start", seg_start)), 2)
             w_end = round(float(w.get("end", w_start + 0.2)), 2)
-            
+
             emphasis = len(word_str) > 7 or word_str.isupper() or word_str.startswith(("!", "?", "$"))
-            
+
             word_dict = {
                 "word": word_str,
                 "start": w_start,
@@ -307,7 +583,7 @@ def _format_transcript_result(
             }
             words_list.append(word_dict)
             all_words.append(word_dict)
-            
+
         formatted_segments.append({
             "id": seg_id,
             "start": seg_start,
@@ -316,10 +592,10 @@ def _format_transcript_result(
             "speaker": "Speaker 1",
             "words": words_list
         })
-        
+
     total_duration = formatted_segments[-1]["end"] if formatted_segments else 20.0
     waveform = compute_waveform_from_words(all_words, total_duration)
-    
+
     return {
         "engine": engine_name,
         "is_fallback": is_fallback,

@@ -144,6 +144,20 @@ celery_app.conf.update(
     }
 )
 
+def _mask_broker_url(url: str) -> str:
+    if not url or "://" not in url:
+        return url
+    from urllib.parse import urlsplit, urlunsplit
+    parts = urlsplit(url)
+    if parts.password:
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+        user = f"{parts.username}:" if parts.username else ""
+        netloc = f"{user}***@{host}{port}"
+        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    return url
+
+
 def get_worker_health() -> dict:
     """Returns worker connectivity, broker status, and queue telemetry."""
     redis_live = is_redis_available(REDIS_URL) if not EAGER_MODE else False
@@ -158,7 +172,7 @@ def get_worker_health() -> dict:
 
     return {
         "status": "healthy" if (redis_live or EAGER_MODE) else "degraded",
-        "broker_url": "memory://" if EAGER_MODE else REDIS_URL,
+        "broker_url": "memory://" if EAGER_MODE else _mask_broker_url(REDIS_URL),
         "redis_connected": redis_live,
         "eager_mode": EAGER_MODE,
         "active_workers": active_workers,

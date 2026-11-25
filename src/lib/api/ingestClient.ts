@@ -262,6 +262,8 @@ export class IngestPipelineController {
 			};
 
 			this.xhr.open('POST', `${API_BASE_URL}/api/ingest/upload`);
+			const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+			if (token) this.xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 			this.xhr.send(formData);
 		});
 	}
@@ -281,7 +283,10 @@ export class IngestPipelineController {
 				}
 
 				try {
-					const res = await fetch(`${API_BASE_URL}/api/ingest/jobs/${jobId}`);
+					const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+					const headers: Record<string, string> = {};
+					if (token) headers['Authorization'] = `Bearer ${token}`;
+					const res = await fetch(`${API_BASE_URL}/api/ingest/jobs/${jobId}`, { headers });
 					if (!res.ok) {
 						clearInterval(this.pollTimer!);
 						callbacks.onError(`Failed to poll job status (HTTP ${res.status}).`);

@@ -54,7 +54,9 @@ export async function submitRenderJob(req: RenderJobRequest): Promise<ExportJobI
  */
 export async function fetchRenderJobStatus(jobId: string): Promise<ExportJobItem | null> {
 	try {
-		const res = await fetch(`${API_BASE_URL}/api/render/jobs/${encodeURIComponent(jobId)}`);
+		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+		const res = await fetch(`${API_BASE_URL}/api/render/jobs/${encodeURIComponent(jobId)}`, { headers });
 		if (res.ok) {
 			const data = await res.json();
 			return mapBackendJobToItem(data);
@@ -70,8 +72,11 @@ export async function fetchRenderJobStatus(jobId: string): Promise<ExportJobItem
  */
 export async function cancelRenderJob(jobId: string): Promise<boolean> {
 	try {
+		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 		const res = await fetch(`${API_BASE_URL}/api/render/jobs/${encodeURIComponent(jobId)}/cancel`, {
-			method: 'POST'
+			method: 'POST',
+			headers
 		});
 		return res.ok;
 	} catch {
@@ -84,8 +89,11 @@ export async function cancelRenderJob(jobId: string): Promise<boolean> {
  */
 export async function retryRenderJob(jobId: string): Promise<ExportJobItem | null> {
 	try {
+		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 		const res = await fetch(`${API_BASE_URL}/api/render/jobs/${encodeURIComponent(jobId)}/retry`, {
-			method: 'POST'
+			method: 'POST',
+			headers
 		});
 		if (res.ok) {
 			const data = await res.json();

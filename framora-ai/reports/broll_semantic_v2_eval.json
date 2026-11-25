@@ -1,0 +1,120 @@
+{
+  "research_tvsum_summe": {
+    "manifest": {
+      "dataset_name": "FRAMORA Hardened Semantic B-Roll Benchmark (No Title-Token Shortcuts)",
+      "licence": "TVSum: YouTube CC-BY 3.0; SumMe: ETH Zurich Non-Commercial Research Only",
+      "splits": {
+        "train": {
+          "samples": 203,
+          "source_videos": 19
+        },
+        "val": {
+          "samples": 49,
+          "source_videos": 5
+        },
+        "test": {
+          "samples": 50,
+          "source_videos": 5
+        }
+      },
+      "source_video_leakage_verified": true,
+      "metadata": {
+        "include_summe": true,
+        "split_key": "source_video_id",
+        "uses_category_labels": false,
+        "positive_shared_distinctive_tokens_max": 0,
+        "label_provenance": "weak_visual_cosine",
+        "human_reviewed_records_count": 0
+      }
+    },
+    "best_val_roc_auc": 0.7556,
+    "test_comparison": {
+      "lexical_only": {
+        "roc_auc": 0.3,
+        "mrr": 0.6444,
+        "recall_at_1": 0.3667,
+        "recall_at_3": 0.6,
+        "recall_at_5": 0.6,
+        "ndcg_at_3": 0.6,
+        "ndcg_at_5": 0.6
+      },
+      "visual_embedding_only": {
+        "roc_auc": 1.0,
+        "mrr": 1.0,
+        "recall_at_1": 0.6333,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "ndcg_at_3": 1.0,
+        "ndcg_at_5": 1.0
+      },
+      "learned_broll_ranker": {
+        "roc_auc": 0.6775,
+        "mrr": 0.8222,
+        "recall_at_1": 0.4333,
+        "recall_at_3": 0.6,
+        "recall_at_5": 0.6,
+        "ndcg_at_3": 0.6469,
+        "ndcg_at_5": 0.6469
+      }
+    }
+  },
+  "commercial_ccby_tvsum_only": {
+    "manifest": {
+      "dataset_name": "FRAMORA Hardened Semantic B-Roll Benchmark (No Title-Token Shortcuts)",
+      "licence": "TVSum Only: YouTube CC-BY 3.0 (SumMe excluded for commercial-compatible subset)",
+      "splits": {
+        "train": {
+          "samples": 118,
+          "source_videos": 11
+        },
+        "val": {
+          "samples": 29,
+          "source_videos": 3
+        },
+        "test": {
+          "samples": 50,
+          "source_videos": 5
+        }
+      },
+      "source_video_leakage_verified": true,
+      "metadata": {
+        "include_summe": false,
+        "split_key": "source_video_id",
+        "uses_category_labels": false,
+        "positive_shared_distinctive_tokens_max": 0,
+        "label_provenance": "weak_visual_cosine",
+        "human_reviewed_records_count": 0
+      }
+    },
+    "best_val_roc_auc": 0.9417,
+    "test_comparison": {
+      "lexical_only": {
+        "roc_auc": 0.3,
+        "mrr": 0.6444,
+        "recall_at_1": 0.3667,
+        "recall_at_3": 0.6,
+        "recall_at_5": 0.6,
+        "ndcg_at_3": 0.6,
+        "ndcg_at_5": 0.6
+      },
+      "visual_embedding_only": {
+        "roc_auc": 1.0,
+        "mrr": 1.0,
+        "recall_at_1": 0.6333,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "ndcg_at_3": 1.0,
+        "ndcg_at_5": 1.0
+      },
+      "learned_broll_ranker": {
+        "roc_auc": 0.695,
+        "mrr": 0.6222,
+        "recall_at_1": 0.1333,
+        "recall_at_3": 0.6667,
+        "recall_at_5": 0.6667,
+        "ndcg_at_3": 0.5587,
+        "ndcg_at_5": 0.5587
+      }
+    }
+  }
+}

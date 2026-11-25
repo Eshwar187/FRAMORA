@@ -1,0 +1,26 @@
+{
+  "model_name": "highlightnet",
+  "version": "2.0.0",
+  "architecture": "HighlightNet32dWithMask",
+  "training_type": "from_scratch",
+  "seed": 42,
+  "base_input_dim": 16,
+  "input_dim": 32,
+  "uses_availability_masks": true,
+  "feature_schema_version": "2.0",
+  "hidden_dim": 32,
+  "num_layers": 1,
+  "dropout": 0.3,
+  "seq_len": 32,
+  "batch_size": 32,
+  "epochs": 30,
+  "learning_rate": 0.001,
+  "weight_decay": 0.001,
+  "use_amp": true,
+  "split_ratios": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "checkpoint_dir": "framora-ai/checkpoints/highlightnet_v1"
+}

@@ -1,0 +1,77 @@
+{
+  "dataset_name": "TVSum (50 videos) + SumMe (25 videos) Real-Media Benchmark",
+  "licence": "TVSum: YouTube CC-BY 3.0 / academic annotations; SumMe: ETH Zurich non-commercial research",
+  "splits": {
+    "train": {
+      "samples": 1218,
+      "source_videos": 45
+    },
+    "val": {
+      "samples": 271,
+      "source_videos": 13
+    },
+    "test": {
+      "samples": 398,
+      "source_videos": 17
+    }
+  },
+  "source_video_leakage_verified": true,
+  "metadata": {
+    "seq_len": 32,
+    "input_dim": 16,
+    "stride": 16,
+    "observed_feature_indices": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      15
+    ],
+    "unavailable_feature_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      14
+    ],
+    "feature_names": [
+      "audio_rms",
+      "audio_energy_change",
+      "silence_ratio",
+      "speech_activity",
+      "speech_rate",
+      "word_count",
+      "pause_duration",
+      "transcript_info_density",
+      "scene_change_score",
+      "motion_intensity",
+      "shot_duration",
+      "visual_change",
+      "segment_position",
+      "opening_closing_indicator",
+      "audio_quality",
+      "temporal_context"
+    ],
+    "per_dataset_counts": {
+      "tvsum": {
+        "source_videos": 50,
+        "windows": 1443
+      },
+      "summe": {
+        "source_videos": 25,
+        "windows": 444
+      }
+    },
+    "class_balance": {
+      "train_pos_rate": 0.2841,
+      "val_pos_rate": 0.262,
+      "test_pos_rate": 0.2814
+    }
+  }
+}

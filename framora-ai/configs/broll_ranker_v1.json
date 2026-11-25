@@ -1,0 +1,22 @@
+{
+  "model_name": "broll_ranker",
+  "version": "1.0.0",
+  "architecture": "DualTowerBilinearRanker",
+  "training_type": "from_scratch",
+  "seed": 42,
+  "dialogue_dim": 12,
+  "broll_dim": 12,
+  "hidden_dim": 64,
+  "dropout": 0.15,
+  "batch_size": 64,
+  "epochs": 30,
+  "learning_rate": 0.0015,
+  "weight_decay": 0.0001,
+  "use_amp": true,
+  "split_ratios": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "checkpoint_dir": "framora-ai/checkpoints/broll_ranker_v1"
+}

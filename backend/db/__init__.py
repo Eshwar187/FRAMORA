@@ -22,7 +22,10 @@ from .models import (
     TimelineOperation,
     TimelineMutationLog,
     UploadSession,
-    RenderJob
+    RenderJob,
+    BlindHighlightPair,
+    BlindHighlightReview,
+    BRollHumanReview,
 )
 from .schemas import (
     RationalFrameRate,
