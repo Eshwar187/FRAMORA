@@ -5,7 +5,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from sqlalchemy import select, and_, desc, or_, asc, func
 from sqlalchemy.orm import Session
 
