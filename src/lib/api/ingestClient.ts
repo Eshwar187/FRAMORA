@@ -8,6 +8,7 @@ import type {
 import type { VideoClip, CaptionSegment, HighlightClip } from '$lib/types/editor';
 import { extractRealAudioWaveform } from '$lib/utils/audioWaveform';
 import { API_BASE_URL } from '$lib/config/api';
+import { auth } from '$lib/stores/authStore.svelte';
 
 export { API_BASE_URL };
 
@@ -199,11 +200,24 @@ export class IngestPipelineController {
 	}
 
 	/**
-	 * Real Backend Pipeline: Stream to FastAPI and poll stages
+	 * Real Backend Pipeline: Stream to FastAPI and poll stages.
+	 * Token is obtained from the auth store (which refreshes via HttpOnly cookie if needed),
+	 * NOT from localStorage — the login flow never writes to localStorage.
 	 */
-	private runServerPipeline(file: File, callbacks: IngestCallbacks): Promise<void> {
+	private async runServerPipeline(file: File, callbacks: IngestCallbacks): Promise<void> {
+		const timestamp = () => new Date().toTimeString().split(' ')[0];
+
+		// Fetch a valid access token BEFORE opening the XHR (async, with auto-refresh).
+		// Falls back to null (unauthenticated) only if the refresh cookie is also gone — in
+		// that case the backend will return 401 and the user is prompted to sign in again.
+		const token = await auth.getValidAccessToken().catch(() => null);
+
+		if (!token) {
+			callbacks.onError('Session expired. Please sign in again to upload.');
+			return;
+		}
+
 		return new Promise((resolve) => {
-			const timestamp = () => new Date().toTimeString().split(' ')[0];
 			const formData = new FormData();
 			formData.append('file', file);
 
@@ -235,6 +249,11 @@ export class IngestPipelineController {
 						callbacks.onError('Failed to parse server upload response.');
 						resolve();
 					}
+				} else if (this.xhr!.status === 401) {
+					// Token was valid when we checked but the server rejected it —
+					// most likely a race where it expired between fetch and XHR send.
+					callbacks.onError('Session expired during upload. Please sign in again.');
+					resolve();
 				} else {
 					let errorMsg = `Server returned status ${this.xhr!.status}`;
 					try {
@@ -262,8 +281,7 @@ export class IngestPipelineController {
 			};
 
 			this.xhr.open('POST', `${API_BASE_URL}/api/ingest/upload`);
-			const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
-			if (token) this.xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+			this.xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 			this.xhr.send(formData);
 		});
 	}
@@ -283,7 +301,8 @@ export class IngestPipelineController {
 				}
 
 				try {
-					const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+					// Use auth store for automatic token refresh, same as timelineClient.ts
+					const token = await auth.getValidAccessToken().catch(() => null);
 					const headers: Record<string, string> = {};
 					if (token) headers['Authorization'] = `Bearer ${token}`;
 					const res = await fetch(`${API_BASE_URL}/api/ingest/jobs/${jobId}`, { headers });
@@ -488,8 +507,12 @@ export class IngestPipelineController {
 
 		if (this.currentJobId) {
 			try {
+				const token = await auth.getValidAccessToken().catch(() => null);
+				const headers: Record<string, string> = {};
+				if (token) headers['Authorization'] = `Bearer ${token}`;
 				await fetch(`${API_BASE_URL}/api/ingest/jobs/${this.currentJobId}/cancel`, {
-					method: 'POST'
+					method: 'POST',
+					headers
 				});
 			} catch {
 				// Ignore errors on best-effort cancel

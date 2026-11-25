@@ -6,13 +6,14 @@ import type {
 } from '$lib/types/export';
 
 import { API_BASE_URL } from '$lib/config/api';
+import { auth } from '$lib/stores/authStore.svelte';
 
 /**
  * Submit a video render job to the backend
  */
 export async function submitRenderJob(req: RenderJobRequest): Promise<ExportJobItem> {
 	try {
-		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const token = await auth.getValidAccessToken().catch(() => null);
 		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
 		if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -54,7 +55,7 @@ export async function submitRenderJob(req: RenderJobRequest): Promise<ExportJobI
  */
 export async function fetchRenderJobStatus(jobId: string): Promise<ExportJobItem | null> {
 	try {
-		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const token = await auth.getValidAccessToken().catch(() => null);
 		const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 		const res = await fetch(`${API_BASE_URL}/api/render/jobs/${encodeURIComponent(jobId)}`, { headers });
 		if (res.ok) {
@@ -72,7 +73,7 @@ export async function fetchRenderJobStatus(jobId: string): Promise<ExportJobItem
  */
 export async function cancelRenderJob(jobId: string): Promise<boolean> {
 	try {
-		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const token = await auth.getValidAccessToken().catch(() => null);
 		const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 		const res = await fetch(`${API_BASE_URL}/api/render/jobs/${encodeURIComponent(jobId)}/cancel`, {
 			method: 'POST',
@@ -89,7 +90,7 @@ export async function cancelRenderJob(jobId: string): Promise<boolean> {
  */
 export async function retryRenderJob(jobId: string): Promise<ExportJobItem | null> {
 	try {
-		const token = typeof window !== 'undefined' ? localStorage.getItem('framora_access_token') : null;
+		const token = await auth.getValidAccessToken().catch(() => null);
 		const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 		const res = await fetch(`${API_BASE_URL}/api/render/jobs/${encodeURIComponent(jobId)}/retry`, {
 			method: 'POST',
