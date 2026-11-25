@@ -7,10 +7,14 @@ and supports text-to-scene semantic similarity search.
 import os
 import math
 import hashlib
+import importlib.util
 from typing import List, Dict, Any, Optional, Tuple
 from PIL import Image
 import numpy as np
-import torch
+
+
+class VisualAnalysisUnavailableError(RuntimeError):
+    """Raised when visual analysis requires PyTorch but it is not installed."""
 
 
 class VisualAnalyzer:
@@ -24,15 +28,32 @@ class VisualAnalyzer:
         self.open_clip_available = False
         self._clip_model = None
         self._clip_preprocess = None
+        self._torch = None
         self._check_open_clip()
+
+    @property
+    def torch_available(self) -> bool:
+        """Checks if PyTorch is installed without importing it into memory."""
+        if self._torch is not None:
+            return True
+        return importlib.util.find_spec("torch") is not None
+
+    def _get_torch(self):
+        """Lazily imports PyTorch on demand or raises a controlled unavailable error."""
+        if self._torch is not None:
+            return self._torch
+        try:
+            import torch
+            self._torch = torch
+            return torch
+        except ImportError as exc:
+            raise VisualAnalysisUnavailableError(
+                "Visual analysis feature unavailable: PyTorch is not installed in this environment."
+            ) from exc
 
     def _check_open_clip(self):
         """Attempts to dynamically load OpenCLIP if installed."""
-        try:
-            import open_clip
-            self.open_clip_available = True
-        except ImportError:
-            self.open_clip_available = False
+        self.open_clip_available = importlib.util.find_spec("open_clip") is not None
 
     def get_capabilities_status(self) -> List[Dict[str, Any]]:
         """Honestly reports which visual AI models are active vs unavailable."""
@@ -46,7 +67,7 @@ class VisualAnalyzer:
             },
             {
                 "name": "Perceptual Spatial & Color Feature Extractor",
-                "status": "active",
+                "status": "active" if self.torch_available else "unavailable",
                 "provider": "pytorch_perceptual_extractor",
                 "description": "512-dimensional multi-scale spatial histogram and color moment vector.",
                 "is_optional": False
@@ -98,6 +119,7 @@ class VisualAnalyzer:
                 else:
                     all_feats = all_feats[:512]
 
+                torch = self._get_torch()
                 tensor = torch.tensor(all_feats, dtype=torch.float32)
                 norm = torch.norm(tensor, p=2)
                 if norm > 1e-6:
@@ -105,6 +127,8 @@ class VisualAnalyzer:
 
                 return [round(float(x), 6) for x in tensor.tolist()]
 
+        except VisualAnalysisUnavailableError:
+            raise
         except Exception:
             return self._fallback_embedding(image_path)
 
@@ -155,6 +179,7 @@ class VisualAnalyzer:
                 val = (((h >> (i * 4)) & 0xFF) / 255.0) - 0.5
                 vec[idx] += float(val)
 
+        torch = self._get_torch()
         tensor = torch.tensor(vec, dtype=torch.float32)
         norm = torch.norm(tensor, p=2)
         if norm > 1e-6:
@@ -168,6 +193,7 @@ class VisualAnalyzer:
         """Calculates cosine similarity between two 512-dim normalized vectors."""
         if len(vec_a) != len(vec_b) or not vec_a:
             return 0.0
+        torch = self._get_torch()
         a = torch.tensor(vec_a, dtype=torch.float32)
         b = torch.tensor(vec_b, dtype=torch.float32)
         sim = torch.dot(a, b).item()
@@ -176,6 +202,7 @@ class VisualAnalyzer:
 
     def _fallback_embedding(self, seed_str: str) -> List[float]:
         """Generates deterministic unit vector from string hash for missing files."""
+        torch = self._get_torch()
         h = hashlib.sha256(seed_str.encode()).hexdigest()
         raw = [(int(h[i % len(h)], 16) / 15.0) - 0.5 for i in range(512)]
         t = torch.tensor(raw, dtype=torch.float32)

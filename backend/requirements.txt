@@ -1,4 +1,31 @@
+# Core Web Framework & ASGI Server
 fastapi>=0.110.0
 uvicorn>=0.28.0
+websockets>=12.0
 python-multipart>=0.0.9
 pydantic>=2.6.0
+pydantic-settings>=2.2.0
+email-validator>=2.1.0
+
+# Database & Migrations (PostgreSQL + pgvector)
+sqlalchemy>=2.0.25
+alembic>=1.13.0
+psycopg2-binary>=2.9.9
+pgvector>=0.3.0
+
+# Authentication & Cryptography
+pyjwt>=2.8.0
+passlib>=1.7.4
+argon2-cffi>=23.1.0
+
+# Background Queue & Broker (Upstash Redis + Celery)
+redis>=5.0.0
+celery>=5.3.0
+
+# Cloud Object Storage (Supabase Storage)
+supabase>=2.4.0
+
+# Media Intelligence & Telemetry Runtime Imports
+numpy>=1.26.0
+pillow>=10.2.0
+psutil>=5.9.0

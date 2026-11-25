@@ -19,6 +19,7 @@ try:
         VisualSceneResult, AnalysisStatusResponse, AudioIntelligence
     )
     from intelligence.search_service import MediaSearchService
+    from intelligence.visual_analyzer import VisualAnalysisUnavailableError
 except ImportError:
     from ..db.session import get_session
     from ..db.models import Project, MediaAsset
@@ -29,6 +30,7 @@ except ImportError:
         VisualSceneResult, AnalysisStatusResponse, AudioIntelligence
     )
     from .search_service import MediaSearchService
+    from .visual_analyzer import VisualAnalysisUnavailableError
 
 
 router = APIRouter(
@@ -51,13 +53,19 @@ def search_scenes(
     if not proj:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    results = MediaSearchService.search_visual_scenes(
-        session=session,
-        project_id=project_id,
-        query=request.query,
-        limit=request.limit,
-        min_score=request.min_score
-    )
+    try:
+        results = MediaSearchService.search_visual_scenes(
+            session=session,
+            project_id=project_id,
+            query=request.query,
+            limit=request.limit,
+            min_score=request.min_score
+        )
+    except VisualAnalysisUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc)
+        )
 
     return SceneSearchResponse(
         query=request.query,
@@ -80,14 +88,20 @@ def search_footage(
     if not proj:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    results, audio_intel = MediaSearchService.search_footage(
-        session=session,
-        project_id=project_id,
-        query=request.query,
-        limit=request.limit,
-        min_score=request.min_score,
-        modality=request.modality or "all"
-    )
+    try:
+        results, audio_intel = MediaSearchService.search_footage(
+            session=session,
+            project_id=project_id,
+            query=request.query,
+            limit=request.limit,
+            min_score=request.min_score,
+            modality=request.modality or "all"
+        )
+    except VisualAnalysisUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc)
+        )
 
     return FootageSearchResponse(
         query=request.query,
