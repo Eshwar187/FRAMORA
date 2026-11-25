@@ -9,7 +9,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 import jwt
 
-from db.session import get_session
+from db.session import get_db, get_session
 from db.models import User, Project
 from auth.security import decode_token
 from auth.service import AuthService
@@ -20,7 +20,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=Fals
 
 def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ) -> User:
     """
     Validates the OAuth2 Bearer JWT token, ensures it is not revoked,
@@ -72,7 +72,7 @@ def get_current_user(
 
 def get_optional_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ) -> Optional[User]:
     """
     Permits unauthenticated development fallback while attaching User when provided.

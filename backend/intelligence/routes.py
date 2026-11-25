@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 try:
-    from db.session import get_session
+    from db.session import get_db, get_session
     from db.models import Project, MediaAsset
     from intelligence.schemas import (
         SceneSearchRequest, SceneSearchResponse,
@@ -21,7 +21,7 @@ try:
     from intelligence.search_service import MediaSearchService
     from intelligence.visual_analyzer import VisualAnalysisUnavailableError
 except ImportError:
-    from ..db.session import get_session
+    from ..db.session import get_db, get_session
     from ..db.models import Project, MediaAsset
     from .schemas import (
         SceneSearchRequest, SceneSearchResponse,
@@ -43,7 +43,7 @@ router = APIRouter(
 def search_scenes(
     project_id: str,
     request: SceneSearchRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Performs natural-language visual scene search across uploaded project footage.
@@ -78,7 +78,7 @@ def search_scenes(
 def search_footage(
     project_id: str,
     request: FootageSearchRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Unified multimodal footage discovery querying visual composition,
@@ -115,7 +115,7 @@ def search_footage(
 def search_transcript(
     project_id: str,
     request: TranscriptSearchRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Semantically searches spoken transcripts, speaker turns, and word tokens.
@@ -142,7 +142,7 @@ def search_transcript(
 @router.get("/analysis/scenes", response_model=List[VisualSceneResult])
 def get_project_scenes(
     project_id: str,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Retrieves all detected visual scenes, keyframe poster thumbnails,
@@ -158,7 +158,7 @@ def get_project_scenes(
 @router.get("/analysis/audio", response_model=AudioIntelligence)
 def get_project_audio_intelligence(
     project_id: str,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Retrieves acoustic analysis, silence intervals, and speech density for the project.
@@ -173,7 +173,7 @@ def get_project_audio_intelligence(
 @router.get("/analysis/status", response_model=AnalysisStatusResponse)
 def get_analysis_status(
     project_id: str,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Retrieves media intelligence analysis status, statistics, speech density,
@@ -190,7 +190,7 @@ def get_analysis_status(
 def reindex_asset(
     project_id: str,
     asset_id: str,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Re-indexes an asset's media intelligence (scenes, transcript alignment, audio analysis).

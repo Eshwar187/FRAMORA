@@ -9,7 +9,7 @@ from typing import Optional
 import jwt
 
 from config import settings
-from db.session import get_session
+from db.session import get_db, get_session
 from db.models import User
 from auth.schemas import (
     UserRegisterRequest,
@@ -46,7 +46,7 @@ auth_router = APIRouter(prefix="/api/auth", tags=["Authentication & Identity"])
 )
 def register(
     req: UserRegisterRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Creates a new user profile with securely hashed credentials."""
     try:
@@ -68,7 +68,7 @@ def register(
 )
 def login(
     req: UserLoginRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Authenticates email and password, issuing access and refresh tokens."""
     user = AuthService.authenticate_user(session, req.email, req.password)
@@ -90,7 +90,7 @@ def login(
 )
 def refresh_token(
     req: RefreshTokenRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Validates refresh token and issues a new access token."""
     try:
@@ -109,7 +109,7 @@ def logout(
     req: Optional[LogoutRequest] = None,
     authorization: Optional[str] = Header(None),
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Invalidates the caller's access token and optional refresh token."""
     if authorization and authorization.startswith("Bearer "):
@@ -162,7 +162,7 @@ def get_current_user_profile(
 )
 def forgot_password(
     req: ForgotPasswordRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Initiates password recovery for an account.
@@ -190,7 +190,7 @@ def forgot_password(
 )
 def validate_reset_token(
     req: ValidateResetTokenRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Validates the signature, expiration, and revocation status of a reset token."""
     is_valid, user, msg = AuthService.validate_password_reset_token(session, req.token)
@@ -208,7 +208,7 @@ def validate_reset_token(
 )
 def reset_password(
     req: ResetPasswordRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Updates account password, revokes the reset token, and invalidates active refresh tokens."""
     try:
@@ -228,7 +228,7 @@ def reset_password(
 def update_profile(
     req: UpdateProfileRequest,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Updates user creator name and profile metadata."""
     try:
@@ -269,7 +269,7 @@ def update_profile(
 def change_password(
     req: ChangePasswordRequest,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Verifies existing credentials, updates password with Argon2id, and invalidates other sessions."""
     try:
@@ -293,7 +293,7 @@ def change_password(
 )
 def revoke_all_sessions(
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Revokes all active refresh tokens across all devices for this account."""
     try:
@@ -312,7 +312,7 @@ def revoke_all_sessions(
 )
 def get_security_info(
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Returns password age, active session counts, and security posture."""
     try:
@@ -335,7 +335,7 @@ def get_security_info(
 )
 def get_preferences(
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Returns stored user preferences merged with studio defaults."""
     try:
@@ -360,7 +360,7 @@ def get_preferences(
 def update_preferences(
     req: UpdatePreferencesRequest,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Persists preference overrides in the user profile."""
     try:
@@ -384,7 +384,7 @@ def update_preferences(
 )
 def get_authoritative_storage(
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Returns authoritative quota, used asset bytes, render bytes, and available space."""
     try:
@@ -411,7 +411,7 @@ def get_authoritative_storage(
 def delete_account(
     req: DeleteAccountRequest,
     current_user: User = Depends(get_current_user),
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Safely deactivates user account, terminates all active sessions,

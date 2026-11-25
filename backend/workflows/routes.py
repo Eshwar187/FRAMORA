@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 try:
-    from db.session import get_session, transactional_session
+    from db.session import get_db, get_session, transactional_session
     from db.models import RenderJob, MediaAsset, TranscriptWord, Project
     from db.repository import TimelineRepository
     from .schemas import (
@@ -41,7 +41,7 @@ try:
     from .export_qa import export_qa_analyzer
     from intelligence.audio_quality import audio_quality_analyzer
 except ImportError:
-    from ..db.session import get_session, transactional_session
+    from ..db.session import get_db, get_session, transactional_session
     from ..db.models import RenderJob, MediaAsset, TranscriptWord, Project
     from ..db.repository import TimelineRepository
     from .schemas import (
@@ -83,7 +83,7 @@ router = APIRouter(
 def generate_shorts(
     project_id: str,
     request: ShortsGenerationRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Discovers multi-factor highlight candidates and crafts 3 distinct,
@@ -99,7 +99,7 @@ def generate_shorts(
 def materialize_short_sequence(
     project_id: str,
     request: MaterializeShortRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Atomically saves an approved Short as an independent, editable Project or Sequence in PostgreSQL.
@@ -135,7 +135,7 @@ def materialize_short_sequence(
 def detect_silence(
     project_id: str,
     request: SilenceDetectionRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Detects dead air and conversational pauses. Returns list of safe cut intervals
@@ -151,7 +151,7 @@ def detect_silence(
 def evaluate_hooks(
     project_id: str,
     request: HookEvaluationRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Evaluates opening dialogue against retention metrics and synthesizes
@@ -167,7 +167,7 @@ def evaluate_hooks(
 def suggest_broll(
     project_id: str,
     request: BRollSuggestionRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Matches project footage visual scenes with spoken transcript phrases
@@ -183,7 +183,7 @@ def suggest_broll(
 def apply_broll(
     project_id: str,
     request: ApplyBRollRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Generates an atomic EditPlan inserting the chosen B-roll scene onto Track V2.
@@ -198,7 +198,7 @@ def apply_broll(
 def analyze_broll_coverage(
     project_id: str,
     request: BRollCoverageAnalysisRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Scans sequence timeline tracks to detect uninterrupted talking heads and coverage gaps.
@@ -214,7 +214,7 @@ def analyze_broll_coverage(
 def batch_apply_broll(
     project_id: str,
     request: BatchApplyBRollRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Applies multiple accepted B-roll recommendations in a single atomic update.
@@ -229,7 +229,7 @@ def batch_apply_broll(
 def operate_broll(
     project_id: str,
     request: BRollOperationRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Executes visual B-roll operations: insert, replace, trim, adjust_transform, remove.
@@ -244,7 +244,7 @@ def operate_broll(
 def export_timeline(
     project_id: str,
     request: WorkflowExportRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Renders approved timeline to deliverable MP4 via FFmpeg with preset dimensions,
@@ -260,7 +260,7 @@ def export_timeline(
 def get_export_status(
     project_id: str,
     job_id: str,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """Retrieves status and download URI for a render job."""
     job = session.execute(
@@ -331,7 +331,7 @@ def _resolve_project_media(session: Session, project_id: str):
 def diagnose_project_audio(
     project_id: str,
     request: AudioDiagnosisRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Performs comprehensive acoustic intelligence analysis and EBU R128 loudness diagnostics.
@@ -363,7 +363,7 @@ def diagnose_project_audio(
 def enhance_project_dialogue(
     project_id: str,
     request: DialogueEnhanceRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Applies conservative, non-destructive dialogue enhancement using local FFmpeg filters.
@@ -411,7 +411,7 @@ def enhance_project_dialogue(
 def calculate_music_ducking(
     project_id: str,
     request: MusicDuckingRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Calculates dynamic background music ducking envelope and sidechain filter.
@@ -455,7 +455,7 @@ def calculate_music_ducking(
 def refine_and_validate_captions(
     project_id: str,
     request: CaptionRefineAndValidateRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Groups word tokens into sentence-aware caption segments and runs quality assurance validation.
@@ -495,7 +495,7 @@ def refine_and_validate_captions(
 def auto_fix_captions(
     project_id: str,
     request: CaptionAutoFixRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Automatically resolves caption overlaps, short durations, and boundary limits non-destructively.
@@ -521,7 +521,7 @@ def auto_fix_captions(
 def run_finishing_qa_check(
     project_id: str,
     request: ExportQAAuditRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Runs multi-point pre-delivery or post-render export QA audit (black frames, freezes, clipping, LUFS, sync).

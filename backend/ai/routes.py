@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 try:
-    from db.session import get_session, transactional_session
+    from db.session import get_db, get_session, transactional_session
     from ai.schemas import (
         EditPlan, PlanGenerateRequest, PlanApplyRequest,
         PlanExecutionResult, SupportedIntent, PlanReviseRequest,
@@ -19,7 +19,7 @@ try:
     from ai.context_builder import build_project_context
     from ai.planner import ai_planner_service
 except ImportError:
-    from ..db.session import get_session, transactional_session
+    from ..db.session import get_db, get_session, transactional_session
     from .schemas import (
         EditPlan, PlanGenerateRequest, PlanApplyRequest,
         PlanExecutionResult, SupportedIntent, PlanReviseRequest,
@@ -48,7 +48,7 @@ def get_supported_intents(project_id: str):
 def generate_edit_plan(
     project_id: str,
     request: PlanGenerateRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Accepts a natural language editing instruction and builds a validated,
@@ -81,7 +81,7 @@ def revise_edit_plan(
     project_id: str,
     plan_id: str,
     request: PlanReviseRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Conversationally refines or modifies an existing EditPlan with feedback/instructions.
@@ -120,7 +120,7 @@ def apply_edit_plan(
     project_id: str,
     plan_id: str,
     request: PlanApplyRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Atomically applies an approved AI EditPlan to the persistent PostgreSQL timeline.
@@ -158,7 +158,7 @@ def apply_edit_plan(
 def undo_applied_plan(
     project_id: str,
     request: PlanUndoRequest,
-    session: Session = Depends(get_session)
+    session: Session = Depends(get_db)
 ):
     """
     Undoes a previously applied AI EditPlan by restoring the sequence to the pre-plan checkpoint
