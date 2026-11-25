@@ -18,12 +18,23 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 DEFAULT_SQLITE_PATH = DATA_DIR / "framora.db"
 DEFAULT_SQLITE_URL = f"sqlite:///{DEFAULT_SQLITE_PATH.as_posix()}"
 
-# Database URL from environment or default local SQLite
-DATABASE_URL = os.getenv("DATABASE_URL", DEFAULT_SQLITE_URL)
+def normalize_database_url(url: str) -> str:
+    """
+    Normalizes PostgreSQL connection strings to explicitly use the installed
+    psycopg2 driver (from psycopg2-binary), preserving SSL query parameters
+    and leaving SQLite URLs untouched.
+    """
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://"):]
+    if url.startswith("postgresql+psycopg://"):
+        return "postgresql+psycopg2://" + url[len("postgresql+psycopg://"):]
+    return url
 
-# Normalize postgres:// -> postgresql:// for SQLAlchemy compatibility
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+# Database URL from environment or default local SQLite
+DATABASE_URL = normalize_database_url(os.getenv("DATABASE_URL", DEFAULT_SQLITE_URL))
 
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
 IS_POSTGRES = DATABASE_URL.startswith("postgresql")

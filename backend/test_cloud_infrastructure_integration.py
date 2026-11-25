@@ -58,6 +58,26 @@ def test_database_configuration_and_pgvector_import():
     assert hasattr(pgvector.sqlalchemy, "Vector")
 
 
+def test_postgresql_url_selects_psycopg2_driver():
+    """Verify PostgreSQL URLs normalize to postgresql+psycopg2 and preserve SSL + pool settings."""
+    from sqlalchemy import create_engine
+    from backend.db.config import normalize_database_url
+
+    for raw in [
+        "postgres://user:pass@aws-0-region.pooler.supabase.com:6543/postgres?sslmode=require",
+        "postgresql://user:pass@aws-0-region.pooler.supabase.com:6543/postgres?sslmode=require",
+        "postgresql+psycopg://user:pass@aws-0-region.pooler.supabase.com:6543/postgres?sslmode=require",
+        "postgresql+psycopg2://user:pass@aws-0-region.pooler.supabase.com:6543/postgres?sslmode=require",
+    ]:
+        normalized = normalize_database_url(raw)
+        assert normalized.startswith("postgresql+psycopg2://")
+        assert "sslmode=require" in normalized
+        eng = create_engine(normalized, pool_pre_ping=True, pool_size=10, max_overflow=20)
+        assert eng.dialect.driver == "psycopg2"
+
+    assert normalize_database_url("sqlite:///backend/data/framora.db") == "sqlite:///backend/data/framora.db"
+
+
 def test_sqlite_fallback_preservation():
     """Verify that SQLite remains fully functional as the local fallback."""
     from backend.db.session import get_session
