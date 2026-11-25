@@ -24,7 +24,7 @@ except ImportError:
 try:
     from db.init_db import init_database
     from db.session import get_session, transactional_session
-    from db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob
+    from db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob, utc_now
     from db.repository import (
         TimelineRepository,
         RenderJobRepository,
@@ -58,7 +58,7 @@ try:
 except ImportError:
     from .db.init_db import init_database
     from .db.session import get_session, transactional_session
-    from .db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob
+    from .db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob, utc_now
     from .db.repository import (
         TimelineRepository,
         RenderJobRepository,
