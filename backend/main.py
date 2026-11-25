@@ -534,6 +534,7 @@ class CaptionStyleModel(BaseModel):
 
 class RenderExportRequest(BaseModel):
     clip_id: str
+    source_job_id: Optional[str] = None
     project_id: Optional[str] = None
     user_id: Optional[str] = None
     clip_title: Optional[str] = "FRAMORA_SHORT_MASTER"
@@ -548,6 +549,8 @@ class RenderExportRequest(BaseModel):
     end_time: Optional[float] = 18.5
     duration: Optional[float] = 18.5
     captionStyle: Optional[CaptionStyleModel] = None
+    timeline: Optional[List[Dict[str, Any]]] = None
+    clips: Optional[List[Dict[str, Any]]] = None
 
 class RenderJobStatusResponse(BaseModel):
     job_id: str
