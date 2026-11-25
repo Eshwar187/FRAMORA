@@ -26,12 +26,20 @@ def get_redis_publisher():
         with _redis_lock:
             if _redis_publisher is None:
                 try:
-                    from worker.celery_app import is_redis_available
+                    try:
+                        from worker.celery_app import is_redis_available, get_redis_tls_kwargs
+                    except ImportError:
+                        from backend.worker.celery_app import is_redis_available, get_redis_tls_kwargs
                     if not is_redis_available(REDIS_URL, timeout=0.2):
                         _redis_publisher = False
                         return None
                     import redis
-                    client = redis.from_url(REDIS_URL, socket_timeout=1.0, socket_connect_timeout=1.0)
+                    client = redis.from_url(
+                        REDIS_URL,
+                        socket_timeout=1.0,
+                        socket_connect_timeout=1.0,
+                        **get_redis_tls_kwargs(REDIS_URL)
+                    )
                     client.ping()
                     _redis_publisher = client
                 except Exception:
@@ -121,7 +129,15 @@ async def redis_pubsub_listener_task():
     while True:
         try:
             import redis.asyncio as aioredis
-            client = aioredis.from_url(REDIS_URL, socket_timeout=5.0)
+            try:
+                from worker.celery_app import get_redis_tls_kwargs
+            except ImportError:
+                from backend.worker.celery_app import get_redis_tls_kwargs
+            client = aioredis.from_url(
+                REDIS_URL,
+                socket_timeout=5.0,
+                **get_redis_tls_kwargs(REDIS_URL)
+            )
             pubsub = client.pubsub()
             await pubsub.psubscribe("framora:events:*")
 

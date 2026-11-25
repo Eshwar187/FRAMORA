@@ -5,6 +5,7 @@ when Redis is unavailable in local testing environments.
 """
 
 import os
+import ssl
 import sys
 from pathlib import Path
 from celery import Celery
@@ -15,6 +16,17 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+
+def get_redis_tls_kwargs(url: str) -> dict:
+    """Returns strict TLS verification kwargs (system CA + hostname check) for rediss:// / valkeys://."""
+    if url.startswith(("rediss://", "valkeys://")):
+        return {
+            "ssl_cert_reqs": ssl.CERT_REQUIRED,
+            "ssl_check_hostname": True,
+        }
+    return {}
+
 
 def is_redis_available(url: str, timeout: float = 0.5) -> bool:
     """Probes Redis connection health quickly using fast socket probe and ping."""
@@ -37,7 +49,7 @@ def is_redis_available(url: str, timeout: float = 0.5) -> bool:
             url,
             socket_timeout=timeout,
             socket_connect_timeout=timeout,
-            ssl_cert_reqs=None if is_tls else "required"
+            **get_redis_tls_kwargs(url)
         )
         res = client.ping()
         client.close()
@@ -79,9 +91,11 @@ celery_app = Celery(
     include=["backend.worker.media_tasks"]
 )
 
-# TLS & Upstash serverless Redis broker options
-is_tls_broker = REDIS_URL.startswith("rediss://") or REDIS_URL.startswith("valkeys://")
-broker_use_ssl = {"ssl_cert_reqs": None} if is_tls_broker else None
+# TLS & Upstash serverless Redis broker/backend options (strict CA & hostname verification)
+is_tls_broker = REDIS_URL.startswith(("rediss://", "valkeys://"))
+tls_ssl_conf = {"ssl_cert_reqs": ssl.CERT_REQUIRED, "ssl_check_hostname": True}
+broker_use_ssl = tls_ssl_conf if is_tls_broker else None
+redis_backend_use_ssl = tls_ssl_conf if (is_tls_broker and backend) else None
 
 # Heartbeat & transport options:
 # Set heartbeat to a safe interval (e.g. 60-120s) to prevent excessive Upstash commands
@@ -104,6 +118,7 @@ celery_app.conf.update(
     task_always_eager=EAGER_MODE,
     task_eager_propagates=EAGER_MODE,
     broker_use_ssl=broker_use_ssl,
+    redis_backend_use_ssl=redis_backend_use_ssl,
     broker_connection_retry_on_startup=True,
     broker_transport_options={
         "heartbeat": heartbeat_interval,

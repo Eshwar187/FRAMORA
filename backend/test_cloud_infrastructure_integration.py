@@ -213,6 +213,72 @@ def test_celery_tls_broker_url_detection():
     assert is_redis_available("redis://127.0.0.1:65530", timeout=0.1) is False
 
 
+def test_upstash_redis_tls_certificate_verification():
+    """Verify strict TLS certificate & hostname verification for rediss:// connections."""
+    import ssl
+    import importlib
+    import backend.worker.celery_app as celery_mod
+    from backend.worker.celery_app import get_redis_tls_kwargs
+
+    # 1. Helper returns CERT_REQUIRED + hostname verification for rediss:// and empty for redis://
+    tls_kwargs = get_redis_tls_kwargs("rediss://default:tok@region.upstash.io:6379")
+    assert tls_kwargs["ssl_cert_reqs"] == ssl.CERT_REQUIRED
+    assert tls_kwargs["ssl_check_hostname"] is True
+    assert get_redis_tls_kwargs("redis://localhost:6379/0") == {}
+
+    # 2. Direct Redis probe passes CERT_REQUIRED (never None) for rediss://
+    with patch("socket.create_connection"), patch("redis.from_url") as mock_from_url:
+        mock_client = MagicMock()
+        mock_client.ping.return_value = True
+        mock_from_url.return_value = mock_client
+        assert is_redis_available("rediss://default:tok@region.upstash.io:6379", timeout=0.1) is True
+        _, kwargs = mock_from_url.call_args
+        assert kwargs["ssl_cert_reqs"] == ssl.CERT_REQUIRED
+        assert kwargs["ssl_check_hostname"] is True
+
+    # 3. Celery broker_use_ssl and redis_backend_use_ssl enforce CERT_REQUIRED on rediss://
+    try:
+        with patch.dict(os.environ, {
+            "APP_ENV": "production",
+            "REDIS_URL": "rediss://default:tok@region.upstash.io:6379",
+            "CELERY_ENABLE_RESULT_BACKEND": "true",
+        }, clear=False):
+            with patch("socket.create_connection"), patch("redis.from_url") as mock_from_url:
+                mock_client = MagicMock()
+                mock_client.ping.return_value = True
+                mock_from_url.return_value = mock_client
+                importlib.reload(celery_mod)
+                assert celery_mod.celery_app.conf.broker_use_ssl == {
+                    "ssl_cert_reqs": ssl.CERT_REQUIRED,
+                    "ssl_check_hostname": True,
+                }
+                assert celery_mod.celery_app.conf.redis_backend_use_ssl == {
+                    "ssl_cert_reqs": ssl.CERT_REQUIRED,
+                    "ssl_check_hostname": True,
+                }
+    finally:
+        # Restore module state for subsequent tests
+        importlib.reload(celery_mod)
+
+    # 4. ws_manager Redis publisher passes CERT_REQUIRED on rediss://
+    import backend.ws_manager as ws_mod
+    ws_mod._redis_publisher = None
+    try:
+        with patch.object(ws_mod, "REDIS_URL", "rediss://default:tok@region.upstash.io:6379"), \
+             patch("worker.celery_app.is_redis_available", return_value=True), \
+             patch("redis.from_url") as mock_ws_redis:
+            mock_pub = MagicMock()
+            mock_pub.ping.return_value = True
+            mock_ws_redis.return_value = mock_pub
+            pub = ws_mod.get_redis_publisher()
+            assert pub is mock_pub
+            _, ws_kwargs = mock_ws_redis.call_args
+            assert ws_kwargs["ssl_cert_reqs"] == ssl.CERT_REQUIRED
+            assert ws_kwargs["ssl_check_hostname"] is True
+    finally:
+        ws_mod._redis_publisher = None
+
+
 # -----------------------------------------------------------------------------
 # 4. Production Security Validation Tests
 # -----------------------------------------------------------------------------

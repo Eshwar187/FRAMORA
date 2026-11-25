@@ -132,42 +132,52 @@ def bootstrap_owner(
     return True, f"Created new Platform Owner account '{clean_email}'.", new_owner
 
 
-def auto_bootstrap_from_env():
+def auto_bootstrap_from_env(session: Optional[Session] = None) -> bool:
     """
     Called on backend startup. If FRAMORA_OWNER_EMAIL environment variable is present,
     promotes that user to owner if no owner currently exists.
+    Accepts an optional caller-managed SQLAlchemy Session (opening and closing its own
+    only when session is None).
     """
     owner_email = os.getenv("FRAMORA_OWNER_EMAIL")
-    if not owner_email:
-        return
+    if not owner_email or not owner_email.strip():
+        return False
 
     owner_email = owner_email.strip().lower()
-    session = get_session()
+    owns_session = session is None
+    active_session = session if session is not None else get_session()
     try:
-        if not has_platform_owner(session):
-            user = AuthService.get_user_by_email(session, owner_email)
-            if user:
-                user.role = "owner"
-                user.is_superuser = True
-                user.is_active = True
-                user.is_suspended = False
-                audit = AdminAuditLog(
-                    actor_id=user.id,
-                    actor_email=owner_email,
-                    action="owner.env_bootstrap",
-                    target_resource="user",
-                    target_id=user.id,
-                    new_value_json={"role": "owner", "is_superuser": True},
-                    reason="Startup auto-bootstrap via FRAMORA_OWNER_EMAIL environment variable",
-                    ip_address="127.0.0.1",
-                    status="success"
-                )
-                session.add(audit)
-                session.commit()
+        if has_platform_owner(active_session):
+            return False
+
+        user = AuthService.get_user_by_email(active_session, owner_email)
+        if not user:
+            return False
+
+        user.role = "owner"
+        user.is_superuser = True
+        user.is_active = True
+        user.is_suspended = False
+        audit = AdminAuditLog(
+            actor_id=user.id,
+            actor_email=owner_email,
+            action="owner.env_bootstrap",
+            target_resource="user",
+            target_id=user.id,
+            new_value_json={"role": "owner", "is_superuser": True},
+            reason="Startup auto-bootstrap via FRAMORA_OWNER_EMAIL environment variable",
+            ip_address="127.0.0.1",
+            status="success"
+        )
+        active_session.add(audit)
+        active_session.commit()
+        return True
     except Exception:
-        session.rollback()
+        active_session.rollback()
+        return False
     finally:
-        session.close()
+        if owns_session:
+            active_session.close()
 
 
 if __name__ == "__main__":

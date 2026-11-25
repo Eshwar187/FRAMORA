@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.db.models import Base, User, Project, MediaAsset, RenderJob, RefreshToken, TokenRevocation, AdminAuditLog, FeatureFlag, AIServiceConfig
 from backend.auth.security import hash_password
 from backend.admin.service import AdminService
-from backend.admin.bootstrap import bootstrap_owner, has_platform_owner
+from backend.admin.bootstrap import bootstrap_owner, has_platform_owner, auto_bootstrap_from_env
 
 
 @pytest.fixture
@@ -67,6 +67,33 @@ def test_bootstrap_owner_and_anti_hijack(test_db):
     success2, msg2, _ = bootstrap_owner(test_db, "imposter@framora.test", "Pass12345!")
     assert success2 is False
     assert "already exists" in msg2
+
+
+def test_auto_bootstrap_from_env_promotion_existing_and_missing(test_db, monkeypatch):
+    """Test auto_bootstrap_from_env(session) for missing email, promotion, and existing owner safety."""
+    candidate = create_mock_user(test_db, "founder@framora.test", role="user")
+    other_user = create_mock_user(test_db, "other@framora.test", role="user")
+
+    # 1. Missing FRAMORA_OWNER_EMAIL -> safe no-op
+    monkeypatch.delenv("FRAMORA_OWNER_EMAIL", raising=False)
+    assert auto_bootstrap_from_env(test_db) is False
+    test_db.refresh(candidate)
+    assert candidate.role == "user"
+
+    # 2. Valid FRAMORA_OWNER_EMAIL -> promotes candidate to owner when none exists
+    monkeypatch.setenv("FRAMORA_OWNER_EMAIL", "Founder@Framora.Test ")
+    assert auto_bootstrap_from_env(test_db) is True
+    test_db.refresh(candidate)
+    assert candidate.role == "owner"
+    assert candidate.is_superuser is True
+    assert candidate.is_active is True
+    assert candidate.is_suspended is False
+
+    # 3. Existing owner present -> does NOT promote another user even if env changes
+    monkeypatch.setenv("FRAMORA_OWNER_EMAIL", "other@framora.test")
+    assert auto_bootstrap_from_env(test_db) is False
+    test_db.refresh(other_user)
+    assert other_user.role == "user"
 
 
 def test_user_suspension_and_self_suspension_guard(test_db):
