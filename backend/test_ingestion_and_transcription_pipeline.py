@@ -20,7 +20,8 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 
-from backend.main import app, jobs_db
+from types import SimpleNamespace
+from backend.main import app, get_current_user, jobs_db
 from backend.transcription import (
     GroqWhisperProvider,
     TranscriptionUnavailableError,
@@ -144,63 +145,66 @@ def test_audio_extraction_command_construction(tmp_path):
 
 def test_upload_validation_and_retry_recovery(tmp_path):
     """Test invalid upload rejection, failed transcription immutability, and retry recovery."""
+    test_user = SimpleNamespace(id="test_user_ingest", email="ingest@example.com", role="creator")
+    app.dependency_overrides[get_current_user] = lambda: test_user
     client = TestClient(app)
 
     # 1. Invalid extension rejected
-    r_bad = client.post(
-        "/api/ingest/upload",
-        files={"file": ("notes.txt", b"hello", "text/plain")},
-    )
-    assert r_bad.status_code == 400
-
-    # 2. Failed job preserves original file and succeeds on retry
-    job_id = str(uuid.uuid4())
-    preserved_file = tmp_path / f"{job_id}_clip.mp4"
-    preserved_bytes = b"\x00\x00\x00\x18ftypmp42_IMMUTABLE_SOURCE"
-    preserved_file.write_bytes(preserved_bytes)
-
-    jobs_db[job_id] = {
-        "job_id": job_id,
-        "file_name": "clip.mp4",
-        "file_path": str(preserved_file),
-        "file_size_bytes": len(preserved_bytes),
-        "status": "failed",
-        "current_stage": "transcribing",
-        "stage_index": 3,
-        "progress_percent": 50,
-        "error": "No transcription provider is configured",
-        "created_at": 0.0,
-        "logs": [],
-        "result": None,
-    }
-
-    fake_tx = {
-        "engine": "Groq-whisper-large-v3-turbo",
-        "is_fallback": False,
-        "full_text": "Recovered transcript.",
-        "text": "Recovered transcript.",
-        "segments": [
-            {
-                "id": "cap-0",
-                "start": 0.0,
-                "end": 2.0,
-                "text": "Recovered transcript.",
-                "speaker": "Speaker 1",
-                "words": [
-                    {"word": "Recovered", "start": 0.0, "end": 0.9, "emphasis": True},
-                    {"word": "transcript.", "start": 1.0, "end": 2.0, "emphasis": True},
-                ],
-            }
-        ],
-        "all_words": [
-            {"word": "Recovered", "start": 0.0, "end": 0.9, "emphasis": True},
-            {"word": "transcript.", "start": 1.0, "end": 2.0, "emphasis": True},
-        ],
-        "waveform": [50] * 60,
-        "duration": 2.0,
-    }
-
     try:
+        r_bad = client.post(
+            "/api/ingest/upload",
+            files={"file": ("notes.txt", b"hello", "text/plain")},
+        )
+        assert r_bad.status_code == 400
+
+        # 2. Failed job preserves original file and succeeds on retry
+        job_id = str(uuid.uuid4())
+        preserved_file = tmp_path / f"{job_id}_clip.mp4"
+        preserved_bytes = b"\x00\x00\x00\x18ftypmp42_IMMUTABLE_SOURCE"
+        preserved_file.write_bytes(preserved_bytes)
+
+        jobs_db[job_id] = {
+            "job_id": job_id,
+            "user_id": test_user.id,
+            "file_name": "clip.mp4",
+            "file_path": str(preserved_file),
+            "file_size_bytes": len(preserved_bytes),
+            "status": "failed",
+            "current_stage": "transcribing",
+            "stage_index": 3,
+            "progress_percent": 50,
+            "error": "No transcription provider is configured",
+            "created_at": 0.0,
+            "logs": [],
+            "result": None,
+        }
+
+        fake_tx = {
+            "engine": "Groq-whisper-large-v3-turbo",
+            "is_fallback": False,
+            "full_text": "Recovered transcript.",
+            "text": "Recovered transcript.",
+            "segments": [
+                {
+                    "id": "cap-0",
+                    "start": 0.0,
+                    "end": 2.0,
+                    "text": "Recovered transcript.",
+                    "speaker": "Speaker 1",
+                    "words": [
+                        {"word": "Recovered", "start": 0.0, "end": 0.9, "emphasis": True},
+                        {"word": "transcript.", "start": 1.0, "end": 2.0, "emphasis": True},
+                    ],
+                }
+            ],
+            "all_words": [
+                {"word": "Recovered", "start": 0.0, "end": 0.9, "emphasis": True},
+                {"word": "transcript.", "start": 1.0, "end": 2.0, "emphasis": True},
+            ],
+            "waveform": [50] * 60,
+            "duration": 2.0,
+        }
+
         with patch("backend.main.transcribe_video", return_value=fake_tx), \
              patch("backend.main.write_ass_file"):
             r_retry = client.post(f"/api/ingest/jobs/{job_id}/retry")
@@ -208,4 +212,5 @@ def test_upload_validation_and_retry_recovery(tmp_path):
             assert jobs_db[job_id]["status"] == "ready"
             assert preserved_file.read_bytes() == preserved_bytes
     finally:
-        jobs_db.pop(job_id, None)
+        app.dependency_overrides.clear()
+        jobs_db.pop(locals().get("job_id", ""), None)

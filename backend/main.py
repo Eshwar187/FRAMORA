@@ -24,7 +24,7 @@ except ImportError:
 try:
     from db.init_db import init_database
     from db.session import get_session, transactional_session
-    from db.models import User, Project, MediaAsset, MediaProcessingJob
+    from db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob
     from db.repository import (
         TimelineRepository,
         RenderJobRepository,
@@ -58,7 +58,7 @@ try:
 except ImportError:
     from .db.init_db import init_database
     from .db.session import get_session, transactional_session
-    from .db.models import User, Project, MediaAsset, MediaProcessingJob
+    from .db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob
     from .db.repository import (
         TimelineRepository,
         RenderJobRepository,
@@ -99,10 +99,12 @@ try:
     from worker.celery_app import celery_app, get_worker_health
     from worker.media_tasks import process_media_asset_pipeline
     from ws_manager import ws_manager, notify_job_progress_sync
+    from storage_provider import StorageManager
 except ImportError:
     from .worker.celery_app import celery_app, get_worker_health
     from .worker.media_tasks import process_media_asset_pipeline
     from .ws_manager import ws_manager, notify_job_progress_sync
+    from .storage_provider import StorageManager
 
 try:
     from ai import ai_router
@@ -176,7 +178,7 @@ import sqlalchemy as sa
 # ---------------------------------------------------------------------------
 # Configuration & Upload Limits
 # ---------------------------------------------------------------------------
-MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "500"))
+MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))
 MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 ALLOWED_MIME_PREFIXES = {"video/", "application/octet-stream"}
@@ -262,9 +264,59 @@ async def maintenance_mode_middleware(request: Request, call_next):
 
     return await call_next(request)
 
+def recover_interrupted_jobs() -> Dict[str, int]:
+    """Marks in-flight DB jobs left running/queued across a server restart as failed/recoverable."""
+    recovered = {"media_jobs": 0, "render_jobs": 0}
+    try:
+        worker_count = get_worker_health().get("active_workers", 0)
+    except Exception:
+        worker_count = 0
+    if worker_count > 0:
+        return recovered
+    try:
+        with transactional_session() as s:
+            stale_media = s.query(MediaProcessingJob).filter(
+                MediaProcessingJob.status.in_(["running", "queued"])
+            ).all()
+            for j in stale_media:
+                j.status = "failed"
+                j.error_message = "Interrupted by server restart; ready for retry."
+                recovered["media_jobs"] += 1
+            stale_renders = s.query(RenderJob).filter(
+                RenderJob.status.in_(["running", "queued", "rendering"])
+            ).all()
+            for r in stale_renders:
+                r.status = "failed"
+                r.error_message = "Interrupted by server restart; ready for retry."
+                recovered["render_jobs"] += 1
+    except Exception as exc:
+        logger.warning(f"Startup job recovery skipped: {exc}")
+    return recovered
+
+
+def _dispatch_v2_media_job(
+    background_tasks: BackgroundTasks,
+    job_id: str,
+    project_id: str,
+    asset_id: str,
+    file_path: str,
+) -> Optional[str]:
+    """Dispatches to Celery when active workers exist; otherwise runs safely in-process via BackgroundTasks."""
+    try:
+        health = get_worker_health()
+        if health.get("active_workers", 0) > 0:
+            task = process_media_asset_pipeline.delay(job_id, project_id, asset_id, file_path)
+            return task.id
+    except Exception as exc:
+        logger.warning(f"Celery inspect/dispatch fallback to in-process BackgroundTasks: {exc}")
+
+    background_tasks.add_task(process_media_asset_pipeline.apply, args=[job_id, project_id, asset_id, file_path])
+    return f"inproc-{job_id[:8]}"
+
+
 @app.on_event("startup")
 def startup_db_init():
-    """Initializes the relational database layer, logging, security validation, and Redis pub/sub listener."""
+    """Initializes the relational database layer, logging, security validation, and job recovery."""
     try:
         setup_logging()
     except Exception:
@@ -282,6 +334,7 @@ def startup_db_init():
             auto_bootstrap_from_env(session)
         finally:
             session.close()
+        recover_interrupted_jobs()
     except Exception as e:
         print(f"[Warning] Database initialization error: {e}")
 
@@ -755,7 +808,8 @@ def health():
 @app.post("/api/ingest/upload", status_code=status.HTTP_202_ACCEPTED)
 async def upload_video(
     background_tasks: BackgroundTasks,
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
 ):
     # 1. Validate file extension
     ext = os.path.splitext(file.filename)[1].lower() if file.filename else ""
@@ -818,9 +872,30 @@ async def upload_video(
             detail="Uploaded file is empty (0 bytes)."
         )
 
-    # 4. Initialize Job State
+    # 4. Enforce 500 MB user storage quota & persist original media to Supabase/Cloud Storage
+    storage_key = StorageManager.build_original_key(str(current_user.id), job_id, safe_name)
+    with transactional_session() as s:
+        AuthService.check_and_update_storage_quota(s, current_user.id, total_bytes)
+
+    try:
+        StorageManager.get_provider().put_object(
+            key=storage_key,
+            data=dest_path,
+            content_type=content_type or "video/mp4",
+        )
+    except Exception as exc:
+        if os.path.exists(dest_path):
+            os.remove(dest_path)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to persist upload to private storage: {exc}",
+        )
+
+    # 5. Initialize Job State (with owner tenancy)
     jobs_db[job_id] = {
         "job_id": job_id,
+        "user_id": str(current_user.id),
+        "storage_key": storage_key,
         "file_name": safe_name,
         "file_path": dest_path,
         "file_size_bytes": total_bytes,
@@ -834,28 +909,60 @@ async def upload_video(
             {
                 "timestamp": get_iso_time(),
                 "stage": "uploading",
-                "message": f"Source video uploaded ({total_bytes // 1024} KB). Container validated.",
+                "message": f"Source video uploaded ({total_bytes // 1024} KB) to private storage.",
                 "level": "info"
             }
         ],
         "result": None
     }
 
-    # 5. Dispatch background processing pipeline
+    # 6. Dispatch background processing pipeline
     background_tasks.add_task(run_video_pipeline, job_id, dest_path, safe_name, total_bytes)
 
     return {
         "job_id": job_id,
         "file_name": safe_name,
+        "storage_key": storage_key,
         "status": "processing",
         "message": "Upload received. Ingestion pipeline dispatched."
     }
 
-@app.get("/api/ingest/jobs/{job_id}", response_model=JobStatusResponse)
-def get_job_status(job_id: str):
+def _assert_ingest_job_owner(job_id: str, current_user: User) -> dict:
     job = jobs_db.get(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Ingest job not found.")
+    if job:
+        owner = job.get("user_id")
+        if owner and owner != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this ingest job.")
+        return job
+
+    session = get_session()
+    try:
+        db_job = session.get(MediaProcessingJob, job_id)
+        if not db_job:
+            raise HTTPException(status_code=404, detail="Ingest job not found.")
+        if db_job.user_id and db_job.user_id != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this ingest job.")
+        return {
+            "job_id": db_job.id,
+            "user_id": db_job.user_id,
+            "file_name": db_job.asset_id,
+            "file_size_bytes": 0,
+            "status": db_job.status,
+            "current_stage": db_job.current_stage,
+            "stage_index": 1,
+            "progress_percent": db_job.progress_percent,
+            "error": db_job.error_message,
+            "created_at": db_job.created_at.timestamp() if db_job.created_at else time.time(),
+            "logs": db_job.logs_json or [],
+            "result": None,
+        }
+    finally:
+        session.close()
+
+
+@app.get("/api/ingest/jobs/{job_id}", response_model=JobStatusResponse)
+def get_job_status(job_id: str, current_user: User = Depends(get_current_user)):
+    job = _assert_ingest_job_owner(job_id, current_user)
 
     elapsed = time.time() - job["created_at"]
     return JobStatusResponse(
@@ -875,10 +982,8 @@ def get_job_status(job_id: str):
     )
 
 @app.post("/api/ingest/jobs/{job_id}/cancel")
-def cancel_job(job_id: str):
-    job = jobs_db.get(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Ingest job not found.")
+def cancel_job(job_id: str, current_user: User = Depends(get_current_user)):
+    job = _assert_ingest_job_owner(job_id, current_user)
 
     job["status"] = "cancelled"
     job["logs"].append({
@@ -899,11 +1004,9 @@ def cancel_job(job_id: str):
 
 
 @app.post("/api/ingest/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
-async def retry_ingest_job(job_id: str, background_tasks: BackgroundTasks):
+async def retry_ingest_job(job_id: str, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
     """Retries a failed ingestion job using the preserved immutable uploaded media file."""
-    job = jobs_db.get(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Ingest job not found.")
+    job = _assert_ingest_job_owner(job_id, current_user)
     if job.get("status") not in ("failed", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Job is in '{job.get('status')}' state and cannot be retried.")
     file_path = job.get("file_path")
@@ -1014,22 +1117,22 @@ def stream_video_with_range(file_path: str, range_header: Optional[str] = None, 
 def get_media_stream(
     job_id: str,
     request: Request,
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User = Depends(get_current_user)
 ):
-    if settings.is_production and not current_user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required to stream media.")
+    job_mem = jobs_db.get(job_id)
+    if job_mem and job_mem.get("user_id") and job_mem.get("user_id") != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this media.")
 
-    if current_user:
-        session = get_session()
-        try:
-            db_job = session.get(MediaProcessingJob, job_id)
-            if db_job and db_job.user_id and db_job.user_id != current_user.id and not current_user.is_superuser:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this media.")
-            asset = session.get(MediaAsset, job_id)
-            if asset and asset.user_id and asset.user_id != current_user.id and not current_user.is_superuser:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this media.")
-        finally:
-            session.close()
+    session = get_session()
+    try:
+        db_job = session.get(MediaProcessingJob, job_id)
+        if db_job and db_job.user_id and db_job.user_id != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this media.")
+        asset = session.get(MediaAsset, job_id)
+        if asset and asset.user_id and asset.user_id != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: You do not own this media.")
+    finally:
+        session.close()
 
     range_header = request.headers.get("range")
     file_path = None
@@ -1686,7 +1789,21 @@ async def run_render_pipeline(render_id: str, req_data: dict):
         if not success:
             raise RuntimeError(msg)
 
-        # Stage 5: Packaging & Finalizing
+        # Stage 5: Packaging & Uploading to Private Storage
+        render["progress"] = 95
+        user_id = str(render.get("user_id") or "anonymous")
+        storage_key = StorageManager.build_export_key(user_id, render_id, out_filename)
+        try:
+            StorageManager.get_provider().put_object(
+                key=storage_key,
+                data=out_path,
+                content_type="video/mp4",
+            )
+            render["storage_key"] = storage_key
+        except Exception as st_exc:
+            logger.warning(f"Storage upload fallback to local path for {render_id}: {st_exc}")
+            storage_key = out_filename
+
         render["progress"] = 100
         render["status"] = "completed"
         render["current_stage"] = "completed"
@@ -1699,7 +1816,7 @@ async def run_render_pipeline(render_id: str, req_data: dict):
 
         render["actual_size_bytes"] = file_bytes
         render["actual_size_formatted"] = size_formatted
-        render["download_url"] = f"http://localhost:8000/api/render/download/{render_id}"
+        render["download_url"] = f"/api/render/download/{render_id}"
         render["logs"].append({
             "timestamp": get_iso_time(),
             "stage": "completed",
@@ -1714,7 +1831,7 @@ async def run_render_pipeline(render_id: str, req_data: dict):
                     db_job.status = "completed"
                     db_job.progress_percent = 100
                     db_job.current_stage = "completed"
-                    db_job.output_uri = out_filename
+                    db_job.output_uri = storage_key
                     db_job.actual_size_bytes = file_bytes
                     db_job.completed_at = utc_now()
         except Exception:
@@ -1734,6 +1851,14 @@ async def run_render_pipeline(render_id: str, req_data: dict):
                 db_job = s.get(RenderJob, render_id)
                 if db_job:
                     db_job.status = "failed"
+                    db_job.error_message = str(exc)
+        except Exception:
+            pass
+        try:
+            with transactional_session() as s:
+                db_job = s.get(RenderJob, render_id)
+                if db_job:
+                    db_job.status = "failed"
                     db_job.current_stage = "failed"
                     db_job.error_message = str(exc)
         except Exception:
@@ -1743,7 +1868,7 @@ async def run_render_pipeline(render_id: str, req_data: dict):
 def submit_render_export(
     req: RenderExportRequest,
     background_tasks: BackgroundTasks,
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User = Depends(get_current_user)
 ):
     render_id = f"rnd-{uuid.uuid4().hex[:8]}"
     duration = req.duration or (req.end_time - req.start_time if req.end_time and req.start_time else 18.5)
@@ -1755,9 +1880,16 @@ def submit_render_export(
 
     preset_name = req.captionStyle.animationPreset if req.captionStyle else "word-highlight"
 
-    user = current_user if isinstance(current_user, User) else None
-    user_id = (user.id if user else None) or req.user_id
+    # Never trust client-supplied req.user_id; bind strictly to verified JWT user
+    user_id = str(current_user.id)
     project_id = req.project_id
+
+    if project_id:
+        s_chk = get_session()
+        try:
+            verify_project_ownership(project_id, current_user, s_chk)
+        finally:
+            s_chk.close()
 
     job_data = {
         "job_id": render_id,
@@ -1825,24 +1957,71 @@ def submit_render_export(
 
     return RenderJobStatusResponse(**job_data)
 
+def _assert_render_owner(job_id: str, current_user: User) -> dict:
+    render = renders_db.get(job_id)
+    if render:
+        owner = render.get("user_id")
+        if owner and owner != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this render job.")
+        return render
+    session = get_session()
+    try:
+        db_job = session.get(RenderJob, job_id)
+        if not db_job:
+            raise HTTPException(status_code=404, detail="Render job not found.")
+        if db_job.user_id and db_job.user_id != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this render job.")
+        cfg = db_job.render_config or {}
+        return {
+            "job_id": db_job.id,
+            "clip_id": cfg.get("clip_id", ""),
+            "project_id": db_job.project_id,
+            "user_id": db_job.user_id,
+            "title": cfg.get("clip_title", "FRAMORA_EXPORT"),
+            "status": db_job.status,
+            "progress": db_job.progress_percent,
+            "current_stage": db_job.current_stage,
+            "aspect_ratio": cfg.get("aspect_ratio", "9:16"),
+            "resolution": cfg.get("resolution", "1080x1920"),
+            "fps": cfg.get("fps", 60),
+            "format": cfg.get("format", "mp4"),
+            "burn_captions": cfg.get("burn_captions", False),
+            "caption_preset": "word-highlight",
+            "duration": cfg.get("duration", 0.0),
+            "estimated_size_bytes": 0,
+            "actual_size_bytes": db_job.actual_size_bytes,
+            "actual_size_formatted": None,
+            "thumbnail_url": None,
+            "download_url": f"/api/render/download/{db_job.id}" if db_job.status == "completed" else None,
+            "storage_key": db_job.output_uri,
+            "error_message": db_job.error_message,
+            "created_at": db_job.created_at.timestamp() if db_job.created_at else time.time(),
+            "completed_at": db_job.completed_at.timestamp() if db_job.completed_at else None,
+            "file_path": None,
+            "logs": [],
+        }
+    finally:
+        session.close()
+
+
 @app.get("/api/render/jobs", response_model=List[RenderJobStatusResponse])
-def get_all_renders():
-    # Return all renders sorted by creation descending
-    sorted_renders = sorted(renders_db.values(), key=lambda r: r["created_at"], reverse=True)
+def get_all_renders(current_user: User = Depends(get_current_user)):
+    is_admin = getattr(current_user, "is_superuser", False)
+    filtered = [
+        r for r in renders_db.values()
+        if is_admin or r.get("user_id") == str(current_user.id)
+    ]
+    sorted_renders = sorted(filtered, key=lambda r: r["created_at"], reverse=True)
     return [RenderJobStatusResponse(**r) for r in sorted_renders]
 
 @app.get("/api/render/jobs/{job_id}", response_model=RenderJobStatusResponse)
-def get_render_job(job_id: str):
-    render = renders_db.get(job_id)
-    if not render:
-        raise HTTPException(status_code=404, detail="Render job not found.")
+def get_render_job(job_id: str, current_user: User = Depends(get_current_user)):
+    render = _assert_render_owner(job_id, current_user)
     return RenderJobStatusResponse(**render)
 
 @app.post("/api/render/jobs/{job_id}/cancel")
-def cancel_render_job(job_id: str):
-    render = renders_db.get(job_id)
-    if not render:
-        raise HTTPException(status_code=404, detail="Render job not found.")
+def cancel_render_job(job_id: str, current_user: User = Depends(get_current_user)):
+    render = _assert_render_owner(job_id, current_user)
 
     if render["status"] in ("completed", "failed", "cancelled"):
         return {"status": render["status"], "message": "Job is no longer running."}
@@ -1854,13 +2033,18 @@ def cancel_render_job(job_id: str):
         "message": "Render job aborted by user command.",
         "level": "warn"
     })
+    try:
+        with transactional_session() as s:
+            db_job = s.get(RenderJob, job_id)
+            if db_job:
+                db_job.status = "cancelled"
+    except Exception:
+        pass
     return {"status": "cancelled", "job_id": job_id, "message": "Job cancelled."}
 
 @app.post("/api/render/jobs/{job_id}/retry")
-def retry_render_job(job_id: str, background_tasks: BackgroundTasks):
-    render = renders_db.get(job_id)
-    if not render:
-        raise HTTPException(status_code=404, detail="Render job not found.")
+def retry_render_job(job_id: str, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
+    render = _assert_render_owner(job_id, current_user)
 
     render["status"] = "queued"
     render["progress"] = 0
@@ -1877,44 +2061,65 @@ def retry_render_job(job_id: str, background_tasks: BackgroundTasks):
     return RenderJobStatusResponse(**render)
 
 @app.get("/api/render/download/{job_id}")
-def download_rendered_file(job_id: str):
-    render = renders_db.get(job_id)
-    if not render:
-        raise HTTPException(status_code=404, detail="Render job not found.")
+def download_rendered_file(job_id: str, current_user: User = Depends(get_current_user)):
+    render = _assert_render_owner(job_id, current_user)
+
+    storage_key = render.get("storage_key")
+    provider = StorageManager.get_provider()
+    if storage_key and hasattr(provider, "client"):
+        from fastapi.responses import RedirectResponse
+        signed_url = provider.get_signed_url(storage_key, expires_in_seconds=900)
+        return RedirectResponse(url=signed_url, status_code=307)
 
     file_path = render.get("file_path")
-    if not file_path or not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="Render artifact expired or not found on disk.")
+    if file_path and os.path.exists(file_path):
+        from fastapi.responses import FileResponse
+        return FileResponse(path=file_path, media_type="video/mp4", filename=os.path.basename(file_path))
 
-    from fastapi.responses import FileResponse
-    filename = os.path.basename(file_path)
-    return FileResponse(
-        path=file_path,
-        media_type="video/mp4",
-        filename=filename
-    )
+    if storage_key and provider.object_exists(storage_key):
+        from fastapi.responses import Response
+        data = provider.get_object(storage_key)
+        return Response(content=data, media_type="video/mp4", headers={"Content-Disposition": f'attachment; filename="{os.path.basename(storage_key)}"'})
+
+    raise HTTPException(status_code=404, detail="Render artifact expired or not found.")
 
 @app.post("/api/render/zip")
-def create_render_zip(req: RenderBatchZipRequest):
+def create_render_zip(req: RenderBatchZipRequest, current_user: User = Depends(get_current_user)):
     if not req.job_ids:
         raise HTTPException(status_code=400, detail="No job IDs specified for batch ZIP.")
 
     valid_files = []
     for jid in req.job_ids:
-        r = renders_db.get(jid)
-        if r and r.get("status") == "completed" and r.get("file_path") and os.path.exists(r["file_path"]):
+        r = _assert_render_owner(jid, current_user)
+        if r.get("status") == "completed" and r.get("file_path") and os.path.exists(r["file_path"]):
             valid_files.append((jid, r["title"], r["file_path"]))
 
     if not valid_files:
         raise HTTPException(status_code=400, detail="None of the selected jobs have completed files available.")
 
     zip_id = f"batch_{uuid.uuid4().hex[:8]}"
-    zip_path = os.path.join(RENDER_OUTPUT_DIR, f"{zip_id}_FRAMORA_EXPORT_BATCH.zip")
+    zip_filename = f"{zip_id}_FRAMORA_EXPORT_BATCH.zip"
+    zip_path = os.path.join(RENDER_OUTPUT_DIR, zip_filename)
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for jid, title, fpath in valid_files:
             arcname = f"{title.replace(' ', '_')}_{jid[-4:]}.mp4"
             zf.write(fpath, arcname=arcname)
+
+    zip_key = StorageManager.build_export_key(str(current_user.id), zip_id, zip_filename)
+    try:
+        StorageManager.get_provider().put_object(key=zip_key, data=zip_path, content_type="application/zip")
+    except Exception:
+        zip_key = None
+
+    renders_db[zip_id] = {
+        "job_id": zip_id,
+        "user_id": str(current_user.id),
+        "file_path": zip_path,
+        "storage_key": zip_key,
+        "status": "completed",
+        "created_at": time.time(),
+    }
 
     return {
         "status": "ready",
@@ -1925,16 +2130,25 @@ def create_render_zip(req: RenderBatchZipRequest):
     }
 
 @app.get("/api/render/download_zip/{zip_id}")
-def download_render_zip(zip_id: str):
-    zip_path = os.path.join(RENDER_OUTPUT_DIR, f"{zip_id}_FRAMORA_EXPORT_BATCH.zip")
-    if not os.path.exists(zip_path):
+def download_render_zip(zip_id: str, current_user: User = Depends(get_current_user)):
+    meta = renders_db.get(zip_id)
+    if meta:
+        if meta.get("user_id") and meta.get("user_id") != str(current_user.id) and not getattr(current_user, "is_superuser", False):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this ZIP export.")
+        if meta.get("storage_key") and hasattr(StorageManager.get_provider(), "client"):
+            from fastapi.responses import RedirectResponse
+            return RedirectResponse(url=StorageManager.get_provider().get_signed_url(meta["storage_key"], expires_in_seconds=900), status_code=307)
+
+    safe_zip_id = os.path.basename(zip_id)
+    zip_path = os.path.join(RENDER_OUTPUT_DIR, f"{safe_zip_id}_FRAMORA_EXPORT_BATCH.zip")
+    if not meta or not os.path.exists(zip_path):
         raise HTTPException(status_code=404, detail="Requested ZIP bundle expired or missing.")
 
     from fastapi.responses import FileResponse
     return FileResponse(
         path=zip_path,
         media_type="application/zip",
-        filename=f"FRAMORA_EXPORT_BATCH_{zip_id}.zip"
+        filename=f"FRAMORA_EXPORT_BATCH_{safe_zip_id}.zip"
     )
 
 # ---------------------------------------------------------------------------
@@ -2414,26 +2628,19 @@ def search_canonical_transcript(project_id: str, q: str):
 @app.post("/api/v2/projects/{project_id}/assets/upload", response_model=MediaJobSubmitResponse, status_code=status.HTTP_202_ACCEPTED, tags=["V2 Media Processing"])
 def upload_project_asset(
     project_id: str,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    current_user: Optional[User] = Depends(get_optional_current_user)
+    current_user: User = Depends(get_current_user)
 ):
     """
     Accepts raw media upload for a project, registers authoritative MediaAsset,
     enforces storage quotas, validates container magic bytes, creates persistent MediaProcessingJob,
-    and dispatches Celery background processing.
+    uploads to private storage, and dispatches background processing (Celery or in-process fallback).
     """
-    user = current_user if isinstance(current_user, User) else None
-    if settings.is_production and not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
-
+    user = current_user
     session = get_session()
     try:
-        if user:
-            verify_project_ownership(project_id, user, session)
-        else:
-            proj = TimelineRepository.get_project(session, project_id)
-            if not proj:
-                raise HTTPException(status_code=404, detail="Project not found")
+        verify_project_ownership(project_id, user, session)
     finally:
         session.close()
 
@@ -2507,6 +2714,17 @@ def upload_project_asset(
             h.update(c)
     file_sha256 = h.hexdigest()
 
+    storage_key = StorageManager.build_original_key(str(user.id), asset_id, clean_name)
+    try:
+        StorageManager.get_provider().put_object(
+            key=storage_key,
+            data=dest_path,
+            content_type=file.content_type or "video/mp4",
+        )
+    except Exception as st_exc:
+        logger.warning(f"V2 upload storage fallback to local path: {st_exc}")
+        storage_key = dest_path
+
     with transactional_session() as s:
         if user:
             AuthService.check_and_update_storage_quota(s, user.id, total_bytes)
@@ -2518,13 +2736,13 @@ def upload_project_asset(
             content_sha256=file_sha256,
             file_size_bytes=total_bytes,
             duration_seconds=0.0,
-            user_id=user.id if user else None
+            user_id=user.id
         )
         MediaAssetRepository.add_representation(
             session=s,
             asset_id=asset.id,
             representation_type="original",
-            storage_uri=dest_path,
+            storage_uri=storage_key,
             file_size_bytes=total_bytes,
             checksum_sha256=file_sha256,
             is_ready=True
@@ -2535,16 +2753,15 @@ def upload_project_asset(
             asset_id=asset.id,
             job_type="ingest_pipeline"
         )
-        if user:
-            job.user_id = user.id
+        job.user_id = user.id
         assigned_job_id = job.id
         assigned_asset_id = asset.id
 
-    task = process_media_asset_pipeline.delay(assigned_job_id, project_id, assigned_asset_id, dest_path)
+    task_id = _dispatch_v2_media_job(background_tasks, assigned_job_id, project_id, assigned_asset_id, dest_path)
     with transactional_session() as s:
         j = MediaProcessingJobRepository.get_job(s, assigned_job_id)
         if j:
-            j.celery_task_id = task.id
+            j.celery_task_id = task_id
 
     return MediaJobSubmitResponse(
         job_id=assigned_job_id,
@@ -2555,10 +2772,11 @@ def upload_project_asset(
     )
 
 @app.get("/api/v2/projects/{project_id}/jobs/{job_id}", response_model=MediaJobResponse, tags=["V2 Media Processing"])
-def get_media_processing_job(project_id: str, job_id: str):
+def get_media_processing_job(project_id: str, job_id: str, current_user: User = Depends(get_current_user)):
     """Retrieves authoritative persistent status and stage for an asynchronous media job."""
     session = get_session()
     try:
+        verify_project_ownership(project_id, current_user, session)
         job = MediaProcessingJobRepository.get_job(session, job_id)
         if not job or job.project_id != project_id:
             raise HTTPException(status_code=404, detail="Media processing job not found")
@@ -2584,10 +2802,11 @@ def get_media_processing_job(project_id: str, job_id: str):
         session.close()
 
 @app.get("/api/v2/projects/{project_id}/jobs", response_model=List[MediaJobResponse], tags=["V2 Media Processing"])
-def list_media_processing_jobs(project_id: str, limit: int = 50):
+def list_media_processing_jobs(project_id: str, limit: int = 50, current_user: User = Depends(get_current_user)):
     """Lists persistent media processing jobs for a project."""
     session = get_session()
     try:
+        verify_project_ownership(project_id, current_user, session)
         jobs = MediaProcessingJobRepository.list_jobs(session, project_id, limit=limit)
         return [
             MediaJobResponse(
@@ -2614,9 +2833,10 @@ def list_media_processing_jobs(project_id: str, limit: int = 50):
         session.close()
 
 @app.post("/api/v2/projects/{project_id}/jobs/{job_id}/cancel", tags=["V2 Media Processing"])
-def cancel_media_processing_job(project_id: str, job_id: str):
+def cancel_media_processing_job(project_id: str, job_id: str, current_user: User = Depends(get_current_user)):
     """Requests cancellation of an in-flight media processing job."""
     with transactional_session() as session:
+        verify_project_ownership(project_id, current_user, session)
         job = MediaProcessingJobRepository.get_job(session, job_id)
         if not job or job.project_id != project_id:
             raise HTTPException(status_code=404, detail="Media processing job not found")
@@ -2633,9 +2853,10 @@ def cancel_media_processing_job(project_id: str, job_id: str):
         return {"status": "cancelled", "job_id": job_id}
 
 @app.post("/api/v2/projects/{project_id}/jobs/{job_id}/retry", tags=["V2 Media Processing"])
-def retry_media_processing_job(project_id: str, job_id: str):
+def retry_media_processing_job(project_id: str, job_id: str, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
     """Retries an eligible failed or cancelled media processing job."""
     with transactional_session() as session:
+        verify_project_ownership(project_id, current_user, session)
         job = MediaProcessingJobRepository.get_job(session, job_id)
         if not job or job.project_id != project_id:
             raise HTTPException(status_code=404, detail="Media processing job not found")
@@ -2656,13 +2877,13 @@ def retry_media_processing_job(project_id: str, job_id: str):
 
         MediaProcessingJobRepository.retry_job(session, job_id)
 
-    task = process_media_asset_pipeline.delay(job_id, project_id, asset_id, file_path)
+    task_id = _dispatch_v2_media_job(background_tasks, job_id, project_id, asset_id, file_path)
     with transactional_session() as session:
         j = MediaProcessingJobRepository.get_job(session, job_id)
         if j:
-            j.celery_task_id = task.id
+            j.celery_task_id = task_id
 
-    return {"status": "retrying", "job_id": job_id, "task_id": task.id}
+    return {"status": "retrying", "job_id": job_id, "task_id": task_id}
 
 # ============================================================================
 # V2 Unified Media Library & Export Center Endpoints (Phase 2I.4)
