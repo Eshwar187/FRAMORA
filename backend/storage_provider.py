@@ -174,27 +174,44 @@ class SupabaseStorageProvider(BaseStorageProvider):
         content_type: str = "application/octet-stream"
     ) -> Dict[str, Any]:
         clean_key = self._clean_key(key)
+        file_options = {"content-type": content_type, "upsert": "true"}
 
-        payload_bytes: bytes
         if isinstance(data, bytes):
-            payload_bytes = data
+            size_bytes = len(data)
+            res = self.client.storage.from_(self.bucket_name).upload(
+                path=clean_key,
+                file=data,
+                file_options=file_options,
+            )
         elif isinstance(data, (str, Path)) and os.path.exists(str(data)):
-            payload_bytes = Path(data).read_bytes()
+            size_bytes = os.path.getsize(str(data))
+            with open(str(data), "rb") as fh:
+                res = self.client.storage.from_(self.bucket_name).upload(
+                    path=clean_key,
+                    file=fh,
+                    file_options=file_options,
+                )
         elif hasattr(data, "read"):
-            payload_bytes = data.read()
+            # Stream file-like handle without buffering entire file when possible
+            try:
+                cur = data.tell()
+                data.seek(0, os.SEEK_END)
+                size_bytes = data.tell()
+                data.seek(cur)
+            except Exception:
+                size_bytes = 0
+            res = self.client.storage.from_(self.bucket_name).upload(
+                path=clean_key,
+                file=data,
+                file_options=file_options,
+            )
         else:
             raise ValueError(f"Unsupported payload type for Supabase put_object: {type(data)}")
-
-        res = self.client.storage.from_(self.bucket_name).upload(
-            path=clean_key,
-            file=payload_bytes,
-            file_options={"content-type": content_type, "upsert": "true"}
-        )
 
         return {
             "key": clean_key,
             "bucket": self.bucket_name,
-            "size": len(payload_bytes),
+            "size": size_bytes,
             "provider": STORAGE_PROVIDER_SUPABASE,
             "response": str(res)
         }

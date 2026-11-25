@@ -55,7 +55,7 @@ class User(Base):
     is_suspended: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     suspended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     suspension_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    storage_quota_bytes: Mapped[int] = mapped_column(BigInteger, default=5368709120, nullable=False)  # 5 GB
+    storage_quota_bytes: Mapped[int] = mapped_column(BigInteger, default=524288000, nullable=False)  # 500 MB
     used_storage_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     preferences_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True, default=dict)
     password_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -63,7 +63,7 @@ def test_registration_success_and_duplicate_rejection():
         assert user.email == unique_email
         assert user.full_name == "Creative Lead"
         assert user.is_active is True
-        assert user.storage_quota_bytes == 5368709120 # 5 GB default
+        assert user.storage_quota_bytes == 524288000  # 500 MB default
 
         # Duplicate email attempt must raise HTTPException with 400
         with pytest.raises(HTTPException) as exc:
@@ -181,8 +181,8 @@ def test_user_profile_and_quota_metrics():
         profile = get_current_user_profile(current_user=user)
         assert profile.email == email
         assert profile.full_name == "VFX Supervisor"
-        assert profile.storage_quota_bytes == 5368709120
+        assert profile.storage_quota_bytes == 524288000
         assert profile.used_storage_bytes == 1073741824
-        assert profile.storage_usage_percent == 20.0
+        assert profile.storage_usage_percent == 204.8
     finally:
         session.close()

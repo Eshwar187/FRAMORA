@@ -9,6 +9,7 @@ from typing import Optional, Tuple, Dict, Any
 from sqlalchemy.orm import Session, object_session
 from sqlalchemy import select, and_, update, or_, func
 
+from config import settings
 from db.models import User, TokenRevocation, RefreshToken
 from auth.security import (
     hash_password,
@@ -54,7 +55,7 @@ class AuthService:
             full_name=full_name.strip() if full_name else None,
             is_active=True,
             is_superuser=is_superuser,
-            storage_quota_bytes=5368709120, # 5 GB default
+            storage_quota_bytes=int(settings.DEFAULT_STORAGE_QUOTA_MB) * 1024 * 1024,
             used_storage_bytes=0
         )
         session.add(user)

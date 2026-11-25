@@ -93,7 +93,7 @@ except ImportError:
 from ass_generator import generate_ass_content, write_ass_file
 from highlight_detector import generate_candidate_clips_from_segments
 from transcription import transcribe_video, load_colab_pipeline_transcript, TranscriptionUnavailableError
-from render_engine import execute_ffmpeg_render
+from render_engine import execute_ffmpeg_render, cancel_active_ffmpeg_process, validate_export_profile
 
 try:
     from worker.celery_app import celery_app, get_worker_health
@@ -1649,14 +1649,96 @@ def generate_sample_candidates(source_duration: float) -> List[CandidateClipMode
     return candidates
 
 import shutil
+import tempfile
+import threading
 import zipfile
+
+_ACTIVE_RENDER_LOCK = threading.Lock()
+
+
+def _sync_render_job_to_db(render_id: str, **fields) -> None:
+    """Persists render job state updates to PostgreSQL RenderJob safely."""
+    try:
+        with transactional_session() as s:
+            db_job = s.get(RenderJob, render_id)
+            if not db_job:
+                return
+            for k, v in fields.items():
+                if hasattr(db_job, k):
+                    setattr(db_job, k, v)
+    except Exception as exc:
+        logger.warning(f"RenderJob DB sync skipped for {render_id}: {exc}")
+
+
+def _render_dict_from_db(db_job: RenderJob) -> dict:
+    """Reconstructs a RenderJobStatusResponse-compatible dictionary from PostgreSQL."""
+    cfg = db_job.render_config or {}
+    size_bytes = db_job.actual_size_bytes
+    size_fmt = None
+    if size_bytes is not None:
+        size_mb = size_bytes / (1024 * 1024)
+        size_fmt = f"{size_mb:.1f} MB" if size_mb >= 1.0 else f"{size_bytes // 1024} KB"
+    return {
+        "job_id": db_job.id,
+        "clip_id": cfg.get("clip_id", ""),
+        "project_id": db_job.project_id,
+        "user_id": db_job.user_id,
+        "title": cfg.get("clip_title", "FRAMORA_EXPORT"),
+        "status": db_job.status,
+        "progress": db_job.progress_percent,
+        "current_stage": db_job.current_stage,
+        "aspect_ratio": cfg.get("aspect_ratio", "9:16"),
+        "resolution": cfg.get("resolution", "1080x1920"),
+        "fps": cfg.get("fps", 30),
+        "format": cfg.get("format", "mp4"),
+        "burn_captions": cfg.get("burn_captions", False),
+        "caption_preset": "word-highlight",
+        "duration": cfg.get("duration", 0.0),
+        "estimated_size_bytes": 0,
+        "actual_size_bytes": size_bytes,
+        "actual_size_formatted": size_fmt,
+        "thumbnail_url": None,
+        "download_url": f"/api/render/download/{db_job.id}" if db_job.status == "completed" else None,
+        "storage_key": db_job.output_uri,
+        "error_message": db_job.error_message,
+        "retry_count": db_job.retry_count,
+        "created_at": db_job.created_at.timestamp() if db_job.created_at else time.time(),
+        "completed_at": db_job.completed_at.timestamp() if db_job.completed_at else None,
+        "file_path": None,
+        "render_config": cfg,
+        "logs": [],
+    }
+
 
 # Background Render Worker
 async def run_render_pipeline(render_id: str, req_data: dict):
     render = renders_db.get(render_id)
     if not render:
+        session = get_session()
+        try:
+            db_job = session.get(RenderJob, render_id)
+            if db_job:
+                render = _render_dict_from_db(db_job)
+                renders_db[render_id] = render
+                if not req_data:
+                    req_data = db_job.render_config or {}
+        finally:
+            session.close()
+    if not render:
         return
 
+    acquired = _ACTIVE_RENDER_LOCK.acquire(blocking=False)
+    if not acquired:
+        err_msg = "Another heavy render is currently running on this server instance; please retry shortly."
+        render["status"] = "failed"
+        render["current_stage"] = "failed"
+        render["error_message"] = err_msg
+        _sync_render_job_to_db(render_id, status="failed", current_stage="failed", error_message=err_msg)
+        return
+
+    temp_source_file = None
+    ass_path = None
+    out_path = None
     try:
         render["status"] = "processing"
         render["progress"] = 10
@@ -1667,19 +1749,35 @@ async def run_render_pipeline(render_id: str, req_data: dict):
             "message": f"Analyzing source stream geometry and audio channels for '{render['title']}'...",
             "level": "info"
         })
+        _sync_render_job_to_db(render_id, status="running", progress_percent=10, current_stage="analyzing_stream", started_at=utc_now())
 
-        # Locate source video and transcript tokens
+        # Locate source video strictly for this owner/source_job_id (no cross-user fallback)
+        owner_id = str(render.get("user_id") or "")
+        source_job_id = req_data.get("source_job_id")
         source_path = None
         all_words = []
-        for j in jobs_db.values():
-            if j.get("file_path") and os.path.exists(j["file_path"]):
-                source_path = j["file_path"]
-            if j.get("all_words"):
-                all_words = j["all_words"]
-            if source_path and all_words:
-                break
 
-        if not all_words:
+        if source_job_id and source_job_id in jobs_db:
+            j = jobs_db[source_job_id]
+            if not j.get("user_id") or str(j.get("user_id")) == owner_id:
+                if j.get("file_path") and os.path.exists(j["file_path"]):
+                    source_path = j["file_path"]
+                all_words = j.get("all_words") or []
+
+        if not source_path:
+            src_key = req_data.get("source_storage_key")
+            if not src_key and source_job_id and source_job_id in jobs_db:
+                src_key = jobs_db[source_job_id].get("storage_key")
+            if src_key:
+                provider = StorageManager.get_provider()
+                if provider.object_exists(src_key):
+                    fd, temp_source_file = tempfile.mkstemp(prefix=f"framora_src_{render_id}_", suffix=".mp4")
+                    os.close(fd)
+                    with open(temp_source_file, "wb") as tf:
+                        tf.write(provider.get_object(src_key))
+                    source_path = temp_source_file
+
+        if not all_words and req_data.get("burn_captions", render.get("burn_captions", False)):
             colab_data = load_colab_pipeline_transcript()
             for seg in colab_data.get("segments", []):
                 for w in seg.get("words", []):
@@ -1694,7 +1792,6 @@ async def run_render_pipeline(render_id: str, req_data: dict):
         if end_time <= start_time:
             end_time = start_time + 18.5
 
-        await asyncio.sleep(0.4)
         if render.get("status") == "cancelled":
             return
 
@@ -1707,9 +1804,9 @@ async def run_render_pipeline(render_id: str, req_data: dict):
             "message": f"Building {render['aspect_ratio']} canvas and {render['resolution']} spatial matrix...",
             "level": "info"
         })
+        _sync_render_job_to_db(render_id, progress_percent=35, current_stage="framing_crop")
 
         # Stage 3: Rasterizing Captions / Building ASS
-        ass_path = None
         if req_data.get("burn_captions", render.get("burn_captions", True)):
             render["progress"] = 60
             render["current_stage"] = "rasterizing_captions"
@@ -1719,6 +1816,7 @@ async def run_render_pipeline(render_id: str, req_data: dict):
                 "message": "Generating animated ASS subtitle script with karaoke timing (\\kf tags)...",
                 "level": "info"
             })
+            _sync_render_job_to_db(render_id, progress_percent=60, current_stage="rasterizing_captions")
 
             clip_words = []
             for w in all_words:
@@ -1746,13 +1844,13 @@ async def run_render_pipeline(render_id: str, req_data: dict):
                 "level": "success"
             })
 
-        await asyncio.sleep(0.4)
         if render.get("status") == "cancelled":
             return
 
         # Stage 4: Encoding Stream via FFmpeg
         render["progress"] = 80
         render["current_stage"] = "encoding_stream"
+        _sync_render_job_to_db(render_id, progress_percent=80, current_stage="encoding_stream")
         out_filename = f"{render_id}_{render['title'].replace(' ', '_')}.{render['format']}"
         out_path = os.path.join(RENDER_OUTPUT_DIR, out_filename)
 
@@ -1763,8 +1861,8 @@ async def run_render_pipeline(render_id: str, req_data: dict):
             "level": "info"
         })
 
-        dummy_source = source_path or os.path.join(os.path.dirname(__file__), "colab_pipeline", "short_01_vertical.mp4")
-        
+        render_source = source_path or os.path.join(os.path.dirname(__file__), "colab_pipeline", "short_01_vertical.mp4")
+
         def render_log_cb(msg: str, level: str = "info"):
             render["logs"].append({
                 "timestamp": get_iso_time(),
@@ -1775,7 +1873,7 @@ async def run_render_pipeline(render_id: str, req_data: dict):
 
         success, msg = await asyncio.to_thread(
             execute_ffmpeg_render,
-            input_video=dummy_source,
+            input_video=render_source,
             output_path=out_path,
             start_time=start_time,
             end_time=end_time,
@@ -1783,34 +1881,49 @@ async def run_render_pipeline(render_id: str, req_data: dict):
             resolution=render.get("resolution", "1080x1920"),
             fps=render.get("fps", 60),
             ass_subtitle_path=ass_path,
-            log_callback=render_log_cb
+            log_callback=render_log_cb,
+            job_id=render_id,
+            timeline_clips=req_data.get("timeline") or req_data.get("clips"),
         )
 
-        if not success:
-            raise RuntimeError(msg)
+        if render.get("status") == "cancelled":
+            return
 
-        # Stage 5: Packaging & Uploading to Private Storage
+        if not success or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+            raise RuntimeError(msg or "FFmpeg failed to produce a valid non-empty output file.")
+
+        file_bytes = os.path.getsize(out_path)
+
+        # Stage 5: Packaging & Uploading to Private Storage (streamed, verified before completion)
         render["progress"] = 95
+        render["current_stage"] = "uploading_export"
+        _sync_render_job_to_db(render_id, progress_percent=95, current_stage="uploading_export")
         user_id = str(render.get("user_id") or "anonymous")
         storage_key = StorageManager.build_export_key(user_id, render_id, out_filename)
+        provider = StorageManager.get_provider()
+        is_cloud = hasattr(provider, "client")
+
         try:
-            StorageManager.get_provider().put_object(
+            provider.put_object(
                 key=storage_key,
                 data=out_path,
                 content_type="video/mp4",
             )
+            if not provider.object_exists(storage_key):
+                raise RuntimeError("Uploaded export object could not be verified in storage.")
             render["storage_key"] = storage_key
         except Exception as st_exc:
-            logger.warning(f"Storage upload fallback to local path for {render_id}: {st_exc}")
+            if is_cloud or settings.is_production:
+                raise RuntimeError(f"Persistent storage upload failed: {st_exc}") from st_exc
+            logger.warning(f"Local storage fallback for {render_id}: {st_exc}")
             storage_key = out_filename
 
         render["progress"] = 100
         render["status"] = "completed"
         render["current_stage"] = "completed"
         render["completed_at"] = time.time()
-        render["file_path"] = out_path
+        render["file_path"] = out_path if not is_cloud else None
 
-        file_bytes = os.path.getsize(out_path) if os.path.exists(out_path) else 1024
         size_mb = file_bytes / (1024 * 1024)
         size_formatted = f"{size_mb:.1f} MB" if size_mb >= 1.0 else f"{file_bytes // 1024} KB"
 
@@ -1824,45 +1937,48 @@ async def run_render_pipeline(render_id: str, req_data: dict):
             "level": "success"
         })
 
-        try:
-            with transactional_session() as s:
-                db_job = s.get(RenderJob, render_id)
-                if db_job:
-                    db_job.status = "completed"
-                    db_job.progress_percent = 100
-                    db_job.current_stage = "completed"
-                    db_job.output_uri = storage_key
-                    db_job.actual_size_bytes = file_bytes
-                    db_job.completed_at = utc_now()
-        except Exception:
-            pass
+        _sync_render_job_to_db(
+            render_id,
+            status="completed",
+            progress_percent=100,
+            current_stage="completed",
+            output_uri=storage_key,
+            actual_size_bytes=file_bytes,
+            completed_at=utc_now(),
+        )
+
+        # Release local ephemeral output after verified cloud upload
+        if is_cloud and out_path and os.path.exists(out_path):
+            try:
+                os.remove(out_path)
+            except OSError:
+                pass
 
     except Exception as exc:
-        render["status"] = "failed"
-        render["error_message"] = str(exc)
-        render["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "failed",
-            "message": f"Render Engine error: {str(exc)}",
-            "level": "error"
-        })
-        try:
-            with transactional_session() as s:
-                db_job = s.get(RenderJob, render_id)
-                if db_job:
-                    db_job.status = "failed"
-                    db_job.error_message = str(exc)
-        except Exception:
-            pass
-        try:
-            with transactional_session() as s:
-                db_job = s.get(RenderJob, render_id)
-                if db_job:
-                    db_job.status = "failed"
-                    db_job.current_stage = "failed"
-                    db_job.error_message = str(exc)
-        except Exception:
-            pass
+        if render.get("status") != "cancelled":
+            render["status"] = "failed"
+            render["current_stage"] = "failed"
+            render["error_message"] = str(exc)
+            render["logs"].append({
+                "timestamp": get_iso_time(),
+                "stage": "failed",
+                "message": f"Render Engine error: {str(exc)}",
+                "level": "error"
+            })
+            _sync_render_job_to_db(
+                render_id,
+                status="failed",
+                current_stage="failed",
+                error_message=str(exc),
+            )
+    finally:
+        _ACTIVE_RENDER_LOCK.release()
+        for tmp_f in (temp_source_file, ass_path):
+            if tmp_f and os.path.exists(tmp_f):
+                try:
+                    os.remove(tmp_f)
+                except OSError:
+                    pass
 
 @app.post("/api/render/export", response_model=RenderJobStatusResponse)
 def submit_render_export(
@@ -1870,18 +1986,36 @@ def submit_render_export(
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user)
 ):
+    try:
+        validate_export_profile(req.aspect_ratio, req.resolution, req.fps, req.format)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    # Never trust client-supplied req.user_id; bind strictly to verified JWT user
+    user_id = str(current_user.id)
+
+    # Enforce single active heavy render per web process and prevent duplicate user exports
+    if _ACTIVE_RENDER_LOCK.locked():
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Another export is currently rendering on this server instance. Please retry shortly."
+        )
+
+    for existing in renders_db.values():
+        if existing.get("user_id") == user_id and existing.get("status") in ("queued", "processing", "running"):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You already have an active export in progress."
+            )
+
     render_id = f"rnd-{uuid.uuid4().hex[:8]}"
     duration = req.duration or (req.end_time - req.start_time if req.end_time and req.start_time else 18.5)
-    
-    # Calculate estimated bitrate in bytes
-    # Default 1080p @ 60fps ~ 14Mbps
+
+    # Default 720p/1080p bitrate estimate
     bitrate_bytes_per_sec = (14 * 1024 * 1024) // 8
     estimated_size = int(duration * bitrate_bytes_per_sec)
 
     preset_name = req.captionStyle.animationPreset if req.captionStyle else "word-highlight"
-
-    # Never trust client-supplied req.user_id; bind strictly to verified JWT user
-    user_id = str(current_user.id)
     project_id = req.project_id
 
     if project_id:
@@ -1890,6 +2024,14 @@ def submit_render_export(
             verify_project_ownership(project_id, current_user, s_chk)
         finally:
             s_chk.close()
+
+    req_payload = req.model_dump()
+    src_job_id = getattr(req, "source_job_id", None) or req_payload.get("source_job_id")
+    if src_job_id and src_job_id in jobs_db:
+        src_job = jobs_db[src_job_id]
+        if not src_job.get("user_id") or str(src_job.get("user_id")) == user_id:
+            if src_job.get("storage_key"):
+                req_payload["source_storage_key"] = src_job["storage_key"]
 
     job_data = {
         "job_id": render_id,
@@ -1916,6 +2058,7 @@ def submit_render_export(
         "created_at": time.time(),
         "completed_at": None,
         "file_path": None,
+        "render_config": req_payload,
         "logs": [
             {
                 "timestamp": get_iso_time(),
@@ -1944,7 +2087,7 @@ def submit_render_export(
                         progress_percent=0,
                         current_stage="queued",
                         timeline_snapshot=pv.snapshot_json,
-                        render_config=req.model_dump(),
+                        render_config=req_payload,
                         created_at=utc_now()
                     )
                     s.add(db_job)
@@ -1953,7 +2096,7 @@ def submit_render_export(
         logger.warning(f"Could not persist DB RenderJob: {e}")
 
     renders_db[render_id] = job_data
-    background_tasks.add_task(run_render_pipeline, render_id, req.model_dump())
+    background_tasks.add_task(run_render_pipeline, render_id, req_payload)
 
     return RenderJobStatusResponse(**job_data)
 
@@ -1971,35 +2114,9 @@ def _assert_render_owner(job_id: str, current_user: User) -> dict:
             raise HTTPException(status_code=404, detail="Render job not found.")
         if db_job.user_id and db_job.user_id != str(current_user.id) and not getattr(current_user, "is_superuser", False):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this render job.")
-        cfg = db_job.render_config or {}
-        return {
-            "job_id": db_job.id,
-            "clip_id": cfg.get("clip_id", ""),
-            "project_id": db_job.project_id,
-            "user_id": db_job.user_id,
-            "title": cfg.get("clip_title", "FRAMORA_EXPORT"),
-            "status": db_job.status,
-            "progress": db_job.progress_percent,
-            "current_stage": db_job.current_stage,
-            "aspect_ratio": cfg.get("aspect_ratio", "9:16"),
-            "resolution": cfg.get("resolution", "1080x1920"),
-            "fps": cfg.get("fps", 60),
-            "format": cfg.get("format", "mp4"),
-            "burn_captions": cfg.get("burn_captions", False),
-            "caption_preset": "word-highlight",
-            "duration": cfg.get("duration", 0.0),
-            "estimated_size_bytes": 0,
-            "actual_size_bytes": db_job.actual_size_bytes,
-            "actual_size_formatted": None,
-            "thumbnail_url": None,
-            "download_url": f"/api/render/download/{db_job.id}" if db_job.status == "completed" else None,
-            "storage_key": db_job.output_uri,
-            "error_message": db_job.error_message,
-            "created_at": db_job.created_at.timestamp() if db_job.created_at else time.time(),
-            "completed_at": db_job.completed_at.timestamp() if db_job.completed_at else None,
-            "file_path": None,
-            "logs": [],
-        }
+        reconstructed = _render_dict_from_db(db_job)
+        renders_db[job_id] = reconstructed
+        return reconstructed
     finally:
         session.close()
 
@@ -2007,11 +2124,26 @@ def _assert_render_owner(job_id: str, current_user: User) -> dict:
 @app.get("/api/render/jobs", response_model=List[RenderJobStatusResponse])
 def get_all_renders(current_user: User = Depends(get_current_user)):
     is_admin = getattr(current_user, "is_superuser", False)
-    filtered = [
-        r for r in renders_db.values()
-        if is_admin or r.get("user_id") == str(current_user.id)
-    ]
-    sorted_renders = sorted(filtered, key=lambda r: r["created_at"], reverse=True)
+    uid = str(current_user.id)
+    merged: Dict[str, dict] = {}
+
+    session = get_session()
+    try:
+        q = session.query(RenderJob)
+        if not is_admin:
+            q = q.filter(RenderJob.user_id == uid)
+        for db_job in q.order_by(desc(RenderJob.created_at)).limit(100).all():
+            merged[db_job.id] = _render_dict_from_db(db_job)
+    except Exception as exc:
+        logger.warning(f"Render list DB query fallback: {exc}")
+    finally:
+        session.close()
+
+    for rid, r in renders_db.items():
+        if is_admin or r.get("user_id") == uid:
+            merged[rid] = r
+
+    sorted_renders = sorted(merged.values(), key=lambda r: r["created_at"], reverse=True)
     return [RenderJobStatusResponse(**r) for r in sorted_renders]
 
 @app.get("/api/render/jobs/{job_id}", response_model=RenderJobStatusResponse)
@@ -2026,38 +2158,55 @@ def cancel_render_job(job_id: str, current_user: User = Depends(get_current_user
     if render["status"] in ("completed", "failed", "cancelled"):
         return {"status": render["status"], "message": "Job is no longer running."}
 
+    terminated = cancel_active_ffmpeg_process(job_id)
     render["status"] = "cancelled"
+    render["current_stage"] = "cancelled"
     render["logs"].append({
         "timestamp": get_iso_time(),
-        "stage": render.get("current_stage", "cancelled"),
-        "message": "Render job aborted by user command.",
+        "stage": "cancelled",
+        "message": f"Render job aborted by user command (ffmpeg_terminated={terminated}).",
         "level": "warn"
     })
-    try:
-        with transactional_session() as s:
-            db_job = s.get(RenderJob, job_id)
-            if db_job:
-                db_job.status = "cancelled"
-    except Exception:
-        pass
+    _sync_render_job_to_db(job_id, status="cancelled", current_stage="cancelled")
     return {"status": "cancelled", "job_id": job_id, "message": "Job cancelled."}
 
 @app.post("/api/render/jobs/{job_id}/retry")
 def retry_render_job(job_id: str, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
     render = _assert_render_owner(job_id, current_user)
 
+    if render.get("status") in ("queued", "processing", "running"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Render job is already active.")
+
+    if _ACTIVE_RENDER_LOCK.locked():
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Another export is currently rendering on this server instance. Please retry shortly."
+        )
+
+    saved_config = render.get("render_config") or {}
+    new_retry_count = int(render.get("retry_count", 0)) + 1
+    render["retry_count"] = new_retry_count
     render["status"] = "queued"
     render["progress"] = 0
+    render["current_stage"] = "queued"
     render["error_message"] = None
     render["created_at"] = time.time()
     render["logs"].append({
         "timestamp": get_iso_time(),
         "stage": "queued",
-        "message": "Render retry initiated by operator.",
+        "message": f"Render retry #{new_retry_count} initiated by operator.",
         "level": "info"
     })
+    _sync_render_job_to_db(
+        job_id,
+        status="queued",
+        progress_percent=0,
+        current_stage="queued",
+        error_message=None,
+        retry_count=new_retry_count,
+    )
 
-    background_tasks.add_task(run_render_pipeline, job_id, {})
+    background_tasks.add_task(run_render_pipeline, job_id, saved_config)
     return RenderJobStatusResponse(**render)
 
 @app.get("/api/render/download/{job_id}")
