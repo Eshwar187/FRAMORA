@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     DEBUG: bool = os.getenv("DEBUG", "false").lower() in ("true", "1")
     PORT: int = int(os.getenv("PORT", "8000"))
     HOST: str = os.getenv("HOST", "0.0.0.0")
+    PUBLIC_API_URL: Optional[str] = os.getenv("PUBLIC_API_URL")
 
     # Tenancy & Security
     JWT_SECRET_KEY: str = os.getenv(

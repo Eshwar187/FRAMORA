@@ -100,11 +100,35 @@ try:
     from worker.media_tasks import process_media_asset_pipeline
     from ws_manager import ws_manager, notify_job_progress_sync
     from storage_provider import StorageManager
+    from ingest_pipeline import (
+        build_ingest_media_url,
+        compute_file_sha256,
+        create_persistent_ingest_job,
+        extract_ingest_audio,
+        get_persisted_storage_key,
+        hydrate_ingest_job_from_db,
+        probe_media_metadata,
+        resolve_ingest_source_path,
+        sync_ingest_job_to_db,
+        upsert_media_representation,
+    )
 except ImportError:
     from .worker.celery_app import celery_app, get_worker_health
     from .worker.media_tasks import process_media_asset_pipeline
     from .ws_manager import ws_manager, notify_job_progress_sync
     from .storage_provider import StorageManager
+    from .ingest_pipeline import (
+        build_ingest_media_url,
+        compute_file_sha256,
+        create_persistent_ingest_job,
+        extract_ingest_audio,
+        get_persisted_storage_key,
+        hydrate_ingest_job_from_db,
+        probe_media_metadata,
+        resolve_ingest_source_path,
+        sync_ingest_job_to_db,
+        upsert_media_representation,
+    )
 
 try:
     from ai import ai_router
@@ -276,11 +300,19 @@ def recover_interrupted_jobs() -> Dict[str, int]:
     try:
         with transactional_session() as s:
             stale_media = s.query(MediaProcessingJob).filter(
-                MediaProcessingJob.status.in_(["running", "queued"])
+                MediaProcessingJob.status.in_(["running", "queued", "processing"])
             ).all()
             for j in stale_media:
                 j.status = "failed"
                 j.error_message = "Interrupted by server restart; ready for retry."
+                logs = list(j.logs_json or [])
+                logs.append({
+                    "timestamp": get_iso_time(),
+                    "stage": j.current_stage or "failed",
+                    "message": "Interrupted by server restart; ready for retry.",
+                    "level": "warn",
+                })
+                j.logs_json = logs
                 recovered["media_jobs"] += 1
             stale_renders = s.query(RenderJob).filter(
                 RenderJob.status.in_(["running", "queued", "rendering"])
@@ -627,155 +659,325 @@ def get_iso_time() -> str:
 # ---------------------------------------------------------------------------
 # Background Processing Worker
 # ---------------------------------------------------------------------------
-async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_size: int):
+_INGEST_PIPELINE_SEMAPHORE: Optional[asyncio.Semaphore] = None
+_ACTIVE_INGEST_JOBS: set = set()
+
+
+def _get_ingest_semaphore() -> asyncio.Semaphore:
+    global _INGEST_PIPELINE_SEMAPHORE
+    if _INGEST_PIPELINE_SEMAPHORE is None:
+        _INGEST_PIPELINE_SEMAPHORE = asyncio.Semaphore(1)
+    return _INGEST_PIPELINE_SEMAPHORE
+
+
+async def run_video_pipeline(job_id: str, file_path: Optional[str], file_name: str, file_size: int):
+    if job_id in _ACTIVE_INGEST_JOBS:
+        logger.warning(f"Duplicate ingest execution blocked for job {job_id}")
+        return
+
     job = jobs_db.get(job_id)
+    if not job:
+        session = get_session()
+        try:
+            db_job = session.get(MediaProcessingJob, job_id)
+            if db_job:
+                job = hydrate_ingest_job_from_db(db_job)
+                jobs_db[job_id] = job
+        finally:
+            session.close()
     if not job:
         return
 
+    _ACTIVE_INGEST_JOBS.add(job_id)
+    source_path: Optional[str] = None
+    is_temp_source = False
+    extracted_audio_path: Optional[str] = None
+
     try:
-        # Stage 2: Extracting Audio & Media Analysis
-        job["current_stage"] = "extracting_audio"
-        job["stage_index"] = 2
-        job["progress_percent"] = 25
-        job["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "extracting_audio",
-            "message": f"Demuxing media stream from '{file_name}' ({file_size // 1024} KB)...",
-            "level": "info"
-        })
-        await asyncio.sleep(0.5)
+        async with _get_ingest_semaphore():
+            completed_stages = set(job.get("completed_stages") or [])
+            artifacts = dict(job.get("artifacts") or {})
+            user_id = str(job.get("user_id") or "anonymous")
 
-        if job.get("status") == "cancelled":
-            return
+            source_path, is_temp_source = await asyncio.to_thread(
+                resolve_ingest_source_path, job_id, job, UPLOAD_DIR
+            )
 
-        # Stage 3: Transcribing with Whisper & Word Alignment
-        job["current_stage"] = "transcribing"
-        job["stage_index"] = 3
-        job["progress_percent"] = 50
-        job["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "transcribing",
-            "message": "Invoking Whisper transcription engine with word-level alignment...",
-            "level": "info"
-        })
+            # Stage 2: Extracting Audio & Media Analysis (real FFprobe + FFmpeg)
+            if "extracting_audio" in completed_stages and isinstance(job.get("extracted_metadata"), dict):
+                meta = job["extracted_metadata"]
+                waveform = job.get("waveform") or [25] * 40
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "extracting_audio",
+                    "message": "Reusing verified media metadata and audio extraction artifacts.",
+                    "level": "info",
+                })
+            else:
+                job["current_stage"] = "extracting_audio"
+                job["stage_index"] = 2
+                job["progress_percent"] = 25
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "extracting_audio",
+                    "message": f"Probing streams and extracting audio from '{file_name}' ({file_size // 1024} KB)...",
+                    "level": "info"
+                })
+                sync_ingest_job_to_db(job_id, job)
 
-        # Run transcription in worker thread to prevent event-loop blocking
-        tx_result = await asyncio.to_thread(transcribe_video, file_path)
-        if not tx_result or (not tx_result.get("text") and not tx_result.get("segments")):
-            raise RuntimeError("Transcription returned empty results.")
-        job["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "transcribing",
-            "message": f"Transcription completed via {tx_result['engine']}: {len(tx_result['segments'])} segments, {len(tx_result['all_words'])} word tokens.",
-            "level": "success"
-        })
+                meta = await asyncio.to_thread(probe_media_metadata, source_path)
+                audio_info = await asyncio.to_thread(
+                    extract_ingest_audio, source_path, UPLOAD_DIR, job_id, meta["has_audio"]
+                )
+                extracted_audio_path = audio_info.get("audio_path")
+                waveform = audio_info.get("waveform") or [0] * 40
 
-        if job.get("status") == "cancelled":
-            return
+                if extracted_audio_path and os.path.exists(extracted_audio_path):
+                    audio_ext = audio_info.get("audio_format") or "mp3"
+                    audio_key = f"derived/{user_id}/{job_id}/audio.{audio_ext}"
+                    audio_mime = "audio/mpeg" if audio_ext == "mp3" else "audio/wav"
+                    await asyncio.to_thread(
+                        StorageManager.get_provider().put_object,
+                        audio_key,
+                        extracted_audio_path,
+                        audio_mime,
+                    )
+                    audio_sha = await asyncio.to_thread(compute_file_sha256, extracted_audio_path)
+                    upsert_media_representation(
+                        asset_id=job_id,
+                        representation_type=f"audio_{audio_ext}",
+                        storage_uri=audio_key,
+                        file_size_bytes=audio_info.get("audio_size_bytes", 0),
+                        checksum_sha256=audio_sha,
+                        codec=audio_ext,
+                    )
+                    job["audio_storage_key"] = audio_key
+                    artifacts["audio"] = audio_key
 
-        # Stage 4: Detecting Highlights & Ranking Candidates
-        job["current_stage"] = "detecting_highlights"
-        job["stage_index"] = 4
-        job["progress_percent"] = 75
-        job["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "detecting_highlights",
-            "message": "Analyzing speech velocity and hook density across sliding sentence windows...",
-            "level": "info"
-        })
+                job["extracted_metadata"] = meta
+                job["waveform"] = waveform
+                completed_stages.add("extracting_audio")
+                job["completed_stages"] = sorted(completed_stages)
+                job["artifacts"] = artifacts
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "extracting_audio",
+                    "message": (
+                        f"Metadata verified: {meta['width']}x{meta['height']} @ {meta['fps']}fps "
+                        f"({meta['video_codec']}, {meta['duration']}s, audio={'yes' if meta['has_audio'] else 'none'})."
+                    ),
+                    "level": "success" if meta["has_audio"] else "warn",
+                })
+                sync_ingest_job_to_db(job_id, job)
 
-        candidate_dicts = generate_candidate_clips_from_segments(
-            tx_result["segments"],
-            source_duration=tx_result["duration"]
-        )
-        candidates = [CandidateClipModel(**c) for c in candidate_dicts]
-        job["candidates"] = candidates
-        job["all_words"] = tx_result["all_words"]
+            if job.get("status") == "cancelled":
+                sync_ingest_job_to_db(job_id, job)
+                return
 
-        job["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "detecting_highlights",
-            "message": f"Ranked {len(candidates)} candidate clips using acoustic velocity heuristics.",
-            "level": "info"
-        })
+            # Stage 3: Transcribing with Whisper & Word Alignment
+            if (
+                "transcribing" in completed_stages
+                and isinstance(job.get("transcript"), dict)
+                and (job["transcript"].get("text") or job["transcript"].get("segments"))
+            ):
+                tx_result = job["transcript"]
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "transcribing",
+                    "message": "Reusing persisted transcription segments and word timestamps.",
+                    "level": "info",
+                })
+            else:
+                job["current_stage"] = "transcribing"
+                job["stage_index"] = 3
+                job["progress_percent"] = 50
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "transcribing",
+                    "message": "Invoking configured transcription provider with word-level alignment...",
+                    "level": "info"
+                })
+                sync_ingest_job_to_db(job_id, job)
 
-        if job.get("status") == "cancelled":
-            return
+                if not meta.get("has_audio", True):
+                    raise RuntimeError("Source video contains no audio stream; transcription cannot proceed.")
 
-        # Stage 5: Preparing Previews & Waveform
-        job["current_stage"] = "preparing_previews"
-        job["stage_index"] = 5
-        job["progress_percent"] = 90
-        job["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "preparing_previews",
-            "message": "Generating animated ASS subtitle cache and audio waveform envelope...",
-            "level": "info"
-        })
+                tx_result = await asyncio.to_thread(transcribe_video, source_path)
+                if not tx_result or (not tx_result.get("text") and not tx_result.get("segments")):
+                    raise RuntimeError("Transcription returned empty results.")
 
-        # Cache reference ASS file
-        ass_cache_path = os.path.join(RENDER_OUTPUT_DIR, f"preview_{job_id}.ass")
-        await asyncio.to_thread(
-            write_ass_file,
-            ass_cache_path,
-            tx_result["all_words"],
-            {"fontFamily": "Arial", "fontSize": 68, "highlightColor": "#D4FF00", "color": "#FFFFFF"}
-        )
+                job["transcript"] = {
+                    "text": tx_result.get("text", ""),
+                    "segments": tx_result.get("segments", []),
+                    "all_words": tx_result.get("all_words", []),
+                    "duration": tx_result.get("duration") or meta.get("duration", 0.0),
+                    "engine": tx_result.get("engine", "unknown"),
+                }
+                completed_stages.add("transcribing")
+                job["completed_stages"] = sorted(completed_stages)
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "transcribing",
+                    "message": f"Transcription completed via {tx_result['engine']}: {len(tx_result['segments'])} segments, {len(tx_result['all_words'])} word tokens.",
+                    "level": "success"
+                })
+                sync_ingest_job_to_db(job_id, job)
 
-        # Stage 6: Ready
-        captions: List[CaptionSegmentModel] = []
-        for s in tx_result["segments"]:
-            words_tokens = [WordToken(**w) for w in s.get("words", [])]
-            captions.append(CaptionSegmentModel(
-                id=s["id"],
-                start=s["start"],
-                end=s["end"],
-                text=s["text"],
-                speaker=s.get("speaker", "Speaker 1"),
-                words=words_tokens
-            ))
+            if job.get("status") == "cancelled":
+                sync_ingest_job_to_db(job_id, job)
+                return
 
-        highlights: List[HighlightModel] = []
-        for idx, cand in enumerate(candidates[:3]):
-            highlights.append(HighlightModel(
-                id=f"hl-{idx+1}",
-                title=cand.title,
-                start=cand.start,
-                end=cand.end,
-                viralScore=cand.viralScore or 85.0,
-                hookText=cand.hookText,
-                retentionReason=cand.rankingRationale
-            ))
+            # Stage 4: Detecting Highlights & Ranking Candidates
+            source_duration = float(meta.get("duration") or tx_result.get("duration") or 0.0)
+            if "detecting_highlights" in completed_stages and isinstance(job.get("candidates"), list):
+                candidates = [
+                    c if isinstance(c, CandidateClipModel) else CandidateClipModel(**c)
+                    for c in job["candidates"]
+                ]
+            else:
+                job["current_stage"] = "detecting_highlights"
+                job["stage_index"] = 4
+                job["progress_percent"] = 75
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "detecting_highlights",
+                    "message": "Analyzing speech velocity and hook density across sliding sentence windows...",
+                    "level": "info"
+                })
+                sync_ingest_job_to_db(job_id, job)
 
-        size_mb = file_size / (1024 * 1024)
-        size_formatted = f"{size_mb:.1f} MB" if size_mb >= 1 else f"{file_size // 1024} KB"
+                candidate_dicts = generate_candidate_clips_from_segments(
+                    tx_result["segments"],
+                    source_duration=source_duration
+                )
+                candidates = [CandidateClipModel(**c) for c in candidate_dicts]
+                job["candidates"] = candidates
+                job["all_words"] = tx_result.get("all_words", [])
+                completed_stages.add("detecting_highlights")
+                job["completed_stages"] = sorted(completed_stages)
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "detecting_highlights",
+                    "message": f"Ranked {len(candidates)} candidate clips from persisted transcript.",
+                    "level": "info"
+                })
+                sync_ingest_job_to_db(job_id, job)
 
-        job["result"] = VideoClipResult(
-            id=f"clip-{job_id[:8]}",
-            name=file_name,
-            url=f"http://localhost:8000/api/ingest/media/{job_id}",
-            duration=round(tx_result["duration"], 2),
-            width=1920,
-            height=1080,
-            fps=60,
-            fileSize=size_formatted,
-            isSample=False,
-            waveform=tx_result["waveform"],
-            waveformState="ready",
-            captions=captions,
-            highlights=highlights
-        )
+            if job.get("status") == "cancelled":
+                sync_ingest_job_to_db(job_id, job)
+                return
 
-        job["status"] = "ready"
-        job["current_stage"] = "ready"
-        job["stage_index"] = 6
-        job["progress_percent"] = 100
-        job["logs"].append({
-            "timestamp": get_iso_time(),
-            "stage": "ready",
-            "message": "All pipeline artifacts synthesized. Video ready for studio editing.",
-            "level": "success"
-        })
+            # Stage 5: Preparing Previews & Subtitle Cache
+            if "preparing_previews" in completed_stages and job.get("ass_storage_key"):
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "preparing_previews",
+                    "message": "Reusing persisted subtitle preview artifact.",
+                    "level": "info",
+                })
+            else:
+                job["current_stage"] = "preparing_previews"
+                job["stage_index"] = 5
+                job["progress_percent"] = 90
+                job["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "preparing_previews",
+                    "message": "Generating animated ASS subtitle cache and verifying preview artifacts...",
+                    "level": "info"
+                })
+                sync_ingest_job_to_db(job_id, job)
+
+                os.makedirs(RENDER_OUTPUT_DIR, exist_ok=True)
+                ass_cache_path = os.path.join(RENDER_OUTPUT_DIR, f"preview_{job_id}.ass")
+                await asyncio.to_thread(
+                    write_ass_file,
+                    ass_cache_path,
+                    tx_result.get("all_words", []),
+                    {"fontFamily": "Arial", "fontSize": 68, "highlightColor": "#D4FF00", "color": "#FFFFFF"}
+                )
+                if not os.path.exists(ass_cache_path) or os.path.getsize(ass_cache_path) == 0:
+                    raise RuntimeError("Failed to generate ASS subtitle preview artifact.")
+
+                ass_key = f"derived/{user_id}/{job_id}/preview.ass"
+                await asyncio.to_thread(
+                    StorageManager.get_provider().put_object,
+                    ass_key,
+                    ass_cache_path,
+                    "text/plain",
+                )
+                ass_sha = await asyncio.to_thread(compute_file_sha256, ass_cache_path)
+                upsert_media_representation(
+                    asset_id=job_id,
+                    representation_type="preview_ass",
+                    storage_uri=ass_key,
+                    file_size_bytes=os.path.getsize(ass_cache_path),
+                    checksum_sha256=ass_sha,
+                    codec="ass",
+                )
+                job["ass_storage_key"] = ass_key
+                artifacts["preview_ass"] = ass_key
+                completed_stages.add("preparing_previews")
+                job["completed_stages"] = sorted(completed_stages)
+                job["artifacts"] = artifacts
+                sync_ingest_job_to_db(job_id, job)
+
+            # Stage 6: Ready
+            captions: List[CaptionSegmentModel] = []
+            for s in tx_result.get("segments", []):
+                words_tokens = [WordToken(**w) for w in s.get("words", [])]
+                captions.append(CaptionSegmentModel(
+                    id=s["id"],
+                    start=s["start"],
+                    end=s["end"],
+                    text=s["text"],
+                    speaker=s.get("speaker", "Speaker 1"),
+                    words=words_tokens
+                ))
+
+            highlights: List[HighlightModel] = []
+            for idx, cand in enumerate(candidates[:3]):
+                highlights.append(HighlightModel(
+                    id=f"hl-{idx+1}",
+                    title=cand.title,
+                    start=cand.start,
+                    end=cand.end,
+                    viralScore=cand.viralScore or 85.0,
+                    hookText=cand.hookText,
+                    retentionReason=cand.rankingRationale
+                ))
+
+            size_mb = file_size / (1024 * 1024)
+            size_formatted = f"{size_mb:.1f} MB" if size_mb >= 1 else f"{file_size // 1024} KB"
+
+            job["result"] = VideoClipResult(
+                id=f"clip-{job_id[:8]}",
+                name=file_name,
+                url=build_ingest_media_url(job_id),
+                duration=round(source_duration, 2),
+                width=int(meta.get("width") or 1920),
+                height=int(meta.get("height") or 1080),
+                fps=int(round(meta.get("fps") or 30)),
+                fileSize=size_formatted,
+                isSample=False,
+                waveform=tx_result.get("waveform") or waveform,
+                waveformState="ready",
+                captions=captions,
+                highlights=highlights
+            )
+
+            job["status"] = "ready"
+            job["current_stage"] = "ready"
+            job["stage_index"] = 6
+            job["progress_percent"] = 100
+            completed_stages.add("ready")
+            job["completed_stages"] = sorted(completed_stages)
+            job["logs"].append({
+                "timestamp": get_iso_time(),
+                "stage": "ready",
+                "message": "All pipeline artifacts synthesized and persisted. Video ready for studio editing.",
+                "level": "success"
+            })
+            sync_ingest_job_to_db(job_id, job)
 
     except TranscriptionUnavailableError as exc:
         job["status"] = "failed"
@@ -786,6 +988,7 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
             "message": f"Transcription unavailable (recoverable): {str(exc)}",
             "level": "error"
         })
+        sync_ingest_job_to_db(job_id, job)
     except Exception as exc:
         job["status"] = "failed"
         job["error"] = str(exc)
@@ -795,6 +998,19 @@ async def run_video_pipeline(job_id: str, file_path: str, file_name: str, file_s
             "message": f"Processing error: {str(exc)}",
             "level": "error"
         })
+        sync_ingest_job_to_db(job_id, job)
+    finally:
+        _ACTIVE_INGEST_JOBS.discard(job_id)
+        if is_temp_source and source_path and os.path.exists(source_path):
+            try:
+                os.remove(source_path)
+            except OSError:
+                pass
+        if extracted_audio_path and os.path.exists(extracted_audio_path):
+            try:
+                os.remove(extracted_audio_path)
+            except OSError:
+                pass
 
 # ---------------------------------------------------------------------------
 # API Endpoints
@@ -812,6 +1028,7 @@ def health():
 async def upload_video(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    project_id: Optional[str] = Form(None),
     current_user: User = Depends(get_current_user),
 ):
     # 1. Validate file extension
@@ -894,10 +1111,32 @@ async def upload_video(
             detail=f"Failed to persist upload to private storage: {exc}",
         )
 
-    # 5. Initialize Job State (with owner tenancy)
+    # 5. Persist Job, Asset & Original Representation in PostgreSQL (and warm in-memory cache)
+    initial_logs = [
+        {
+            "timestamp": get_iso_time(),
+            "stage": "uploading",
+            "message": f"Source video uploaded ({total_bytes // 1024} KB) to private storage.",
+            "level": "info"
+        }
+    ]
+    file_sha256 = compute_file_sha256(dest_path)
+    resolved_project_id = create_persistent_ingest_job(
+        job_id=job_id,
+        user_id=str(current_user.id),
+        file_name=safe_name,
+        file_size_bytes=total_bytes,
+        file_sha256=file_sha256,
+        storage_key=storage_key,
+        logs=initial_logs,
+        project_id=project_id,
+    )
+
     jobs_db[job_id] = {
         "job_id": job_id,
+        "project_id": resolved_project_id,
         "user_id": str(current_user.id),
+        "asset_id": job_id,
         "storage_key": storage_key,
         "file_name": safe_name,
         "file_path": dest_path,
@@ -907,15 +1146,12 @@ async def upload_video(
         "stage_index": 1,
         "progress_percent": 16,
         "error": None,
+        "retry_count": 0,
+        "max_retries": 3,
         "created_at": time.time(),
-        "logs": [
-            {
-                "timestamp": get_iso_time(),
-                "stage": "uploading",
-                "message": f"Source video uploaded ({total_bytes // 1024} KB) to private storage.",
-                "level": "info"
-            }
-        ],
+        "logs": initial_logs,
+        "completed_stages": ["uploading"],
+        "artifacts": {"original": storage_key},
         "result": None
     }
 
@@ -924,6 +1160,7 @@ async def upload_video(
 
     return {
         "job_id": job_id,
+        "project_id": resolved_project_id,
         "file_name": safe_name,
         "storage_key": storage_key,
         "status": "processing",
@@ -945,20 +1182,7 @@ def _assert_ingest_job_owner(job_id: str, current_user: User) -> dict:
             raise HTTPException(status_code=404, detail="Ingest job not found.")
         if db_job.user_id and db_job.user_id != str(current_user.id) and not getattr(current_user, "is_superuser", False):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied for this ingest job.")
-        return {
-            "job_id": db_job.id,
-            "user_id": db_job.user_id,
-            "file_name": db_job.asset_id,
-            "file_size_bytes": 0,
-            "status": db_job.status,
-            "current_stage": db_job.current_stage,
-            "stage_index": 1,
-            "progress_percent": db_job.progress_percent,
-            "error": db_job.error_message,
-            "created_at": db_job.created_at.timestamp() if db_job.created_at else time.time(),
-            "logs": db_job.logs_json or [],
-            "result": None,
-        }
+        return hydrate_ingest_job_from_db(db_job)
     finally:
         session.close()
 
@@ -995,6 +1219,8 @@ def cancel_job(job_id: str, current_user: User = Depends(get_current_user)):
         "message": "Ingestion job aborted by user.",
         "level": "warn"
     })
+    jobs_db[job_id] = job
+    sync_ingest_job_to_db(job_id, job)
 
     # Cleanup temp upload if present
     if job.get("file_path") and os.path.exists(job["file_path"]):
@@ -1008,31 +1234,41 @@ def cancel_job(job_id: str, current_user: User = Depends(get_current_user)):
 
 @app.post("/api/ingest/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
 async def retry_ingest_job(job_id: str, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
-    """Retries a failed ingestion job using the preserved immutable uploaded media file."""
+    """Retries a failed or interrupted ingestion job using local or persisted cloud source media."""
     job = _assert_ingest_job_owner(job_id, current_user)
-    if job.get("status") not in ("failed", "cancelled"):
+    if job_id in _ACTIVE_INGEST_JOBS or job.get("status") not in ("failed", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Job is in '{job.get('status')}' state and cannot be retried.")
+
     file_path = job.get("file_path")
-    if not file_path or not os.path.exists(file_path):
-        raise HTTPException(status_code=410, detail="Original uploaded media file is no longer available on disk; please re-upload.")
+    has_local = bool(file_path and os.path.exists(file_path))
+    storage_key = job.get("storage_key") or get_persisted_storage_key(job_id)
+    if not has_local and not storage_key:
+        raise HTTPException(status_code=410, detail="Original uploaded media file is no longer available in storage; please re-upload.")
+
+    if storage_key and not job.get("storage_key"):
+        job["storage_key"] = storage_key
 
     job["status"] = "processing"
     job["error"] = None
+    job["retry_count"] = int(job.get("retry_count") or 0) + 1
     job["current_stage"] = "uploading"
     job["stage_index"] = 1
-    job["progress_percent"] = 10
+    job["progress_percent"] = 16
     job["logs"].append({
         "timestamp": get_iso_time(),
         "stage": "uploading",
-        "message": "Retrying ingestion pipeline from preserved source media...",
+        "message": f"Retrying ingestion pipeline (attempt #{job['retry_count']}) from preserved source media...",
         "level": "info"
     })
+    jobs_db[job_id] = job
+    sync_ingest_job_to_db(job_id, job)
+
     background_tasks.add_task(
         run_video_pipeline,
         job_id,
-        file_path,
+        file_path if has_local else None,
         job["file_name"],
-        job["file_size_bytes"]
+        job.get("file_size_bytes", 0)
     )
     return {"job_id": job_id, "status": "processing", "message": "Ingestion job retry dispatched."}
 
@@ -1170,7 +1406,20 @@ def get_media_stream(
                             file_name = fname
                             break
 
-    # 4. Fallback to sample master if job_id refers to sample clip
+    # 4. Resolve via persisted cloud/local storage_key (survives server restarts)
+    storage_key = (job.get("storage_key") if job else None) or get_persisted_storage_key(job_id)
+    if storage_key:
+        provider = StorageManager.get_provider()
+        if hasattr(provider, "_resolve_path"):
+            resolved = str(provider._resolve_path(storage_key))
+            if os.path.exists(resolved):
+                return stream_video_with_range(resolved, range_header, os.path.basename(storage_key))
+        else:
+            from fastapi.responses import RedirectResponse
+            signed_url = provider.get_signed_url(storage_key, expires_in_seconds=900)
+            return RedirectResponse(url=signed_url, status_code=307)
+
+    # 5. Fallback to sample master if job_id refers to sample clip
     if not file_path and ("sample" in job_id.lower() or "karpathy" in job_id.lower()):
         root_dir = os.path.dirname(os.path.dirname(__file__))
         sample_path = os.path.join(root_dir, "static", "sample_master.mp4")

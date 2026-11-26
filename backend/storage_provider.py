@@ -44,6 +44,14 @@ class BaseStorageProvider:
     def get_object(self, key: str) -> bytes:
         raise NotImplementedError
 
+    def download_to_file(self, key: str, dest_path: Union[str, Path]) -> Path:
+        """Downloads storage object to a local file path without buffering unnecessarily."""
+        data = self.get_object(key)
+        target = Path(dest_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return target
+
     def delete_object(self, key: str) -> bool:
         raise NotImplementedError
 
@@ -110,6 +118,15 @@ class LocalStorageProvider(BaseStorageProvider):
         if not path.exists():
             raise FileNotFoundError(f"Storage object '{key}' not found at {path}")
         return path.read_bytes()
+
+    def download_to_file(self, key: str, dest_path: Union[str, Path]) -> Path:
+        path = self._resolve_path(key)
+        if not path.exists():
+            raise FileNotFoundError(f"Storage object '{key}' not found at {path}")
+        target = Path(dest_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(path), str(target))
+        return target
 
     def delete_object(self, key: str) -> bool:
         path = self._resolve_path(key)
@@ -220,6 +237,22 @@ class SupabaseStorageProvider(BaseStorageProvider):
         clean_key = self._clean_key(key)
         data = self.client.storage.from_(self.bucket_name).download(clean_key)
         return data
+
+    def download_to_file(self, key: str, dest_path: Union[str, Path]) -> Path:
+        """Streams object from Supabase Storage to local disk via a short-lived signed URL."""
+        import httpx
+
+        target = Path(dest_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        signed_url = self.get_signed_url(key, expires_in_seconds=300)
+        with httpx.Client(timeout=120.0) as client:
+            with client.stream("GET", signed_url) as resp:
+                resp.raise_for_status()
+                with open(target, "wb") as f:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 1024):
+                        if chunk:
+                            f.write(chunk)
+        return target
 
     def delete_object(self, key: str) -> bool:
         clean_key = self._clean_key(key)

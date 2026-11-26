@@ -328,7 +328,18 @@ export class IngestPipelineController {
 
 					if (data.status === 'ready' && data.result) {
 						clearInterval(this.pollTimer!);
-						callbacks.onComplete(data.result);
+						const resolvedResult = { ...data.result };
+						if (resolvedResult.clip?.url && resolvedResult.clip.url.startsWith('/')) {
+							resolvedResult.clip = {
+								...resolvedResult.clip,
+								url: `${API_BASE_URL}${resolvedResult.clip.url}`
+							};
+						}
+						const rawResult = resolvedResult as unknown as Record<string, unknown>;
+						if (typeof rawResult.url === 'string' && rawResult.url.startsWith('/')) {
+							rawResult.url = `${API_BASE_URL}${rawResult.url}`;
+						}
+						callbacks.onComplete(resolvedResult);
 						resolve();
 					} else if (data.status === 'failed') {
 						clearInterval(this.pollTimer!);

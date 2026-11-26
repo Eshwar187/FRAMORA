@@ -158,10 +158,12 @@ def test_upload_validation_and_retry_recovery(tmp_path):
         assert r_bad.status_code == 400
 
         # 2. Failed job preserves original file and succeeds on retry
+        import shutil
         job_id = str(uuid.uuid4())
         preserved_file = tmp_path / f"{job_id}_clip.mp4"
-        preserved_bytes = b"\x00\x00\x00\x18ftypmp42_IMMUTABLE_SOURCE"
-        preserved_file.write_bytes(preserved_bytes)
+        sample_master = Path(__file__).resolve().parent.parent / "static" / "sample_master.mp4"
+        shutil.copy2(sample_master, preserved_file)
+        preserved_bytes = preserved_file.read_bytes()
 
         jobs_db[job_id] = {
             "job_id": job_id,
@@ -205,8 +207,7 @@ def test_upload_validation_and_retry_recovery(tmp_path):
             "duration": 2.0,
         }
 
-        with patch("backend.main.transcribe_video", return_value=fake_tx), \
-             patch("backend.main.write_ass_file"):
+        with patch("backend.main.transcribe_video", return_value=fake_tx):
             r_retry = client.post(f"/api/ingest/jobs/{job_id}/retry")
             assert r_retry.status_code == 202
             assert jobs_db[job_id]["status"] == "ready"
