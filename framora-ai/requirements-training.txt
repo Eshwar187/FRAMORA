@@ -1,12 +1,15 @@
-# Training-only dependencies (Google Colab / Kaggle GPU / local training)
+# Training-only dependencies (Google Colab / Kaggle T4 GPU / local training)
 # Do NOT merge into backend/requirements.txt (512 MB Render API)
-torch>=2.2.0
-numpy>=1.26.0
+torch>=2.2.0,<2.7.0
+numpy>=1.26.0,<2.3.0
 scikit-learn>=1.4.0
-transformers>=4.40.0
-datasets>=2.18.0
-accelerate>=0.29.0
-peft>=0.10.0
+transformers>=4.41.0,<4.52.0
+datasets>=2.18.0,<3.6.0
+accelerate>=0.30.0,<1.7.0
+peft>=0.11.0,<0.16.0
 evaluate>=0.4.1
 jiwer>=3.0.3
+soundfile>=0.12.1
+librosa>=0.10.2
+huggingface_hub>=0.23.0
 nbformat>=5.10.0

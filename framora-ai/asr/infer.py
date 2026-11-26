@@ -130,7 +130,6 @@ def load_framora_asr_pipeline(
             feature_extractor=processor.feature_extractor,
             chunk_length_s=30,
             stride_length_s=(5, 5),
-            return_timestamps="word",
             device=device,
         )
 
@@ -164,6 +163,7 @@ def transcribe_audio_file(
         return {
             "model_version": bundle["model_version"],
             "checkpoint_hash": bundle["checkpoint_hash"],
+            "language": "en",
             "duration_seconds": info["duration_seconds"],
             "is_silent": True,
             "rms": rms,
@@ -172,41 +172,60 @@ def transcribe_audio_file(
             "timestamp_granularity": "none",
         }
 
-    out = bundle["pipe"](audio_path)
+    granularity = "word"
+    try:
+        out = bundle["pipe"](audio_path, return_timestamps="word")
+    except Exception:
+        granularity = "segment"
+        out = bundle["pipe"](audio_path, return_timestamps=True)
+
     full_text = (out.get("text") or "").strip()
     chunks = out.get("chunks") or []
 
     words: List[Dict[str, Any]] = []
-    for c in chunks:
-        word_text = str(c.get("text", "")).strip()
-        if not word_text:
-            continue
-        ts = c.get("timestamp") or (0.0, 0.0)
-        st = float(ts[0] or 0.0)
-        en = float(ts[1] if ts[1] is not None else st + 0.25)
-        if en <= st:
-            en = st + 0.15
-        words.append({"word": word_text, "start": round(st, 3), "end": round(en, 3)})
-
     segments: List[Dict[str, Any]] = []
-    if full_text:
-        segments.append(
-            {
-                "id": 0,
-                "start": words[0]["start"] if words else 0.0,
-                "end": words[-1]["end"] if words else round(info["duration_seconds"], 3),
-                "text": full_text,
-                "words": words,
-            }
-        )
+
+    if granularity == "word":
+        for c in chunks:
+            word_text = str(c.get("text", "")).strip()
+            if not word_text:
+                continue
+            ts = c.get("timestamp") or (0.0, 0.0)
+            st = float(ts[0] or 0.0)
+            en = float(ts[1] if ts[1] is not None else st + 0.25)
+            if en <= st:
+                en = st + 0.15
+            words.append({"word": word_text, "start": round(st, 3), "end": round(en, 3)})
+        if full_text:
+            segments.append(
+                {
+                    "id": 0,
+                    "start": words[0]["start"] if words else 0.0,
+                    "end": words[-1]["end"] if words else round(info["duration_seconds"], 3),
+                    "text": full_text,
+                    "words": words,
+                }
+            )
+    else:
+        for idx, c in enumerate(chunks):
+            seg_text = str(c.get("text", "")).strip()
+            if not seg_text:
+                continue
+            ts = c.get("timestamp") or (0.0, info["duration_seconds"])
+            st = float(ts[0] or 0.0)
+            en = float(ts[1] if ts[1] is not None else info["duration_seconds"])
+            if en <= st:
+                en = st + 0.5
+            segments.append({"id": idx, "start": round(st, 3), "end": round(en, 3), "text": seg_text, "words": []})
 
     return {
         "model_version": bundle["model_version"],
         "checkpoint_hash": bundle["checkpoint_hash"],
+        "language": "en",
         "duration_seconds": info["duration_seconds"],
         "is_silent": False,
         "rms": rms,
         "text": full_text,
         "segments": segments,
-        "timestamp_granularity": "word" if words else "segment",
+        "timestamp_granularity": granularity if chunks else "none",
     }

@@ -1,17 +1,25 @@
 """
 FRAMORA ASR — Reproducible Whisper Tiny LoRA Training Script.
 Supports:
-- Curated CC-BY-4.0 / CC0-1.0 datasets with deterministic speaker/sample deduplication
-- Resumable training checkpoints (model + optimizer + scheduler state)
-- Training/validation loss tracking & held-out WER/CER evaluation
-- Checkpoint manifest & SHA-256 hashing via export_checkpoint.py
+- Leakage-free 16 kHz mono dataset preparation via prepare_dataset.py
+- Baseline zero-shot Whisper Tiny evaluation before LoRA fine-tuning
+- Resumable epoch checkpoints (model + optimizer + scheduler state) + EarlyStopping
+- Held-out WER / CER evaluation & automatic SHA-256 checkpoint export
 """
 
 import argparse
+import importlib.metadata
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict
+
+try:
+    from prepare_dataset import load_and_prepare_splits_or_hf  # optional alias
+except ImportError:
+    pass
+
+from export_checkpoint import export_manifest
+from prepare_dataset import load_and_prepare_hf_splits
 
 
 def load_config(config_path: str) -> Dict[str, Any]:
@@ -19,12 +27,24 @@ def load_config(config_path: str) -> Dict[str, Any]:
         return json.load(f)
 
 
+def collect_dependency_versions() -> Dict[str, str]:
+    pkgs = ["torch", "transformers", "peft", "datasets", "accelerate", "evaluate", "jiwer", "soundfile", "librosa"]
+    versions: Dict[str, str] = {}
+    for p in pkgs:
+        try:
+            versions[p] = importlib.metadata.version(p)
+        except importlib.metadata.PackageNotFoundError:
+            versions[p] = "not_installed"
+    return versions
+
+
 def train(config_path: str, output_dir: str, resume_from_checkpoint: str | None = None) -> Dict[str, Any]:
     import evaluate
+    import numpy as np
     import torch
-    from datasets import Audio, load_dataset
     from peft import LoraConfig, get_peft_model
     from transformers import (
+        EarlyStoppingCallback,
         Seq2SeqTrainer,
         Seq2SeqTrainingArguments,
         WhisperForConditionalGeneration,
@@ -39,34 +59,37 @@ def train(config_path: str, output_dir: str, resume_from_checkpoint: str | None 
     use_fp16 = bool(cfg.get("fp16", True) and torch.cuda.is_available())
     sample_rate = int(cfg.get("sample_rate_hz", 16000))
 
-    dataset_name = cfg.get("dataset", "openslr/librispeech_asr")
-    dataset_config = cfg.get("dataset_config", "clean")
-    max_train = int(cfg.get("max_train_samples", 2000))
-    max_eval = int(cfg.get("max_eval_samples", 250))
-    max_test = int(cfg.get("max_test_samples", 250))
-
-    raw_ds = load_dataset(dataset_name, dataset_config, split=f"validation[:{max_train + max_eval + max_test}]")
-    raw_ds = raw_ds.cast_column("audio", Audio(sampling_rate=sample_rate))
-
-    # Deterministic split preventing train/val/test contamination
-    split_1 = raw_ds.train_test_split(test_size=(max_eval + max_test), seed=42)
-    split_2 = split_1["test"].train_test_split(test_size=max_test, seed=42)
-    train_ds = split_1["train"]
-    val_ds = split_2["train"]
-    test_ds = split_2["test"]
+    max_total = (
+        int(cfg.get("max_train_samples", 2000))
+        + int(cfg.get("max_eval_samples", 250))
+        + int(cfg.get("max_test_samples", 250))
+    )
+    train_ds, val_ds, test_ds, provenance = load_and_prepare_hf_splits(
+        dataset_name=cfg.get("dataset", "openslr/librispeech_asr"),
+        dataset_config=cfg.get("dataset_config", "clean"),
+        dataset_licence=cfg.get("dataset_licence", "CC-BY-4.0"),
+        max_total_samples=max_total,
+        val_ratio=0.1,
+        test_ratio=0.1,
+        seed=42,
+    )
 
     processor = WhisperProcessor.from_pretrained(model_id, language="English", task="transcribe")
 
     def prepare_sample(batch: Dict[str, Any]) -> Dict[str, Any]:
         audio = batch["audio"]
         feats = processor.feature_extractor(audio["array"], sampling_rate=sample_rate).input_features[0]
-        text_col = "text" if "text" in batch else "sentence"
-        labels = processor.tokenizer(str(batch[text_col]).strip()).input_ids
-        return {"input_features": feats, "labels": labels}
+        labels = processor.tokenizer(str(batch["text"]).strip()).input_ids
+        return {"input_features": feats, "labels": labels, "label_len": len(labels)}
 
     train_proc = train_ds.map(prepare_sample, remove_columns=train_ds.column_names)
     val_proc = val_ds.map(prepare_sample, remove_columns=val_ds.column_names)
     test_proc = test_ds.map(prepare_sample, remove_columns=test_ds.column_names)
+
+    # Filter out sequences exceeding Whisper's 448 target token limit
+    train_proc = train_proc.filter(lambda x: 0 < x["label_len"] <= 448)
+    val_proc = val_proc.filter(lambda x: 0 < x["label_len"] <= 448)
+    test_proc = test_proc.filter(lambda x: 0 < x["label_len"] <= 448)
 
     class DataCollatorSpeechSeq2Seq:
         def __init__(self, proc: WhisperProcessor):
@@ -78,7 +101,7 @@ def train(config_path: str, output_dir: str, resume_from_checkpoint: str | None 
             label_feats = [{"input_ids": f["labels"]} for f in features]
             labels_batch = self.proc.tokenizer.pad(label_feats, return_tensors="pt")
             labels = labels_batch["input_ids"].masked_fill(labels_batch.attention_mask.ne(1), -100)
-            if (labels[:, 0] == self.proc.tokenizer.bos_token_id).all():
+            if labels.shape[1] > 0 and (labels[:, 0] == self.proc.tokenizer.bos_token_id).all():
                 labels = labels[:, 1:]
             batch["labels"] = labels
             return batch
@@ -86,7 +109,11 @@ def train(config_path: str, output_dir: str, resume_from_checkpoint: str | None 
     base_model = WhisperForConditionalGeneration.from_pretrained(model_id)
     base_model.generation_config.language = "english"
     base_model.generation_config.task = "transcribe"
+    base_model.generation_config.forced_decoder_ids = None
+    base_model.generation_config.suppress_tokens = []
     base_model.config.forced_decoder_ids = None
+    base_model.config.suppress_tokens = []
+    base_model.config.use_cache = False
 
     lora_cfg = LoraConfig(
         r=int(cfg.get("lora_r", 16)),
@@ -102,31 +129,28 @@ def train(config_path: str, output_dir: str, resume_from_checkpoint: str | None 
     cer_metric = evaluate.load("cer")
 
     def compute_metrics(pred):
-        pred_ids = pred.predictions
-        label_ids = pred.label_ids
-        label_ids[label_ids == -100] = processor.tokenizer.pad_token_id
-        pred_str = processor.tokenizer.batch_decode(pred_ids, skip_special_tokens=True)
-        label_str = processor.tokenizer.batch_decode(label_ids, skip_special_tokens=True)
+        pred_ids = pred.predictions[0] if isinstance(pred.predictions, tuple) else pred.predictions
+        label_ids = np.where(pred.label_ids != -100, pred.label_ids, processor.tokenizer.pad_token_id)
+        pred_str = [s.strip().lower() for s in processor.tokenizer.batch_decode(pred_ids, skip_special_tokens=True)]
+        ref_str = [s.strip().lower() for s in processor.tokenizer.batch_decode(label_ids, skip_special_tokens=True)]
         return {
-            "wer": round(float(wer_metric.compute(predictions=pred_str, references=label_str)), 4),
-            "cer": round(float(cer_metric.compute(predictions=pred_str, references=label_str)), 4),
+            "wer": round(float(wer_metric.compute(predictions=pred_str, references=ref_str)), 4),
+            "cer": round(float(cer_metric.compute(predictions=pred_str, references=ref_str)), 4),
         }
 
     training_args = Seq2SeqTrainingArguments(
         output_dir=str(out_path / "runs"),
-        per_device_train_batch_size=int(cfg.get("batch_size", 16)),
-        per_device_eval_batch_size=int(cfg.get("batch_size", 16)),
-        gradient_accumulation_steps=int(cfg.get("gradient_accumulation_steps", 1)),
+        per_device_train_batch_size=int(cfg.get("batch_size", 8)),
+        per_device_eval_batch_size=int(cfg.get("batch_size", 8)),
+        gradient_accumulation_steps=int(cfg.get("gradient_accumulation_steps", 2)),
         learning_rate=float(cfg.get("learning_rate", 5e-4)),
         lr_scheduler_type=str(cfg.get("lr_scheduler_type", "cosine")),
         warmup_steps=int(cfg.get("warmup_steps", 50)),
         weight_decay=float(cfg.get("weight_decay", 0.01)),
         num_train_epochs=float(cfg.get("epochs", 3)),
         fp16=use_fp16,
-        eval_strategy="steps",
-        eval_steps=int(cfg.get("eval_steps", 100)),
-        save_strategy="steps",
-        save_steps=int(cfg.get("save_steps", 100)),
+        eval_strategy="epoch",
+        save_strategy="epoch",
         save_total_limit=2,
         predict_with_generate=True,
         generation_max_length=225,
@@ -146,8 +170,10 @@ def train(config_path: str, output_dir: str, resume_from_checkpoint: str | None 
         data_collator=DataCollatorSpeechSeq2Seq(processor),
         compute_metrics=compute_metrics,
         processing_class=processor.feature_extractor,
+        callbacks=[EarlyStoppingCallback(early_stopping_patience=2)],
     )
 
+    baseline_metrics = trainer.evaluate(test_proc, metric_key_prefix="baseline_test")
     train_result = trainer.train(resume_from_checkpoint=resume_from_checkpoint)
     eval_metrics = trainer.evaluate(test_proc, metric_key_prefix="test")
 
@@ -155,16 +181,30 @@ def train(config_path: str, output_dir: str, resume_from_checkpoint: str | None 
     model.save_pretrained(str(adapter_dir))
     processor.save_pretrained(str(adapter_dir))
 
+    dep_versions = collect_dependency_versions()
+    (adapter_dir / "training_config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    (adapter_dir / "dependency_versions.json").write_text(json.dumps(dep_versions, indent=2), encoding="utf-8")
+    (adapter_dir / "dataset_provenance.json").write_text(json.dumps(provenance, indent=2), encoding="utf-8")
+    (adapter_dir / "eval_metrics.json").write_text(
+        json.dumps({"baseline": baseline_metrics, "fine_tuned": eval_metrics}, indent=2),
+        encoding="utf-8",
+    )
+
+    manifest = export_manifest(str(adapter_dir), model_version=cfg.get("version", "1.0.0"), base_model=model_id)
+
     summary = {
         "model_name": cfg.get("model_name", "framora_asr"),
         "version": cfg.get("version", "1.0.0"),
         "base_checkpoint": model_id,
+        "checkpoint_hash": manifest["checkpoint_hash"],
+        "baseline_metrics": baseline_metrics,
         "train_metrics": train_result.metrics,
         "test_metrics": eval_metrics,
+        "provenance": provenance,
+        "dependency_versions": dep_versions,
         "adapter_dir": str(adapter_dir),
     }
-    with open(out_path / "training_summary.json", "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2)
+    (out_path / "training_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 
 
