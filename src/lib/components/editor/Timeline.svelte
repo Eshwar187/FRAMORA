@@ -782,6 +782,8 @@
 	/* Top Toolbar */
 	.timeline-toolbar {
 		height: 38px;
+		overflow-x: auto;
+		scrollbar-width: none;
 		width: 100%;
 		min-width: 0;
 		background: #09090e;

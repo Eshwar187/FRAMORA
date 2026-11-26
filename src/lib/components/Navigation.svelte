@@ -351,11 +351,11 @@
 		max-width: 1440px;
 		margin: 0 auto;
 		height: 60px;
-		padding: 0 1.5rem;
+		padding: 0 1.25rem;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 1.5rem;
+		gap: 0.75rem;
 	}
 
 	.brand-zone {
@@ -414,8 +414,9 @@
 		white-space: nowrap;
 	}
 
-	@media (max-width: 1080px) {
-		.timecode-display {
+	@media (max-width: 1480px) {
+		.timecode-display,
+		.hw-nav-badge {
 			display: none;
 		}
 	}

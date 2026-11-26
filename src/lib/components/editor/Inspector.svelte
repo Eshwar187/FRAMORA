@@ -765,8 +765,9 @@
 	/* Tabs Header */
 	.inspector-tabs-header {
 		display: grid;
-		grid-template-columns: repeat(4, 1fr);
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		height: 38px;
+		flex-shrink: 0;
 		background: #0d0d14;
 		border-bottom: 1px solid var(--border-subtle);
 	}

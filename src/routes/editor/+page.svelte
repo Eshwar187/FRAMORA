@@ -38,12 +38,17 @@
 
 	// Initialize Phase 2C backend synchronization & WebSocket once on mount
 	onMount(() => {
-		if (typeof window !== 'undefined' && window.innerWidth < 1100) {
-			editor.isClipBinOpen = false;
-			editor.isInspectorOpen = false;
-		}
+		const syncResponsivePanels = () => {
+			if (window.innerWidth < 1100) {
+				editor.isClipBinOpen = false;
+				editor.isInspectorOpen = false;
+			}
+		};
+		syncResponsivePanels();
+		window.addEventListener('resize', syncResponsivePanels);
 		editor.initOrConnectBackendProject();
 		return () => {
+			window.removeEventListener('resize', syncResponsivePanels);
 			editor.disconnectWebSocket();
 		};
 	});
@@ -280,6 +285,15 @@
 		background: rgba(255, 209, 102, 0.16);
 		border: 1px solid rgba(255, 209, 102, 0.45);
 		color: #ffd166;
+	}
+
+	@media (max-width: 640px) {
+		.workspace-mid-body :global(.clip-bin-drawer),
+		.workspace-mid-body :global(.inspector-panel) {
+			left: 0;
+			right: 0;
+			width: 100%;
+		}
 	}
 
 	@media (max-width: 900px) {

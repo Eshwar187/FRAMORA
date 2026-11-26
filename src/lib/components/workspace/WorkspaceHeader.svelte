@@ -559,10 +559,30 @@
 			display: none;
 		}
 		.search-box {
-			width: 160px;
+			width: 150px;
 		}
 		.search-input:focus {
-			width: 180px;
+			width: 170px;
+		}
+	}
+
+	@media (max-width: 640px) {
+		.header-inner {
+			padding: 0 0.75rem;
+			gap: 0.5rem;
+		}
+		.search-box {
+			display: none;
+		}
+		.new-project-btn {
+			padding: 0.45rem 0.65rem;
+			font-size: 0.72rem;
+		}
+		.new-project-btn span {
+			display: none;
+		}
+		.user-name {
+			display: none;
 		}
 	}
 </style>

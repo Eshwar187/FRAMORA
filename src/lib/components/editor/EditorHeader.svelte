@@ -430,10 +430,46 @@
 		justify-content: center;
 	}
 
+	@media (max-width: 1500px) {
+		.header-left {
+			gap: 0.45rem;
+		}
+		.header-right {
+			gap: 0.35rem;
+		}
+		.project-title-input {
+			max-width: 115px;
+		}
+		.preview-quality-group {
+			display: none;
+		}
+	}
+
 	@media (max-width: 1200px) {
 		.hide-compact {
 			display: none;
 		}
+	}
+
+	@media (max-width: 1024px) {
+		.header-center,
+		.history-actions,
+		.pill-version-badge {
+			display: none;
+		}
+		.editor-header {
+			padding: 0 0.45rem;
+		}
+		.ai-planner-btn span,
+		.export-btn span {
+			display: none;
+		}
+	}
+
+	.header-right :global(button),
+	.header-left :global(button) {
+		white-space: nowrap;
+		flex-shrink: 0;
 	}
 
 	.header-left {
