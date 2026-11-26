@@ -52,7 +52,7 @@ def test_transcription_unavailable_raises_recoverable_error(tmp_path, monkeypatc
 
     with patch("shutil.which", return_value="/usr/bin/ffmpeg"), \
          patch("importlib.util.find_spec", return_value=None):
-        with pytest.raises(TranscriptionUnavailableError, match="No transcription provider"):
+        with pytest.raises(TranscriptionUnavailableError, match="awaiting FRAMORA"):
             transcribe_video(str(video_file))
 
 

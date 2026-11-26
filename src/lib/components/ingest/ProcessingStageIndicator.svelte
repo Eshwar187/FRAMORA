@@ -14,13 +14,16 @@
 	<!-- Top Overview Header & Dual Phase Metrics -->
 	<div class="pipeline-header">
 		<div class="header-left">
-			<span class="status-pill" class:complete={ingest.jobState === 'ready'} class:error={ingest.jobState === 'failed'}>
+			<span class="status-pill" class:complete={ingest.jobState === 'ready'} class:error={ingest.jobState === 'failed'} class:awaiting={ingest.jobState === 'awaiting_transcription'}>
 				{#if ingest.jobState === 'uploading'}
 					<span class="live-dot upload"></span>
 					<span>PHASE 1: UPLOADING SOURCE MASTER</span>
 				{:else if ingest.jobState === 'processing'}
 					<span class="live-dot process"></span>
 					<span>PHASE 2: SERVER PIPELINE PROCESSING</span>
+				{:else if ingest.jobState === 'awaiting_transcription'}
+					<span class="live-dot awaiting"></span>
+					<span>AWAITING FRAMORA ASR MODEL</span>
 				{:else if ingest.jobState === 'ready'}
 					<span class="live-dot ready"></span>
 					<span>SYNTHESIS COMPLETE: READY FOR REVIEW</span>
@@ -34,6 +37,8 @@
 			<h3 class="pipeline-title">
 				{#if ingest.jobState === 'uploading'}
 					Uploading {ingest.selectedFile?.name || 'Master Video'}
+				{:else if ingest.jobState === 'awaiting_transcription'}
+					Media Processed — Awaiting Speech Model
 				{:else if ingest.jobState === 'ready'}
 					Master Ready: {ingest.result?.clip.name}
 				{:else if ingest.jobState === 'failed'}
@@ -54,6 +59,15 @@
 				>
 					<XCircle size={14} />
 					<span>Cancel Job</span>
+				</button>
+			{:else if ingest.jobState === 'awaiting_transcription'}
+				<button
+					type="button"
+					class="btn-retry-job"
+					onclick={() => ingest.retry()}
+				>
+					<RefreshCw size={14} />
+					<span>Resume Transcription</span>
 				</button>
 			{:else if ingest.jobState === 'failed'}
 				<button
@@ -92,7 +106,7 @@
 	</div>
 
 	<!-- Distinct Phase 2: Pipeline Stage Progress Bar -->
-	{#if ingest.uploadPercent >= 100 || ingest.jobState === 'processing' || ingest.jobState === 'ready'}
+	{#if ingest.uploadPercent >= 100 || ingest.jobState === 'processing' || ingest.jobState === 'awaiting_transcription' || ingest.jobState === 'ready'}
 		<div class="progress-section-phase">
 			<div class="metric-row">
 				<span class="metric-label">Server Ingestion Stages:</span>
@@ -147,6 +161,22 @@
 			</div>
 		{/each}
 	</div>
+
+	<!-- Informational Banner if Awaiting FRAMORA ASR Model -->
+	{#if ingest.jobState === 'awaiting_transcription'}
+		<div class="pipeline-awaiting-box" role="status">
+			<Mic size={18} class="awaiting-icon" />
+			<div class="error-msg-wrap">
+				<span class="awaiting-headline">Media processed successfully. Transcription is awaiting FRAMORA's AI speech model.</span>
+				<span class="err-detail">
+					Upload completed • Audio extraction completed • Transcription awaiting model • Highlights and subtitles pending
+				</span>
+			</div>
+			<button type="button" class="btn-retry-inline" onclick={() => ingest.retry()}>
+				Resume Transcription
+			</button>
+		</div>
+	{/if}
 
 	<!-- Error Alert Box if Failed -->
 	{#if ingest.jobState === 'failed'}
@@ -479,6 +509,41 @@
 		background: var(--color-lime);
 		box-shadow: 0 0 8px var(--color-lime);
 		animation: pulse-glow 1.2s infinite;
+	}
+
+	/* Pipeline Awaiting ASR Box */
+	.status-pill.awaiting {
+		border-color: rgba(255, 193, 7, 0.45);
+		color: #ffd166;
+	}
+
+	.live-dot.awaiting {
+		background: #ffd166;
+		box-shadow: 0 0 8px rgba(255, 209, 102, 0.6);
+	}
+
+	.pipeline-awaiting-box {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.75rem;
+		background: rgba(255, 193, 7, 0.08);
+		border: 1px solid rgba(255, 193, 7, 0.35);
+		padding: 0.85rem 1rem;
+		border-radius: var(--radius-xs);
+		color: #fff;
+	}
+
+	:global(.awaiting-icon) {
+		color: #ffd166;
+		flex-shrink: 0;
+	}
+
+	.awaiting-headline {
+		font-family: var(--font-mono);
+		font-size: 0.78rem;
+		font-weight: 700;
+		color: #ffd166;
 	}
 
 	/* Pipeline Error Box */

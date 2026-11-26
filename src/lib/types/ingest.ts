@@ -4,11 +4,19 @@ export type IngestStageId =
 	| 'uploading'
 	| 'extracting_audio'
 	| 'transcribing'
+	| 'awaiting_transcription'
 	| 'detecting_highlights'
 	| 'preparing_previews'
 	| 'ready';
 
-export type IngestJobState = 'idle' | 'uploading' | 'processing' | 'ready' | 'failed' | 'cancelled';
+export type IngestJobState =
+	| 'idle'
+	| 'uploading'
+	| 'processing'
+	| 'awaiting_transcription'
+	| 'ready'
+	| 'failed'
+	| 'cancelled';
 
 export interface StageDefinition {
 	id: IngestStageId;
@@ -36,9 +44,9 @@ export const INGEST_STAGES: StageDefinition[] = [
 	{
 		id: 'transcribing',
 		index: 3,
-		title: 'Transcribing Speech with Whisper',
+		title: 'Transcribing Speech with FRAMORA ASR',
 		subtitle: 'Neural Phoneme Alignment',
-		description: 'Running Whisper-Large-v3-Turbo speech recognition with sub-frame lip synchronization.'
+		description: 'Running Whisper speech recognition with word-level timestamps when the ASR provider is active.'
 	},
 	{
 		id: 'detecting_highlights',
@@ -80,7 +88,7 @@ export interface IngestJobStatus {
 	job_id: string;
 	file_name: string;
 	file_size_bytes: number;
-	status: 'processing' | 'ready' | 'failed' | 'cancelled';
+	status: 'processing' | 'awaiting_transcription' | 'ready' | 'failed' | 'cancelled';
 	current_stage: IngestStageId;
 	stage_index: number;
 	total_stages: number;

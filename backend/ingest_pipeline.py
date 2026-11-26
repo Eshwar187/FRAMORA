@@ -564,6 +564,46 @@ def get_persisted_storage_key(job_id: str) -> Optional[str]:
         session.close()
 
 
+def get_persisted_audio_storage_key(job_id: str) -> Optional[str]:
+    """Looks up the persisted extracted audio storage_key for a job_id in PostgreSQL."""
+    session = get_session()
+    try:
+        db_job = session.get(MediaProcessingJob, job_id)
+        if db_job and isinstance(db_job.result_json, dict) and db_job.result_json.get("audio_storage_key"):
+            return db_job.result_json["audio_storage_key"]
+        rep = (
+            session.query(MediaRepresentation)
+            .filter(
+                MediaRepresentation.asset_id == job_id,
+                MediaRepresentation.representation_type.in_(["audio_mp3", "audio_wav"]),
+            )
+            .first()
+        )
+        if rep and rep.storage_uri:
+            return rep.storage_uri
+        return None
+    finally:
+        session.close()
+
+
+def resolve_ingest_audio_path(job_id: str, job: Dict[str, Any], temp_dir: str) -> Optional[Tuple[str, bool]]:
+    """
+    Resolves a local path to the persisted extracted audio artifact (for resuming transcription
+    without re-downloading the full source video or repeating Stage 2 extraction).
+    """
+    audio_key = job.get("audio_storage_key") or get_persisted_audio_storage_key(job_id)
+    if not audio_key:
+        return None
+
+    os.makedirs(temp_dir, exist_ok=True)
+    ext = os.path.splitext(audio_key)[1] or ".mp3"
+    dest_path = os.path.join(temp_dir, f"restore_audio_{job_id}{ext}")
+    StorageManager.get_provider().download_to_file(audio_key, dest_path)
+    if os.path.exists(dest_path) and os.path.getsize(dest_path) > 0:
+        return dest_path, True
+    return None
+
+
 def resolve_ingest_source_path(job_id: str, job: Dict[str, Any], temp_dir: str) -> Tuple[str, bool]:
     """
     Returns a local filesystem path to the source video for processing.

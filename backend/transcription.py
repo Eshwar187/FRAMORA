@@ -49,8 +49,29 @@ class TranscriptionUnavailableError(RuntimeError):
     """Raised when no transcription provider is available or configured."""
 
 
+def _is_framora_lora_configured() -> bool:
+    """Checks whether the custom FRAMORA Whisper-Tiny LoRA adapter is explicitly enabled and backed by an endpoint or checkpoint."""
+    enabled = os.getenv("FRAMORA_ASR_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+    if not enabled:
+        return False
+    endpoint = os.getenv("FRAMORA_ASR_ENDPOINT_URL", "").strip()
+    if endpoint:
+        return True
+    model_path = os.getenv("FRAMORA_ASR_MODEL_PATH", "").strip()
+    if model_path and os.path.exists(model_path):
+        return (
+            importlib.util.find_spec("transformers") is not None
+            and importlib.util.find_spec("peft") is not None
+            and importlib.util.find_spec("torch") is not None
+        )
+    return False
+
+
 def is_whisper_available() -> Tuple[bool, str]:
-    """Check if any transcription provider (Groq API, faster-whisper, or local whisper) is available."""
+    """Check if any transcription provider (FRAMORA LoRA, Groq API, faster-whisper, or local whisper) is available."""
+    if _is_framora_lora_configured():
+        return True, "framora_lora"
+
     if os.getenv("GROQ_API_KEY", "").strip():
         return True, "groq"
 
@@ -65,6 +86,8 @@ def is_whisper_available() -> Tuple[bool, str]:
 
 def get_transcription_capabilities() -> Dict[str, Any]:
     """Reports honest availability of configured transcription providers without loading heavy weights."""
+    framora_available = _is_framora_lora_configured()
+    framora_version = os.getenv("FRAMORA_ASR_MODEL_VERSION", "whisper-tiny-lora-unconfigured").strip()
     groq_configured = bool(os.getenv("GROQ_API_KEY", "").strip())
     faster_installed = importlib.util.find_spec("faster_whisper") is not None
     whisper_installed = (
@@ -76,6 +99,11 @@ def get_transcription_capabilities() -> Dict[str, Any]:
         "available": available,
         "active_provider": active_provider,
         "providers": {
+            "framora_lora": {
+                "available": framora_available,
+                "model_version": framora_version,
+                "memory_footprint_mb": 0 if os.getenv("FRAMORA_ASR_ENDPOINT_URL", "").strip() else "~250-350",
+            },
             "groq": {"available": groq_configured, "memory_footprint_mb": 0},
             "faster_whisper": {"available": faster_installed, "memory_footprint_mb": "~300-500"},
             "local_whisper": {"available": whisper_installed, "memory_footprint_mb": "~400-650+"},
@@ -163,13 +191,20 @@ class GroqWhisperProvider(BaseTranscriptionProvider):
 
         import httpx
 
-        # Prefer compact 16kHz mono MP3 to stay well under Groq's 25 MB limit; fall back to WAV if needed.
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
-            temp_audio_path = tmp_mp3.name
-        mime_type = "audio/mpeg"
+        lower_ext = os.path.splitext(file_path)[1].lower()
+        created_temp = False
+        if lower_ext in (".mp3", ".wav") and os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+            temp_audio_path = file_path
+            mime_type = "audio/mpeg" if lower_ext == ".mp3" else "audio/wav"
+        else:
+            # Prefer compact 16kHz mono MP3 to stay well under Groq's 25 MB limit; fall back to WAV if needed.
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp_mp3:
+                temp_audio_path = tmp_mp3.name
+            mime_type = "audio/mpeg"
+            created_temp = True
 
         try:
-            if not extract_compressed_audio_ffmpeg(file_path, temp_audio_path):
+            if created_temp and not extract_compressed_audio_ffmpeg(file_path, temp_audio_path):
                 # Fallback to WAV if libmp3lame is unavailable in FFmpeg build
                 try:
                     os.remove(temp_audio_path)
@@ -240,7 +275,7 @@ class GroqWhisperProvider(BaseTranscriptionProvider):
                 is_fallback=False,
             )
         finally:
-            if os.path.exists(temp_audio_path):
+            if created_temp and os.path.exists(temp_audio_path):
                 try:
                     os.remove(temp_audio_path)
                 except OSError:
@@ -408,10 +443,159 @@ class LocalWhisperProvider(BaseTranscriptionProvider):
                     pass
 
 
+class FramoraLoRAWhisperProvider(BaseTranscriptionProvider):
+    """
+    Inference adapter for FRAMORA's custom fine-tuned Whisper-Tiny LoRA model.
+    Supports either:
+    1. A remote HTTP inference endpoint (FRAMORA_ASR_ENDPOINT_URL) so Render Free stays lightweight.
+    2. An optional local Hugging Face Transformers + PEFT checkpoint (FRAMORA_ASR_MODEL_PATH)
+       in GPU/worker environments.
+    Never claims availability unless explicitly enabled and backed by a real endpoint or checkpoint.
+    """
+
+    name = "framora_lora"
+
+    def __init__(
+        self,
+        endpoint_url: Optional[str] = None,
+        model_path: Optional[str] = None,
+        model_version: Optional[str] = None,
+        api_key: Optional[str] = None,
+    ):
+        self.enabled = os.getenv("FRAMORA_ASR_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+        self.endpoint_url = (endpoint_url if endpoint_url is not None else os.getenv("FRAMORA_ASR_ENDPOINT_URL", "")).strip()
+        self.model_path = (model_path if model_path is not None else os.getenv("FRAMORA_ASR_MODEL_PATH", "")).strip()
+        self.model_version = (model_version or os.getenv("FRAMORA_ASR_MODEL_VERSION", "whisper-tiny-lora-v1")).strip()
+        self.api_key = (api_key if api_key is not None else os.getenv("FRAMORA_ASR_API_KEY", "")).strip()
+
+    def is_available(self) -> bool:
+        if not self.enabled:
+            return False
+        if self.endpoint_url:
+            return True
+        if self.model_path and os.path.exists(self.model_path):
+            return (
+                importlib.util.find_spec("transformers") is not None
+                and importlib.util.find_spec("peft") is not None
+                and importlib.util.find_spec("torch") is not None
+            )
+        return False
+
+    def transcribe_video(self, file_path: str) -> Dict[str, Any]:
+        if not self.is_available():
+            raise TranscriptionUnavailableError(
+                "FRAMORA Whisper-Tiny LoRA model is not yet configured or deployed."
+            )
+
+        lower_ext = os.path.splitext(file_path)[1].lower()
+        created_temp = False
+        if lower_ext in (".mp3", ".wav") and os.path.exists(file_path) and os.path.getsize(file_path) > 0:
+            audio_path = file_path
+            mime_type = "audio/mpeg" if lower_ext == ".mp3" else "audio/wav"
+        else:
+            with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+                audio_path = tmp.name
+            mime_type = "audio/mpeg"
+            created_temp = True
+            if not extract_compressed_audio_ffmpeg(file_path, audio_path):
+                try:
+                    os.remove(audio_path)
+                except OSError:
+                    pass
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_wav:
+                    audio_path = tmp_wav.name
+                mime_type = "audio/wav"
+                if not extract_audio_ffmpeg(file_path, audio_path) or os.path.getsize(audio_path) == 0:
+                    raise RuntimeError(f"FFmpeg failed to extract audio from '{os.path.basename(file_path)}'.")
+
+        try:
+            if self.endpoint_url:
+                import httpx
+
+                headers: Dict[str, str] = {}
+                if self.api_key:
+                    headers["Authorization"] = f"Bearer {self.api_key}"
+                with open(audio_path, "rb") as af:
+                    files = {"file": (os.path.basename(audio_path), af, mime_type)}
+                    data = {"model_version": self.model_version, "timestamps": "word"}
+                    with httpx.Client(timeout=120.0) as client:
+                        resp = client.post(self.endpoint_url, headers=headers, data=data, files=files)
+                if resp.status_code == 401:
+                    raise TranscriptionUnavailableError("FRAMORA ASR endpoint authentication failed.")
+                if resp.status_code == 429:
+                    raise RuntimeError("FRAMORA ASR endpoint rate limit reached. Please retry shortly.")
+                if resp.status_code >= 400:
+                    raise RuntimeError(f"FRAMORA ASR endpoint error ({resp.status_code}): {resp.text[:300]}")
+                payload = resp.json()
+                raw_segments = payload.get("segments") or []
+                full_text = (payload.get("text") or "").strip()
+                if not full_text and not raw_segments:
+                    raise RuntimeError("FRAMORA ASR returned an empty transcript.")
+                return _format_transcript_result(
+                    raw_segments,
+                    full_text,
+                    f"FRAMORA-Whisper-LoRA ({self.model_version})",
+                    is_fallback=False,
+                )
+
+            # Optional local Transformers + PEFT LoRA inference (only when packages & checkpoint exist)
+            import torch
+            from peft import PeftModel
+            from transformers import WhisperForConditionalGeneration, WhisperProcessor, pipeline as hf_pipeline
+
+            base_model_id = os.getenv("FRAMORA_ASR_BASE_MODEL", "openai/whisper-tiny").strip()
+            processor = WhisperProcessor.from_pretrained(self.model_path if os.path.exists(os.path.join(self.model_path, "preprocessor_config.json")) else base_model_id)
+            base_model = WhisperForConditionalGeneration.from_pretrained(base_model_id)
+            model = PeftModel.from_pretrained(base_model, self.model_path)
+            device = 0 if torch.cuda.is_available() else -1
+            asr_pipe = hf_pipeline(
+                "automatic-speech-recognition",
+                model=model,
+                tokenizer=processor.tokenizer,
+                feature_extractor=processor.feature_extractor,
+                return_timestamps="word",
+                device=device,
+            )
+            out = asr_pipe(audio_path)
+            full_text = (out.get("text") or "").strip()
+            chunks = out.get("chunks") or []
+            words = [
+                {
+                    "word": str(c.get("text", "")).strip(),
+                    "start": float((c.get("timestamp") or [0.0, 0.0])[0] or 0.0),
+                    "end": float((c.get("timestamp") or [0.0, 0.0])[1] or 0.0),
+                }
+                for c in chunks
+                if str(c.get("text", "")).strip()
+            ]
+            raw_segments = [{
+                "id": 0,
+                "start": words[0]["start"] if words else 0.0,
+                "end": words[-1]["end"] if words else 0.0,
+                "text": full_text,
+                "words": words,
+            }] if full_text else []
+            if not full_text and not raw_segments:
+                raise RuntimeError("FRAMORA local LoRA ASR returned an empty transcript.")
+            return _format_transcript_result(
+                raw_segments,
+                full_text,
+                f"FRAMORA-Whisper-LoRA ({self.model_version})",
+                is_fallback=False,
+            )
+        finally:
+            if created_temp and os.path.exists(audio_path):
+                try:
+                    os.remove(audio_path)
+                except OSError:
+                    pass
+
+
 def get_transcription_provider(preferred: Optional[str] = None) -> BaseTranscriptionProvider:
     """Selects the active transcription provider based on TRANSCRIPTION_PROVIDER or auto-detection."""
     mode = (preferred or os.getenv("TRANSCRIPTION_PROVIDER", "auto")).strip().lower()
     providers: Dict[str, BaseTranscriptionProvider] = {
+        "framora_lora": FramoraLoRAWhisperProvider(),
         "groq": GroqWhisperProvider(),
         "faster_whisper": FasterWhisperProvider(),
         "local_whisper": LocalWhisperProvider(),
@@ -427,14 +611,12 @@ def get_transcription_provider(preferred: Optional[str] = None) -> BaseTranscrip
             )
         return provider
 
-    for key in ("groq", "faster_whisper", "local_whisper"):
+    for key in ("framora_lora", "groq", "faster_whisper", "local_whisper"):
         if providers[key].is_available():
             return providers[key]
 
     raise TranscriptionUnavailableError(
-        "No transcription provider is configured or installed. "
-        "Set GROQ_API_KEY for zero-RAM cloud transcription (free tier, no credit card) "
-        "or install faster-whisper / openai-whisper for local inference."
+        "Media processed successfully. Transcription is awaiting FRAMORA's AI speech model."
     )
 
 

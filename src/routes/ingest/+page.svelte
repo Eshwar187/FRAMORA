@@ -61,8 +61,8 @@
 				<DropzoneZone />
 			{/if}
 
-			<!-- Component 2: Dual-Phase Stepper & Progress (Active during Upload or Processing or Failed) -->
-			{#if ingest.jobState === 'uploading' || ingest.jobState === 'processing' || ingest.jobState === 'failed'}
+			<!-- Component 2: Dual-Phase Stepper & Progress (Active during Upload, Processing, Awaiting ASR, or Failed) -->
+			{#if ingest.jobState === 'uploading' || ingest.jobState === 'processing' || ingest.jobState === 'awaiting_transcription' || ingest.jobState === 'failed'}
 				<ProcessingStageIndicator />
 			{/if}
 

@@ -137,6 +137,7 @@ export interface IngestCallbacks {
 	onStageChange: (stage: IngestStageId, stageIndex: number, progressPercent: number) => void;
 	onLog: (entry: IngestLogEntry) => void;
 	onError: (errorMessage: string) => void;
+	onAwaitingTranscription?: (jobId: string, result?: IngestJobResult | null) => void;
 	onComplete: (result: IngestJobResult) => void;
 }
 
@@ -286,6 +287,48 @@ export class IngestPipelineController {
 		});
 	}
 
+	private resolveResultUrls(result: IngestJobResult): IngestJobResult {
+		const resolvedResult = { ...result };
+		if (resolvedResult.clip?.url && resolvedResult.clip.url.startsWith('/')) {
+			resolvedResult.clip = {
+				...resolvedResult.clip,
+				url: `${API_BASE_URL}${resolvedResult.clip.url}`
+			};
+		}
+		const rawResult = resolvedResult as unknown as Record<string, unknown>;
+		if (typeof rawResult.url === 'string' && rawResult.url.startsWith('/')) {
+			rawResult.url = `${API_BASE_URL}${rawResult.url}`;
+		}
+		return resolvedResult;
+	}
+
+	/**
+	 * Resume an awaiting_transcription or failed job without re-uploading source media.
+	 */
+	public async resumeJob(jobId: string, callbacks: IngestCallbacks): Promise<void> {
+		this.isAborted = false;
+		this.currentJobId = jobId;
+		const token = await auth.getValidAccessToken().catch(() => null);
+		if (!token) {
+			callbacks.onError('Session expired. Please sign in again.');
+			return;
+		}
+		const res = await fetch(`${API_BASE_URL}/api/ingest/jobs/${jobId}/retry`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${token}` }
+		});
+		if (!res.ok) {
+			let msg = `Failed to resume job (HTTP ${res.status}).`;
+			try {
+				const body = await res.json();
+				if (body.detail) msg = body.detail;
+			} catch {}
+			callbacks.onError(msg);
+			return;
+		}
+		await this.pollBackendJob(jobId, callbacks);
+	}
+
 	/**
 	 * Poll backend status until complete or failed
 	 */
@@ -328,18 +371,14 @@ export class IngestPipelineController {
 
 					if (data.status === 'ready' && data.result) {
 						clearInterval(this.pollTimer!);
-						const resolvedResult = { ...data.result };
-						if (resolvedResult.clip?.url && resolvedResult.clip.url.startsWith('/')) {
-							resolvedResult.clip = {
-								...resolvedResult.clip,
-								url: `${API_BASE_URL}${resolvedResult.clip.url}`
-							};
+						callbacks.onComplete(this.resolveResultUrls(data.result));
+						resolve();
+					} else if (data.status === 'awaiting_transcription') {
+						clearInterval(this.pollTimer!);
+						const resolved = data.result ? this.resolveResultUrls(data.result) : null;
+						if (callbacks.onAwaitingTranscription) {
+							callbacks.onAwaitingTranscription(jobId, resolved);
 						}
-						const rawResult = resolvedResult as unknown as Record<string, unknown>;
-						if (typeof rawResult.url === 'string' && rawResult.url.startsWith('/')) {
-							rawResult.url = `${API_BASE_URL}${rawResult.url}`;
-						}
-						callbacks.onComplete(resolvedResult);
 						resolve();
 					} else if (data.status === 'failed') {
 						clearInterval(this.pollTimer!);

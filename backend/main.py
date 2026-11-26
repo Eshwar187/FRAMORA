@@ -105,9 +105,11 @@ try:
         compute_file_sha256,
         create_persistent_ingest_job,
         extract_ingest_audio,
+        get_persisted_audio_storage_key,
         get_persisted_storage_key,
         hydrate_ingest_job_from_db,
         probe_media_metadata,
+        resolve_ingest_audio_path,
         resolve_ingest_source_path,
         sync_ingest_job_to_db,
         upsert_media_representation,
@@ -122,9 +124,11 @@ except ImportError:
         compute_file_sha256,
         create_persistent_ingest_job,
         extract_ingest_audio,
+        get_persisted_audio_storage_key,
         get_persisted_storage_key,
         hydrate_ingest_job_from_db,
         probe_media_metadata,
+        resolve_ingest_audio_path,
         resolve_ingest_source_path,
         sync_ingest_job_to_db,
         upsert_media_representation,
@@ -692,16 +696,15 @@ async def run_video_pipeline(job_id: str, file_path: Optional[str], file_name: s
     source_path: Optional[str] = None
     is_temp_source = False
     extracted_audio_path: Optional[str] = None
+    is_temp_audio = False
+    meta: Dict[str, Any] = dict(job.get("extracted_metadata") or {})
+    waveform: List[int] = list(job.get("waveform") or ([25] * 40))
 
     try:
         async with _get_ingest_semaphore():
             completed_stages = set(job.get("completed_stages") or [])
             artifacts = dict(job.get("artifacts") or {})
             user_id = str(job.get("user_id") or "anonymous")
-
-            source_path, is_temp_source = await asyncio.to_thread(
-                resolve_ingest_source_path, job_id, job, UPLOAD_DIR
-            )
 
             # Stage 2: Extracting Audio & Media Analysis (real FFprobe + FFmpeg)
             if "extracting_audio" in completed_stages and isinstance(job.get("extracted_metadata"), dict):
@@ -710,10 +713,18 @@ async def run_video_pipeline(job_id: str, file_path: Optional[str], file_name: s
                 job["logs"].append({
                     "timestamp": get_iso_time(),
                     "stage": "extracting_audio",
-                    "message": "Reusing verified media metadata and audio extraction artifacts.",
+                    "message": "Reusing verified media metadata and persisted audio extraction artifacts.",
                     "level": "info",
                 })
+                # Resume directly from persisted extracted audio without re-downloading source video
+                if meta.get("has_audio", True) and not (extracted_audio_path and os.path.exists(extracted_audio_path)):
+                    restored_audio = await asyncio.to_thread(resolve_ingest_audio_path, job_id, job, UPLOAD_DIR)
+                    if restored_audio:
+                        extracted_audio_path, is_temp_audio = restored_audio
             else:
+                source_path, is_temp_source = await asyncio.to_thread(
+                    resolve_ingest_source_path, job_id, job, UPLOAD_DIR
+                )
                 job["current_stage"] = "extracting_audio"
                 job["stage_index"] = 2
                 job["progress_percent"] = 25
@@ -730,6 +741,7 @@ async def run_video_pipeline(job_id: str, file_path: Optional[str], file_name: s
                     extract_ingest_audio, source_path, UPLOAD_DIR, job_id, meta["has_audio"]
                 )
                 extracted_audio_path = audio_info.get("audio_path")
+                is_temp_audio = bool(extracted_audio_path)
                 waveform = audio_info.get("waveform") or [0] * 40
 
                 if extracted_audio_path and os.path.exists(extracted_audio_path):
@@ -802,7 +814,15 @@ async def run_video_pipeline(job_id: str, file_path: Optional[str], file_name: s
                 if not meta.get("has_audio", True):
                     raise RuntimeError("Source video contains no audio stream; transcription cannot proceed.")
 
-                tx_result = await asyncio.to_thread(transcribe_video, source_path)
+                tx_input_path = extracted_audio_path if (extracted_audio_path and os.path.exists(extracted_audio_path)) else None
+                if not tx_input_path:
+                    if not source_path:
+                        source_path, is_temp_source = await asyncio.to_thread(
+                            resolve_ingest_source_path, job_id, job, UPLOAD_DIR
+                        )
+                    tx_input_path = source_path
+
+                tx_result = await asyncio.to_thread(transcribe_video, tx_input_path)
                 if not tx_result or (not tx_result.get("text") and not tx_result.get("segments")):
                     raise RuntimeError("Transcription returned empty results.")
 
@@ -979,14 +999,34 @@ async def run_video_pipeline(job_id: str, file_path: Optional[str], file_name: s
             })
             sync_ingest_job_to_db(job_id, job)
 
-    except TranscriptionUnavailableError as exc:
-        job["status"] = "failed"
-        job["error"] = str(exc)
+    except TranscriptionUnavailableError:
+        size_mb = file_size / (1024 * 1024)
+        size_formatted = f"{size_mb:.1f} MB" if size_mb >= 1 else f"{file_size // 1024} KB"
+        job["status"] = "awaiting_transcription"
+        job["current_stage"] = "awaiting_transcription"
+        job["stage_index"] = 3
+        job["progress_percent"] = 50
+        job["error"] = None
+        job["result"] = VideoClipResult(
+            id=f"clip-{job_id[:8]}",
+            name=file_name,
+            url=build_ingest_media_url(job_id),
+            duration=round(float(meta.get("duration") or 0.0), 2),
+            width=int(meta.get("width") or 1920),
+            height=int(meta.get("height") or 1080),
+            fps=int(round(meta.get("fps") or 30)),
+            fileSize=size_formatted,
+            isSample=False,
+            waveform=waveform,
+            waveformState="ready",
+            captions=[],
+            highlights=[],
+        )
         job["logs"].append({
             "timestamp": get_iso_time(),
-            "stage": job.get("current_stage", "transcribing"),
-            "message": f"Transcription unavailable (recoverable): {str(exc)}",
-            "level": "error"
+            "stage": "awaiting_transcription",
+            "message": "Media processed successfully. Transcription is awaiting FRAMORA's AI speech model.",
+            "level": "info"
         })
         sync_ingest_job_to_db(job_id, job)
     except Exception as exc:
@@ -1006,7 +1046,7 @@ async def run_video_pipeline(job_id: str, file_path: Optional[str], file_name: s
                 os.remove(source_path)
             except OSError:
                 pass
-        if extracted_audio_path and os.path.exists(extracted_audio_path):
+        if (is_temp_audio or True) and extracted_audio_path and os.path.exists(extracted_audio_path):
             try:
                 os.remove(extracted_audio_path)
             except OSError:
@@ -1234,19 +1274,22 @@ def cancel_job(job_id: str, current_user: User = Depends(get_current_user)):
 
 @app.post("/api/ingest/jobs/{job_id}/retry", status_code=status.HTTP_202_ACCEPTED)
 async def retry_ingest_job(job_id: str, background_tasks: BackgroundTasks, current_user: User = Depends(get_current_user)):
-    """Retries a failed or interrupted ingestion job using local or persisted cloud source media."""
+    """Retries or resumes a failed, cancelled, or awaiting_transcription ingestion job."""
     job = _assert_ingest_job_owner(job_id, current_user)
-    if job_id in _ACTIVE_INGEST_JOBS or job.get("status") not in ("failed", "cancelled"):
+    if job_id in _ACTIVE_INGEST_JOBS or job.get("status") not in ("failed", "cancelled", "awaiting_transcription"):
         raise HTTPException(status_code=409, detail=f"Job is in '{job.get('status')}' state and cannot be retried.")
 
     file_path = job.get("file_path")
     has_local = bool(file_path and os.path.exists(file_path))
     storage_key = job.get("storage_key") or get_persisted_storage_key(job_id)
-    if not has_local and not storage_key:
+    audio_storage_key = job.get("audio_storage_key") or get_persisted_audio_storage_key(job_id)
+    if not has_local and not storage_key and not audio_storage_key:
         raise HTTPException(status_code=410, detail="Original uploaded media file is no longer available in storage; please re-upload.")
 
     if storage_key and not job.get("storage_key"):
         job["storage_key"] = storage_key
+    if audio_storage_key and not job.get("audio_storage_key"):
+        job["audio_storage_key"] = audio_storage_key
 
     job["status"] = "processing"
     job["error"] = None
@@ -1356,6 +1399,7 @@ def stream_video_with_range(file_path: str, range_header: Optional[str] = None, 
 def get_media_stream(
     job_id: str,
     request: Request,
+    kind: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user)
 ):
     job_mem = jobs_db.get(job_id)
@@ -1376,6 +1420,20 @@ def get_media_stream(
     range_header = request.headers.get("range")
     file_path = None
     file_name = "video.mp4"
+
+    if kind == "audio":
+        audio_key = (jobs_db.get(job_id, {}).get("audio_storage_key")) or get_persisted_audio_storage_key(job_id)
+        if not audio_key:
+            raise HTTPException(status_code=404, detail="Extracted audio artifact not found.")
+        provider = StorageManager.get_provider()
+        if hasattr(provider, "_resolve_path"):
+            resolved = str(provider._resolve_path(audio_key))
+            if os.path.exists(resolved):
+                return stream_video_with_range(resolved, range_header, os.path.basename(audio_key))
+            raise HTTPException(status_code=404, detail="Extracted audio file not found.")
+        from fastapi.responses import RedirectResponse
+        signed_url = provider.get_signed_url(audio_key, expires_in_seconds=900)
+        return RedirectResponse(url=signed_url, status_code=307)
 
     # 1. Check in-memory jobs cache
     job = jobs_db.get(job_id)

@@ -45,13 +45,14 @@ from backend.main import (
     _ACTIVE_INGEST_JOBS,
     UPLOAD_DIR,
     StorageManager,
+    TranscriptionUnavailableError,
     app,
     get_current_user,
     jobs_db,
     recover_interrupted_jobs,
 )
 from backend.storage_provider import LocalStorageProvider
-from backend.transcription import TranscriptionUnavailableError, ensure_ffmpeg_on_path
+from backend.transcription import ensure_ffmpeg_on_path
 
 SAMPLE_MP4 = Path(__file__).resolve().parent.parent / "static" / "sample_master.mp4"
 
@@ -191,8 +192,8 @@ def test_persistent_upload_restart_recovery_media_isolation_and_retry(tmp_path, 
         assert db_job is not None
         assert db_asset is not None and db_asset.duration_seconds > 0
         assert db_rep is not None and db_rep.storage_uri == storage_key
-        assert db_job.status == "failed"
-        assert db_job.current_stage == "transcribing"
+        assert db_job.status == "awaiting_transcription"
+        assert db_job.current_stage == "awaiting_transcription"
         assert "extracting_audio" in (db_job.result_json or {}).get("completed_stages", [])
     finally:
         s.close()
@@ -208,7 +209,7 @@ def test_persistent_upload_restart_recovery_media_isolation_and_retry(tmp_path, 
     # Job status still accessible after restart
     r_status = client.get(f"/api/ingest/jobs/{job_id}")
     assert r_status.status_code == 200
-    assert r_status.json()["status"] == "failed"
+    assert r_status.json()["status"] == "awaiting_transcription"
 
     # Media still retrievable after restart via persisted storage_key
     r_media = client.get(f"/api/ingest/media/{job_id}")

@@ -32,6 +32,7 @@ class IngestStore {
 
 	// Pipeline Result
 	result = $state<IngestJobResult | null>(null);
+	serverJobId = $state<string | null>(null);
 
 	// Modal Visibility
 	isModalOpen = $state<boolean>(false);
@@ -76,21 +77,9 @@ class IngestStore {
 		}
 	}
 
-	async startUpload() {
-		if (!this.selectedFile) return;
-
-		this.jobState = 'uploading';
-		this.errorMessage = null;
-		this.result = null;
-		this.uploadPercent = 0;
-		this.processingPercent = 0;
-		this.currentStageId = 'uploading';
-		this.stageIndex = 1;
-
-		this.controller = new IngestPipelineController();
-
-		await this.controller.startIngestion(this.selectedFile, {
-			onUploadProgress: (pct, loaded, total) => {
+	private buildCallbacks() {
+		return {
+			onUploadProgress: (pct: number, loaded: number, total: number) => {
 				this.uploadPercent = pct;
 				this.loadedBytes = loaded;
 				this.totalBytes = total;
@@ -98,16 +87,21 @@ class IngestStore {
 					this.jobState = 'processing';
 				}
 			},
-			onStageChange: (stage, idx, progressPct) => {
-				this.jobState = stage === 'ready' ? 'ready' : 'processing';
-				this.currentStageId = stage;
+			onStageChange: (stage: IngestStageId, idx: number, progressPct: number) => {
+				if (stage === 'awaiting_transcription') {
+					this.jobState = 'awaiting_transcription';
+					this.currentStageId = 'transcribing';
+				} else {
+					this.jobState = stage === 'ready' ? 'ready' : 'processing';
+					this.currentStageId = stage;
+				}
 				this.stageIndex = idx;
 				this.processingPercent = progressPct;
 			},
-			onLog: (entry) => {
+			onLog: (entry: IngestLogEntry) => {
 				this.logs = [...this.logs, entry];
 			},
-			onError: (err) => {
+			onError: (err: string) => {
 				this.jobState = 'failed';
 				this.errorMessage = err;
 				this.logs = [
@@ -120,14 +114,42 @@ class IngestStore {
 					}
 				];
 			},
-			onComplete: (res) => {
+			onAwaitingTranscription: (jobId: string, res?: IngestJobResult | null) => {
+				this.serverJobId = jobId;
+				this.jobState = 'awaiting_transcription';
+				this.currentStageId = 'transcribing';
+				this.stageIndex = 3;
+				this.processingPercent = 50;
+				this.errorMessage = null;
+				if (res) {
+					this.result = res;
+				}
+			},
+			onComplete: (res: IngestJobResult) => {
 				this.jobState = 'ready';
 				this.result = res;
 				this.currentStageId = 'ready';
 				this.stageIndex = 6;
 				this.processingPercent = 100;
 			}
-		});
+		};
+	}
+
+	async startUpload() {
+		if (!this.selectedFile) return;
+
+		this.jobState = 'uploading';
+		this.errorMessage = null;
+		this.result = null;
+		this.serverJobId = null;
+		this.uploadPercent = 0;
+		this.processingPercent = 0;
+		this.currentStageId = 'uploading';
+		this.stageIndex = 1;
+
+		this.controller = new IngestPipelineController();
+
+		await this.controller.startIngestion(this.selectedFile, this.buildCallbacks());
 	}
 
 	async cancel() {
@@ -147,9 +169,16 @@ class IngestStore {
 		];
 	}
 
-	retry() {
+	async retry() {
+		if (this.serverJobId && (this.jobState === 'awaiting_transcription' || this.jobState === 'failed')) {
+			this.jobState = 'processing';
+			this.errorMessage = null;
+			this.controller = this.controller || new IngestPipelineController();
+			await this.controller.resumeJob(this.serverJobId, this.buildCallbacks());
+			return;
+		}
 		if (this.selectedFile) {
-			this.startUpload();
+			await this.startUpload();
 		}
 	}
 
