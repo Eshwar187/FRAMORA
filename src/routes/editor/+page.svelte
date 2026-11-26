@@ -291,6 +291,11 @@
 		.workspace-mid-body {
 			flex-direction: column;
 		}
+		.workspace-center-stage {
+			height: auto;
+			flex: 1;
+			width: 100%;
+		}
 		.workspace-mid-body :global(.clip-bin-drawer),
 		.workspace-mid-body :global(.inspector-panel) {
 			left: 0;

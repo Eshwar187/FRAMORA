@@ -162,11 +162,11 @@
 	}
 
 	@media (max-width: 640px) {
-		.navigation-rail {
+		.nav-rail {
 			width: 100%;
 			height: 42px;
 			flex-direction: row;
-			justify-content: flex-start;
+			justify-content: space-between;
 			align-items: center;
 			padding: 0 0.5rem;
 			border-right: none;
@@ -175,7 +175,8 @@
 			scrollbar-width: none;
 			flex-shrink: 0;
 		}
-		.rail-group {
+		.rail-top,
+		.rail-bottom {
 			flex-direction: row;
 			gap: 0.35rem;
 		}

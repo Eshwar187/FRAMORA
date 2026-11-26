@@ -430,62 +430,6 @@
 		justify-content: center;
 	}
 
-	@media (max-width: 1500px) {
-		.header-left {
-			gap: 0.4rem;
-			min-width: 0;
-		}
-		.header-center {
-			gap: 0.35rem;
-			min-width: 0;
-		}
-		.header-right {
-			gap: 0.3rem;
-			min-width: 0;
-		}
-		.project-title-input {
-			width: 95px;
-			max-width: 95px;
-		}
-		.timecode-master,
-		.preview-quality-group {
-			display: none;
-		}
-	}
-
-	@media (max-width: 1200px) {
-		.hide-compact {
-			display: none;
-		}
-	}
-
-	@media (max-width: 1024px) {
-		.header-center,
-		.history-actions,
-		.pill-version-badge,
-		.project-identity {
-			display: none;
-		}
-		.back-link :global(.wordmark-wrap),
-		.back-link :global(.logo-wordmark) {
-			display: none;
-		}
-		.editor-header {
-			padding: 0 0.45rem;
-		}
-		.ai-planner-btn span,
-		.export-btn span {
-			display: none;
-		}
-	}
-
-	@media (max-width: 640px) {
-		.save-sync-btn span,
-		.workflows-nav-btn {
-			display: none;
-		}
-	}
-
 	.header-right :global(button),
 	.header-left :global(button) {
 		white-space: nowrap;
@@ -992,26 +936,20 @@
 		font-weight: 700;
 	}
 
-	@media (max-width: 1400px) {
-		.ai-planner-btn span,
-		.intelligence-nav-btn span,
-		.workflows-nav-btn span {
-			display: none;
+	@media (max-width: 1500px) {
+		.header-left,
+		.header-center,
+		.header-right {
+			gap: 0.4rem;
+			min-width: 0;
 		}
-		.project-title-input {
-			width: 140px;
-		}
-	}
-
-	@media (max-width: 1200px) {
+		.preview-quality-cluster,
 		.cluster-pill {
 			display: none;
 		}
 		.project-title-input {
-			width: 110px;
-		}
-		.preview-quality-cluster {
-			display: none;
+			width: 100px;
+			max-width: 100px;
 		}
 		.ai-planner-btn span,
 		.intelligence-nav-btn span,
@@ -1021,11 +959,50 @@
 		}
 	}
 
-	@media (max-width: 900px) {
-		.cluster-pill, .pill-autosave {
+	@media (max-width: 1380px) {
+		.pill-autosave {
 			display: none;
 		}
+	}
+
+	@media (max-width: 1200px) {
+		.hide-compact {
+			display: none;
+		}
+		.project-title-input {
+			width: 85px;
+			max-width: 85px;
+		}
+	}
+
+	@media (max-width: 1024px) {
+		.header-center,
+		.undo-redo-cluster,
+		.pill-version-badge,
+		.project-identity,
 		.quick-aspect-group {
+			display: none;
+		}
+		.back-link :global(.wordmark-wrap),
+		.back-link :global(.logo-wordmark) {
+			display: none;
+		}
+		.editor-header {
+			padding: 0 0.45rem;
+			gap: 0.3rem;
+		}
+		.export-btn {
+			padding: 0.35rem 0.5rem;
+		}
+		.export-btn span {
+			display: none;
+		}
+	}
+
+	@media (max-width: 640px) {
+		.save-sync-btn span,
+		.workflows-nav-btn,
+		.intelligence-nav-btn {
 			display: none;
 		}
 	}
