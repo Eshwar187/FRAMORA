@@ -66,8 +66,20 @@ export interface CaptionStyleSettings {
 	shadowOpacity: number; // 0 to 1
 	// Box / Background
 	boxBackground?: string;
+	backgroundOpacity?: number; // 0 to 1
+	lineHeight?: number; // e.g. 1.15
+	positionX?: number; // 10% to 90% (horizontal placement)
 	safeAreaGuides: boolean; // overlay for vertical 9:16 safe zones
 }
+
+export type CaptionStudioStatus =
+	| 'not_generated'
+	| 'queued'
+	| 'transcribing'
+	| 'segmenting'
+	| 'ready'
+	| 'failed'
+	| 'awaiting_transcription';
 
 export interface CaptionPresetTemplate {
 	id: string;

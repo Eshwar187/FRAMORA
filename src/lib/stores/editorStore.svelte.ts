@@ -13,8 +13,14 @@ import type {
 	TimelineSnapshot,
 	TimelineTrackId,
 	TimelineSyncStatus,
-	PreviewQualityType
+	PreviewQualityType,
+	CaptionStudioStatus
 } from '$lib/types/editor';
+import {
+	generateProjectCaptions,
+	exportProjectSubtitles,
+	downloadProjectSubtitles
+} from '$lib/api/captionClient';
 import { SAMPLE_CAPTIONS_KARPATHY, SAMPLE_HIGHLIGHTS_KARPATHY, SAMPLE_LIBRARY_CLIPS } from '$lib/data/sampleClips';
 import { DEFAULT_CAPTION_STYLE } from '$lib/data/captionPresets';
 import { extractRealAudioWaveform } from '$lib/utils/audioWaveform';
@@ -263,6 +269,9 @@ class EditorState {
 	captionSegments = $state<CaptionSegment[]>([...SAMPLE_CAPTIONS_KARPATHY]);
 	selectedSegmentId = $state<string | null>('cap-1');
 	captionStyle = $state<CaptionStyleSettings>({ ...DEFAULT_CAPTION_STYLE });
+	captionStatus = $state<CaptionStudioStatus>('not_generated');
+	captionError = $state<string | null>(null);
+	isExportingSubtitles = $state<boolean>(false);
 
 	// Framing & Crop
 	framing = $state<FramingSettings>({
@@ -1317,6 +1326,170 @@ class EditorState {
 		this.triggerAutosave();
 	}
 
+	/** Splits a caption segment into two non-overlapping segments at midpoint or word boundary (undoable). */
+	splitCaptionSegment(segmentId: string) {
+		const idx = this.captionSegments.findIndex((s) => s.id === segmentId);
+		if (idx === -1) return;
+		const seg = this.captionSegments[idx];
+		const dur = seg.end - seg.start;
+		if (dur < 0.4) return;
+
+		this.pushUndoSnapshot();
+		const words = seg.text.trim().split(/\s+/).filter(Boolean);
+		const midWord = Math.max(1, Math.floor(words.length / 2));
+		const firstText = words.length > 1 ? words.slice(0, midWord).join(' ') : seg.text;
+		const secondText = words.length > 1 ? words.slice(midWord).join(' ') : seg.text;
+		const midTime = Number((seg.start + dur / 2).toFixed(3));
+
+		const segA: CaptionSegment = {
+			...seg,
+			end: Math.max(seg.start + 0.2, Number((midTime - 0.02).toFixed(3))),
+			text: firstText,
+			words: (seg.words || []).filter((w) => w.start < midTime)
+		};
+		const segB: CaptionSegment = {
+			id: `cap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+			start: Math.min(seg.end - 0.2, Number((midTime + 0.02).toFixed(3))),
+			end: seg.end,
+			text: secondText,
+			words: (seg.words || []).filter((w) => w.start >= midTime),
+			speaker: seg.speaker
+		};
+
+		const next = [...this.captionSegments];
+		next.splice(idx, 1, segA, segB);
+		this.captionSegments = next;
+		this.selectedSegmentId = segB.id;
+		this._rebuildCaptionClipsOnTimeline();
+		this.syncStatus = 'dirty';
+		this.triggerAutosave();
+	}
+
+	/** Merges a caption segment with the immediately following segment (undoable). */
+	mergeCaptionSegments(segmentId: string) {
+		const sorted = [...this.captionSegments].sort((a, b) => a.start - b.start);
+		const idx = sorted.findIndex((s) => s.id === segmentId);
+		if (idx === -1 || idx + 1 >= sorted.length) return;
+
+		this.pushUndoSnapshot();
+		const curr = sorted[idx];
+		const nextSeg = sorted[idx + 1];
+		const merged: CaptionSegment = {
+			...curr,
+			end: Math.max(curr.end, nextSeg.end),
+			text: `${curr.text.trim()} ${nextSeg.text.trim()}`.trim(),
+			words: [...(curr.words || []), ...(nextSeg.words || [])]
+		};
+
+		const updated = sorted.filter((_, i) => i !== idx && i !== idx + 1);
+		updated.splice(idx, 0, merged);
+		this.captionSegments = updated;
+		this.selectedSegmentId = merged.id;
+		this._rebuildCaptionClipsOnTimeline();
+		this.syncStatus = 'dirty';
+		this.triggerAutosave();
+	}
+
+	/** Adds a new caption segment at the playhead or after the last segment (undoable). */
+	addCaptionSegment(start?: number, end?: number, text = 'New caption') {
+		this.pushUndoSnapshot();
+		const sorted = [...this.captionSegments].sort((a, b) => a.start - b.start);
+		const lastEnd = sorted.length > 0 ? sorted[sorted.length - 1].end : 0;
+		const segStart = start !== undefined ? Math.max(0, start) : Number(Math.max(this.currentTime, lastEnd + 0.05).toFixed(3));
+		const segEnd = end !== undefined ? Math.max(segStart + 0.5, end) : Number((segStart + 2.0).toFixed(3));
+		const newSeg: CaptionSegment = {
+			id: `cap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+			start: segStart,
+			end: segEnd,
+			text,
+			words: []
+		};
+		this.captionSegments = [...this.captionSegments, newSeg].sort((a, b) => a.start - b.start);
+		this.selectedSegmentId = newSeg.id;
+		this.captionStatus = 'ready';
+		this._rebuildCaptionClipsOnTimeline();
+		this.syncStatus = 'dirty';
+		this.triggerAutosave();
+	}
+
+	private _rebuildCaptionClipsOnTimeline() {
+		const nonCaption = this.timelineClips.filter((c) => c.trackId !== 'cc' && c.type !== 'caption');
+		const ccClips: TimelineClip[] = this.captionSegments.map((seg) => ({
+			id: seg.id,
+			trackId: 'cc',
+			name: seg.text.slice(0, 32) || 'Caption',
+			type: 'caption' as const,
+			timelineStart: seg.start,
+			timelineEnd: seg.end,
+			sourceStart: 0,
+			sourceEnd: Math.max(0.2, seg.end - seg.start),
+			sourceDuration: Math.max(0.2, seg.end - seg.start),
+			captionText: seg.text,
+			words: seg.words || [],
+			color: '#d4ff00'
+		}));
+		this.timelineClips = [...nonCaption, ...ccClips];
+	}
+
+	async generateCaptionsFromBackend() {
+		if (!this.backendProjectId) {
+			this.captionError = 'Project is not synced to backend yet.';
+			return;
+		}
+		this.captionError = null;
+		this.captionStatus = 'transcribing';
+		try {
+			const res = await generateProjectCaptions(this.backendProjectId, {
+				maxWordsPerGroup: this.captionStyle.maxWordsPerGroup || 6,
+				maxLineChars: 34,
+				maxLines: 2
+			});
+			this.captionStatus = res.status;
+			if (res.status === 'awaiting_transcription') {
+				this.captionError = res.message || 'Transcription is awaiting FRAMORA ASR model.';
+				return;
+			}
+			if (res.captionSegments && res.captionSegments.length > 0) {
+				this.pushUndoSnapshot();
+				this.captionSegments = res.captionSegments;
+				this.selectedSegmentId = res.captionSegments[0].id;
+				this._rebuildCaptionClipsOnTimeline();
+				this.syncStatus = 'dirty';
+				this.triggerAutosave();
+			}
+		} catch (err: any) {
+			this.captionStatus = 'failed';
+			this.captionError = err?.message || 'Caption generation failed.';
+		}
+	}
+
+	async exportSubtitles(format: 'srt' | 'vtt' | 'ass') {
+		if (!this.backendProjectId) {
+			this.captionError = 'Save or initialize project before exporting subtitles.';
+			return;
+		}
+		if (!this.captionSegments || this.captionSegments.length === 0) {
+			this.captionError = 'No caption segments available to export.';
+			return;
+		}
+		this.captionError = null;
+		this.isExportingSubtitles = true;
+		try {
+			const res = await exportProjectSubtitles(this.backendProjectId, {
+				format,
+				captionSegments: this.captionSegments,
+				captionStyle: this.captionStyle,
+				aspect_ratio: this.framing.aspectRatio,
+				resolution: this.exportSettings.resolution
+			});
+			await downloadProjectSubtitles(this.backendProjectId, res.export_id, format);
+		} catch (err: any) {
+			this.captionError = err?.message || `Failed to export ${format.toUpperCase()} subtitles.`;
+		} finally {
+			this.isExportingSubtitles = false;
+		}
+	}
+
 	/** Deletes a caption segment from both captionSegments and the CC track (undoable). */
 	deleteCaptionSegment(segmentId: string) {
 		if (!this.captionSegments.some((s) => s.id === segmentId)) return;
@@ -1361,10 +1534,13 @@ class EditorState {
 	}
 
 	applyCaptionPreset(template: CaptionPresetTemplate) {
+		this.pushUndoSnapshot();
 		this.captionStyle = {
 			...this.captionStyle,
 			...template.style
 		};
+		this.syncStatus = 'dirty';
+		this.triggerAutosave();
 	}
 
 	updateCaptionStyle(partial: Partial<CaptionStyleSettings>) {
@@ -1372,6 +1548,8 @@ class EditorState {
 			...this.captionStyle,
 			...partial
 		};
+		this.syncStatus = 'dirty';
+		this.triggerAutosave();
 	}
 
 	// Time to pixel conversion

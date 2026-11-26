@@ -14,6 +14,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import threading
 import importlib.util
 from typing import Dict, Any, List, Optional, Tuple
 
@@ -43,6 +44,10 @@ WORD_TIMESTAMPS_PATH = os.path.join(COLAB_PIPELINE_DIR, "word_timestamps.json")
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 GROQ_MAX_FILE_BYTES = 25 * 1024 * 1024  # 25 MB free-tier request cap
+FRAMORA_ASR_MAX_BYTES = int(os.getenv("FRAMORA_ASR_MAX_BYTES", str(25 * 1024 * 1024)))
+FRAMORA_ASR_MAX_DURATION_SEC = float(os.getenv("FRAMORA_ASR_MAX_DURATION_SEC", "1800"))
+_FRAMORA_ASR_CONCURRENCY = max(1, int(os.getenv("FRAMORA_ASR_MAX_CONCURRENCY", "2")))
+_FRAMORA_ASR_SEMAPHORE = threading.BoundedSemaphore(_FRAMORA_ASR_CONCURRENCY)
 
 
 class TranscriptionUnavailableError(RuntimeError):
@@ -509,34 +514,76 @@ class FramoraLoRAWhisperProvider(BaseTranscriptionProvider):
                     raise RuntimeError(f"FFmpeg failed to extract audio from '{os.path.basename(file_path)}'.")
 
         try:
+            audio_size = os.path.getsize(audio_path) if os.path.exists(audio_path) else 0
+            if audio_size == 0:
+                raise RuntimeError("Extracted audio file is empty (0 bytes).")
+            if audio_size > FRAMORA_ASR_MAX_BYTES:
+                raise RuntimeError(
+                    f"Audio payload ({audio_size} bytes) exceeds FRAMORA ASR max limit ({FRAMORA_ASR_MAX_BYTES} bytes)."
+                )
+
             if self.endpoint_url:
                 import httpx
 
-                headers: Dict[str, str] = {}
-                if self.api_key:
-                    headers["Authorization"] = f"Bearer {self.api_key}"
-                with open(audio_path, "rb") as af:
-                    files = {"file": (os.path.basename(audio_path), af, mime_type)}
-                    data = {"model_version": self.model_version, "timestamps": "word"}
-                    with httpx.Client(timeout=120.0) as client:
-                        resp = client.post(self.endpoint_url, headers=headers, data=data, files=files)
+                if not _FRAMORA_ASR_SEMAPHORE.acquire(timeout=15):
+                    raise RuntimeError("FRAMORA ASR client concurrency limit reached. Please retry shortly.")
+                try:
+                    headers: Dict[str, str] = {}
+                    if self.api_key:
+                        headers["Authorization"] = f"Bearer {self.api_key}"
+                    with open(audio_path, "rb") as af:
+                        files = {"file": (os.path.basename(audio_path), af, mime_type)}
+                        data = {"model_version": self.model_version, "timestamps": "word"}
+                        try:
+                            with httpx.Client(timeout=120.0) as client:
+                                resp = client.post(self.endpoint_url, headers=headers, data=data, files=files)
+                        except httpx.TimeoutException as exc:
+                            raise RuntimeError("FRAMORA ASR endpoint timed out.") from exc
+                finally:
+                    _FRAMORA_ASR_SEMAPHORE.release()
+
                 if resp.status_code == 401:
                     raise TranscriptionUnavailableError("FRAMORA ASR endpoint authentication failed.")
+                if resp.status_code == 413:
+                    raise RuntimeError("Audio file rejected by FRAMORA ASR endpoint (payload too large).")
                 if resp.status_code == 429:
                     raise RuntimeError("FRAMORA ASR endpoint rate limit reached. Please retry shortly.")
+                if resp.status_code == 503:
+                    raise TranscriptionUnavailableError("FRAMORA ASR worker is currently unavailable or loading model.")
                 if resp.status_code >= 400:
                     raise RuntimeError(f"FRAMORA ASR endpoint error ({resp.status_code}): {resp.text[:300]}")
+
                 payload = resp.json()
+                reported_version = str(payload.get("model_version") or self.model_version)
+                checkpoint_hash = payload.get("checkpoint_hash")
+                if payload.get("is_silent"):
+                    res = _format_transcript_result(
+                        [],
+                        "",
+                        f"FRAMORA-Whisper-LoRA ({reported_version})",
+                        is_fallback=False,
+                    )
+                    res["is_silent"] = True
+                    res["model_version"] = reported_version
+                    if checkpoint_hash:
+                        res["checkpoint_hash"] = checkpoint_hash
+                    return res
+
                 raw_segments = payload.get("segments") or []
                 full_text = (payload.get("text") or "").strip()
                 if not full_text and not raw_segments:
                     raise RuntimeError("FRAMORA ASR returned an empty transcript.")
-                return _format_transcript_result(
+                res = _format_transcript_result(
                     raw_segments,
                     full_text,
-                    f"FRAMORA-Whisper-LoRA ({self.model_version})",
+                    f"FRAMORA-Whisper-LoRA ({reported_version})",
                     is_fallback=False,
                 )
+                res["model_version"] = reported_version
+                if checkpoint_hash:
+                    res["checkpoint_hash"] = checkpoint_hash
+                res["timestamp_granularity"] = payload.get("timestamp_granularity", "word")
+                return res
 
             # Optional local Transformers + PEFT LoRA inference (only when packages & checkpoint exist)
             import torch

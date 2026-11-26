@@ -1,4 +1,4 @@
-import type { CaptionStyleSettings, AspectRatioType } from './editor';
+import type { CaptionStyleSettings, CaptionSegment, AspectRatioType } from './editor';
 
 export type ExportJobStatus = 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled';
 export type ExportAspectRatio = '9:16' | '16:9' | 'source';
@@ -21,6 +21,7 @@ export interface RenderJobRequest {
 	audioCodec: ExportAudioCodec;
 	burnCaptions: boolean;
 	captionStyle?: CaptionStyleSettings;
+	captionSegments?: CaptionSegment[];
 	preserveOriginalAudio: boolean;
 	bitrateMbps: number;
 }

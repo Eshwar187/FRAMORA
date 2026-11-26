@@ -62,6 +62,98 @@ class CaptionEngine:
     Intelligent caption grouping, grammatical refinement, and quality validation.
     """
 
+    @staticmethod
+    def _wrap_caption_lines(text: str, max_line_chars: int = 34, max_lines: int = 2) -> Tuple[str, int]:
+        words = text.split()
+        if not words:
+            return "", 1
+        if len(text) <= max_line_chars or max_lines <= 1:
+            return text, 1
+        lines: List[str] = []
+        current: List[str] = []
+        current_len = 0
+        for w in words:
+            add_len = len(w) + (1 if current else 0)
+            if current and current_len + add_len > max_line_chars and len(lines) + 1 < max_lines:
+                lines.append(" ".join(current))
+                current = [w]
+                current_len = len(w)
+            else:
+                current.append(w)
+                current_len += add_len
+        if current:
+            lines.append(" ".join(current))
+        return "\n".join(lines), len(lines)
+
+    def segment_transcript(
+        self,
+        transcript_payload: Dict[str, Any],
+        max_words_per_group: int = 6,
+        max_line_chars: int = 34,
+        max_lines: int = 2,
+        min_duration_sec: float = 0.7,
+        max_duration_sec: float = 6.0,
+        min_gap_sec: float = 0.04,
+        target_aspect_ratio: str = "9:16",
+    ) -> Tuple[List[CaptionSegmentItem], str]:
+        """
+        Segments a real transcript (words or segments) into synchronized captions.
+        Returns (segments, alignment_mode). Never invents words or uniform global timestamps.
+        """
+        raw_words = transcript_payload.get("all_words") or []
+        if not raw_words:
+            for seg in transcript_payload.get("segments") or []:
+                raw_words.extend(seg.get("words") or [])
+
+        if raw_words:
+            segs = self.refine_and_group_words(
+                words_data=raw_words,
+                max_words_per_group=max_words_per_group,
+                max_line_chars=max_line_chars,
+                max_lines=max_lines,
+                min_duration_sec=min_duration_sec,
+                max_duration_sec=max_duration_sec,
+                min_gap_sec=min_gap_sec,
+                target_aspect_ratio=target_aspect_ratio,
+            )
+            return segs, "word"
+
+        # Fallback: segment-level proportional split within verified segment bounds
+        raw_segments = transcript_payload.get("segments") or []
+        synth_words: List[Dict[str, Any]] = []
+        for seg in raw_segments:
+            text = str(seg.get("text", "")).strip()
+            if not text:
+                continue
+            st = float(seg.get("start", 0.0))
+            en = float(seg.get("end", st + 1.0))
+            if en <= st:
+                en = st + 0.8
+            tokens = text.split()
+            total_chars = sum(max(1, len(t)) for t in tokens)
+            cursor = st
+            dur = en - st
+            for tok in tokens:
+                frac = max(1, len(tok)) / total_chars
+                w_end = min(en, cursor + dur * frac)
+                synth_words.append({"word": tok, "start": round(cursor, 3), "end": round(max(cursor + 0.05, w_end), 3)})
+                cursor = w_end
+
+        if not synth_words:
+            return [], "none"
+
+        segs = self.refine_and_group_words(
+            words_data=synth_words,
+            max_words_per_group=max_words_per_group,
+            max_line_chars=max_line_chars,
+            max_lines=max_lines,
+            min_duration_sec=min_duration_sec,
+            max_duration_sec=max_duration_sec,
+            min_gap_sec=min_gap_sec,
+            target_aspect_ratio=target_aspect_ratio,
+        )
+        return segs, "segment_proportional_fallback"
+
     PRESETS = {
         "word-highlight": {
             "name": "Acid Lime Kinetic Highlight",
@@ -114,7 +206,11 @@ class CaptionEngine:
         words_data: List[Dict[str, Any]],
         max_words_per_group: int = 4,
         max_line_chars: int = 34,
-        target_aspect_ratio: str = "9:16"
+        target_aspect_ratio: str = "9:16",
+        max_lines: int = 2,
+        min_duration_sec: float = 0.6,
+        max_duration_sec: float = 6.0,
+        min_gap_sec: float = 0.04,
     ) -> List[CaptionSegmentItem]:
         """
         Groups raw word tokens into grammatically refined, sentence-aware caption segments.
@@ -176,21 +272,29 @@ class CaptionEngine:
             # Sentence terminator check
             ends_sentence = w.endswith((".", "!", "?", "...", ":"))
 
-            # Break trigger
-            should_break = (
+            # Break before appending if size, duration, or pause threshold is reached
+            max_total_chars = max_line_chars * max(1, max_lines)
+            seg_elapsed = (token.end - current_group[0].start) if current_group else 0.0
+            should_break_before = (
                 len(current_group) >= max_words_per_group or
-                (current_len + w_len > max_line_chars and len(current_group) >= 2) or
-                is_pause or
-                (ends_sentence and len(current_group) >= 2)
+                (current_len + w_len > max_total_chars and len(current_group) >= 2) or
+                (seg_elapsed > max_duration_sec and len(current_group) >= 2) or
+                is_pause
             )
 
-            if should_break and current_group:
+            if should_break_before and current_group:
                 groups.append(current_group)
                 current_group = []
                 current_len = 0
 
             current_group.append(token)
             current_len += w_len
+
+            # Break after appending if this token ends a sentence
+            if ends_sentence and len(current_group) >= 2:
+                groups.append(current_group)
+                current_group = []
+                current_len = 0
 
         if current_group:
             groups.append(current_group)
@@ -202,18 +306,27 @@ class CaptionEngine:
             seg_start = grp[0].start
             seg_end = grp[-1].end
 
-            # Ensure minimum duration 0.6s
-            if seg_end - seg_start < 0.6:
-                seg_end = seg_start + 0.6
+            if segments and seg_start < segments[-1].end + min_gap_sec:
+                seg_start = segments[-1].end + min_gap_sec
+                if seg_end <= seg_start:
+                    seg_end = seg_start + min_duration_sec
+
+            # Ensure minimum duration
+            if seg_end - seg_start < min_duration_sec:
+                next_start = groups[idx + 1][0].start if idx + 1 < len(groups) else None
+                target_end = seg_start + min_duration_sec
+                if next_start is not None and target_end > next_start - min_gap_sec:
+                    target_end = max(seg_end, next_start - min_gap_sec)
+                seg_end = target_end
 
             # Construct sentence-cased text
-            text_str = " ".join(t.word for t in grp)
+            raw_text = " ".join(t.word for t in grp)
             if idx == 0 or (idx > 0 and segments[-1].text.endswith((".", "!", "?"))):
-                # Capitalize first letter of new sentence
-                text_str = text_str[0].upper() + text_str[1:] if len(text_str) > 0 else text_str
+                raw_text = raw_text[0].upper() + raw_text[1:] if len(raw_text) > 0 else raw_text
 
+            text_str, line_cnt = self._wrap_caption_lines(raw_text, max_line_chars=max_line_chars, max_lines=max_lines)
             duration = max(0.1, seg_end - seg_start)
-            char_count = len(text_str)
+            char_count = len(raw_text)
             cps = round(char_count / duration, 1)
 
             segments.append(CaptionSegmentItem(
@@ -223,9 +336,9 @@ class CaptionEngine:
                 text=text_str,
                 words=grp,
                 reading_speed_cps=cps,
-                line_count=1 if char_count <= max_line_chars else 2,
+                line_count=line_cnt,
                 safe_zone_pass=True,
-                duration_pass=bool(0.6 <= duration <= 7.0)
+                duration_pass=bool(min_duration_sec <= duration <= max_duration_sec)
             ))
 
         return segments

@@ -299,6 +299,59 @@
 				</div>
 			{/if}
 		</div>
+
+		<!-- Background Box, Opacity, Line Spacing & Horizontal Position -->
+		<div class="two-col-grid" style="margin-top: 0.5rem;">
+			<div class="control-unit">
+				<span class="control-label">Background Color</span>
+				<input
+					type="color"
+					value={editor.captionStyle.boxBackground && editor.captionStyle.boxBackground.startsWith('#') ? editor.captionStyle.boxBackground : '#000000'}
+					oninput={(e) => editor.updateCaptionStyle({ boxBackground: (e.target as HTMLInputElement).value, backgroundOpacity: editor.captionStyle.backgroundOpacity || 0.72 })}
+					class="custom-slider"
+					style="height: 28px; padding: 2px;"
+				/>
+			</div>
+			<div class="control-unit">
+				<span class="control-label">Box Opacity ({Math.round((editor.captionStyle.backgroundOpacity ?? 0) * 100)}%)</span>
+				<input
+					type="range"
+					min="0"
+					max="1"
+					step="0.05"
+					value={editor.captionStyle.backgroundOpacity ?? 0}
+					oninput={(e) => editor.updateCaptionStyle({ backgroundOpacity: parseFloat((e.target as HTMLInputElement).value) })}
+					class="custom-slider"
+				/>
+			</div>
+		</div>
+
+		<div class="two-col-grid" style="margin-top: 0.5rem;">
+			<div class="control-unit">
+				<span class="control-label">Line Spacing ({(editor.captionStyle.lineHeight ?? 1.15).toFixed(2)})</span>
+				<input
+					type="range"
+					min="0.9"
+					max="1.8"
+					step="0.05"
+					value={editor.captionStyle.lineHeight ?? 1.15}
+					oninput={(e) => editor.updateCaptionStyle({ lineHeight: parseFloat((e.target as HTMLInputElement).value) })}
+					class="custom-slider"
+				/>
+			</div>
+			<div class="control-unit">
+				<span class="control-label">Horizontal Pos ({editor.captionStyle.positionX ?? 50}%)</span>
+				<input
+					type="range"
+					min="15"
+					max="85"
+					step="1"
+					value={editor.captionStyle.positionX ?? 50}
+					oninput={(e) => editor.updateCaptionStyle({ positionX: parseInt((e.target as HTMLInputElement).value, 10) })}
+					class="custom-slider"
+				/>
+			</div>
+		</div>
 	</div>
 
 	<!-- Section 4: Maximum Words Per Group (Dynamic Chunking) -->

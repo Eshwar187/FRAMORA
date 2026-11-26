@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger("framora")
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks, status, WebSocket, WebSocketDisconnect, Request, Depends, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+import re
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -24,7 +25,7 @@ except ImportError:
 try:
     from db.init_db import init_database
     from db.session import get_session, transactional_session
-    from db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob, utc_now
+    from db.models import User, Project, ProjectVersion, MediaAsset, MediaRepresentation, MediaProcessingJob, RenderJob, utc_now
     from db.repository import (
         TimelineRepository,
         RenderJobRepository,
@@ -58,7 +59,7 @@ try:
 except ImportError:
     from .db.init_db import init_database
     from .db.session import get_session, transactional_session
-    from .db.models import User, Project, MediaAsset, MediaProcessingJob, RenderJob, utc_now
+    from .db.models import User, Project, ProjectVersion, MediaAsset, MediaRepresentation, MediaProcessingJob, RenderJob, utc_now
     from .db.repository import (
         TimelineRepository,
         RenderJobRepository,
@@ -91,6 +92,15 @@ except ImportError:
     )
 
 from ass_generator import generate_ass_content, write_ass_file
+from subtitle_service import (
+    validate_caption_segments_payload,
+    generate_srt_from_segments,
+    generate_vtt_from_segments,
+    generate_ass_from_segments,
+    validate_subtitle_content,
+    validate_rendered_video_ffprobe,
+)
+from workflows.caption_engine import caption_engine
 from highlight_detector import generate_candidate_clips_from_segments
 from transcription import transcribe_video, load_colab_pipeline_transcript, TranscriptionUnavailableError
 from render_engine import execute_ffmpeg_render, cancel_active_ffmpeg_process, validate_export_profile
@@ -611,6 +621,7 @@ class RenderExportRequest(BaseModel):
     end_time: Optional[float] = 18.5
     duration: Optional[float] = 18.5
     captionStyle: Optional[CaptionStyleModel] = None
+    captionSegments: Optional[List[Dict[str, Any]]] = None
     timeline: Optional[List[Dict[str, Any]]] = None
     clips: Optional[List[Dict[str, Any]]] = None
 
@@ -2113,16 +2124,6 @@ async def run_render_pipeline(render_id: str, req_data: dict):
                         tf.write(provider.get_object(src_key))
                     source_path = temp_source_file
 
-        if not all_words and req_data.get("burn_captions", render.get("burn_captions", False)):
-            colab_data = load_colab_pipeline_transcript()
-            for seg in colab_data.get("segments", []):
-                for w in seg.get("words", []):
-                    all_words.append({
-                        "word": w.get("word", "").strip(),
-                        "start": float(w.get("start", 0.0)),
-                        "end": float(w.get("end", 0.0))
-                    })
-
         start_time = float(req_data.get("start_time", 0.0))
         end_time = float(req_data.get("end_time", start_time + render.get("duration", 18.5)))
         if end_time <= start_time:
@@ -2142,43 +2143,116 @@ async def run_render_pipeline(render_id: str, req_data: dict):
         })
         _sync_render_job_to_db(render_id, progress_percent=35, current_stage="framing_crop")
 
-        # Stage 3: Rasterizing Captions / Building ASS
+        # Stage 3: Rasterizing Captions / Building ASS (from real edited segments or real word tokens — never fabricated)
         if req_data.get("burn_captions", render.get("burn_captions", True)):
             render["progress"] = 60
             render["current_stage"] = "rasterizing_captions"
             render["logs"].append({
                 "timestamp": get_iso_time(),
                 "stage": "rasterizing_captions",
-                "message": "Generating animated ASS subtitle script with karaoke timing (\\kf tags)...",
+                "message": "Generating ASS subtitle script from project captions...",
                 "level": "info"
             })
             _sync_render_job_to_db(render_id, progress_percent=60, current_stage="rasterizing_captions")
 
-            clip_words = []
-            for w in all_words:
-                w_start = float(w.get("start", 0.0))
-                w_end = float(w.get("end", w_start + 0.1))
-                if w_start >= (start_time - 0.2) and w_end <= (end_time + 0.2):
-                    clip_words.append({
-                        "word": w.get("word", ""),
-                        "start": max(0.0, w_start - start_time),
-                        "end": max(0.05, w_end - start_time)
-                    })
+            caption_segments = req_data.get("captionSegments") or []
+            caption_style_cfg = req_data.get("captionStyle") or {}
 
-            ass_filename = f"{render_id}_captions.ass"
-            ass_path = os.path.join(RENDER_OUTPUT_DIR, ass_filename)
-            await asyncio.to_thread(
-                write_ass_file,
-                ass_path,
-                clip_words,
-                req_data.get("captionStyle")
-            )
-            render["logs"].append({
-                "timestamp": get_iso_time(),
-                "stage": "rasterizing_captions",
-                "message": f"Compiled {len(clip_words)} timed word tokens into '{ass_filename}'.",
-                "level": "success"
-            })
+            if not caption_segments and render.get("project_id"):
+                try:
+                    s_cap = get_session()
+                    try:
+                        latest_pv = s_cap.execute(
+                            select(ProjectVersion)
+                            .where(ProjectVersion.project_id == render["project_id"])
+                            .order_by(desc(ProjectVersion.version_number))
+                        ).scalars().first()
+                        if latest_pv and isinstance(latest_pv.snapshot_json, dict):
+                            caption_segments = latest_pv.snapshot_json.get("captionSegments") or []
+                            if not caption_style_cfg:
+                                caption_style_cfg = latest_pv.snapshot_json.get("captionStyle") or {}
+                    finally:
+                        s_cap.close()
+                except Exception as cap_err:
+                    logger.warning(f"Could not read project captions for render {render_id}: {cap_err}")
+
+            res_parts = str(render.get("resolution", "1080x1920")).lower().split("x")
+            play_res_x = int(res_parts[0]) if len(res_parts) == 2 and res_parts[0].isdigit() else 1080
+            play_res_y = int(res_parts[1]) if len(res_parts) == 2 and res_parts[1].isdigit() else 1920
+
+            if caption_segments:
+                clipped_segments = []
+                for seg in caption_segments:
+                    s_st = float(seg.get("start", 0.0))
+                    s_en = float(seg.get("end", 0.0))
+                    if s_en > start_time and s_st < end_time:
+                        rel_words = []
+                        for w in seg.get("words") or []:
+                            w_st = float(w.get("start", s_st))
+                            w_en = float(w.get("end", w_st + 0.1))
+                            rel_words.append({
+                                "word": w.get("word", ""),
+                                "start": max(0.0, w_st - start_time),
+                                "end": max(0.05, w_en - start_time),
+                            })
+                        clipped_segments.append({
+                            "id": seg.get("id", "cap"),
+                            "text": seg.get("text", ""),
+                            "start": max(0.0, s_st - start_time),
+                            "end": max(0.1, min(end_time - start_time, s_en - start_time)),
+                            "words": rel_words,
+                        })
+                if clipped_segments:
+                    ass_filename = f"{render_id}_captions.ass"
+                    ass_path = os.path.join(RENDER_OUTPUT_DIR, ass_filename)
+                    ass_content = generate_ass_from_segments(
+                        clipped_segments,
+                        style_config=caption_style_cfg,
+                        play_res_x=play_res_x,
+                        play_res_y=play_res_y,
+                    )
+                    os.makedirs(os.path.dirname(os.path.abspath(ass_path)), exist_ok=True)
+                    with open(ass_path, "w", encoding="utf-8") as af:
+                        af.write(ass_content)
+                    render["logs"].append({
+                        "timestamp": get_iso_time(),
+                        "stage": "rasterizing_captions",
+                        "message": f"Compiled {len(clipped_segments)} caption segments into '{ass_filename}'.",
+                        "level": "success"
+                    })
+            elif all_words:
+                clip_words = []
+                for w in all_words:
+                    w_start = float(w.get("start", 0.0))
+                    w_end = float(w.get("end", w_start + 0.1))
+                    if w_start >= (start_time - 0.2) and w_end <= (end_time + 0.2):
+                        clip_words.append({
+                            "word": w.get("word", ""),
+                            "start": max(0.0, w_start - start_time),
+                            "end": max(0.05, w_end - start_time)
+                        })
+                if clip_words:
+                    ass_filename = f"{render_id}_captions.ass"
+                    ass_path = os.path.join(RENDER_OUTPUT_DIR, ass_filename)
+                    await asyncio.to_thread(
+                        write_ass_file,
+                        ass_path,
+                        clip_words,
+                        caption_style_cfg
+                    )
+                    render["logs"].append({
+                        "timestamp": get_iso_time(),
+                        "stage": "rasterizing_captions",
+                        "message": f"Compiled {len(clip_words)} timed word tokens into '{ass_filename}'.",
+                        "level": "success"
+                    })
+            else:
+                render["logs"].append({
+                    "timestamp": get_iso_time(),
+                    "stage": "rasterizing_captions",
+                    "message": "No real captions available on this project; rendering video without fabricated subtitles.",
+                    "level": "warn"
+                })
 
         if render.get("status") == "cancelled":
             return
@@ -2228,6 +2302,8 @@ async def run_render_pipeline(render_id: str, req_data: dict):
         if not success or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
             raise RuntimeError(msg or "FFmpeg failed to produce a valid non-empty output file.")
 
+        probe_info = await asyncio.to_thread(validate_rendered_video_ffprobe, out_path, False)
+        render["probe_metadata"] = probe_info
         file_bytes = os.path.getsize(out_path)
 
         # Stage 5: Packaging & Uploading to Private Storage (streamed, verified before completion)
@@ -3369,6 +3445,323 @@ def retry_media_processing_job(project_id: str, job_id: str, background_tasks: B
             j.celery_task_id = task_id
 
     return {"status": "retrying", "job_id": job_id, "task_id": task_id}
+
+# ============================================================================
+# V2 Caption Studio Endpoints (Persistence, Generation & SRT/VTT/ASS Export)
+# ============================================================================
+
+class CaptionTrackUpdateRequest(BaseModel):
+    captionSegments: List[Dict[str, Any]] = Field(default_factory=list, max_length=2000)
+    captionStyle: Optional[Dict[str, Any]] = None
+    captionStatus: Optional[str] = None
+    captionMeta: Optional[Dict[str, Any]] = None
+    expected_version: Optional[int] = None
+
+
+class CaptionExportRequest(BaseModel):
+    format: str = "srt"  # 'srt' | 'vtt' | 'ass'
+    captionSegments: Optional[List[Dict[str, Any]]] = None
+    captionStyle: Optional[Dict[str, Any]] = None
+    aspect_ratio: str = "9:16"
+    resolution: str = "1080x1920"
+
+
+@app.get("/api/v2/projects/{project_id}/captions", tags=["V2 Captions"])
+def get_project_captions(
+    project_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    session = get_session()
+    try:
+        proj = verify_project_ownership(project_id, current_user, session)
+        latest_pv = session.execute(
+            select(ProjectVersion)
+            .where(ProjectVersion.project_id == project_id)
+            .order_by(desc(ProjectVersion.version_number))
+        ).scalars().first()
+        snap = (latest_pv.snapshot_json if latest_pv and isinstance(latest_pv.snapshot_json, dict) else {})
+        segments = snap.get("captionSegments") or []
+        style_cfg = snap.get("captionStyle") or {}
+        cap_meta = snap.get("captionMeta") or {}
+        cap_status = snap.get("captionStatus") or ("ready" if segments else "not_generated")
+
+        # Check latest media processing job if no captions are ready yet
+        if not segments and cap_status == "not_generated":
+            latest_job = session.execute(
+                select(MediaProcessingJob)
+                .where(MediaProcessingJob.project_id == project_id)
+                .order_by(desc(MediaProcessingJob.created_at))
+            ).scalars().first()
+            if latest_job:
+                if latest_job.status == "awaiting_transcription":
+                    cap_status = "awaiting_transcription"
+                elif latest_job.status in ("queued", "running", "processing"):
+                    cap_status = "transcribing" if latest_job.current_stage == "transcribing" else "queued"
+                elif latest_job.status == "failed":
+                    cap_status = "failed"
+
+        return {
+            "project_id": project_id,
+            "version_number": proj.current_version_number,
+            "captionStatus": cap_status,
+            "captionSegments": segments,
+            "captionStyle": style_cfg,
+            "captionMeta": cap_meta,
+        }
+    finally:
+        session.close()
+
+
+@app.put("/api/v2/projects/{project_id}/captions", tags=["V2 Captions"])
+def save_project_captions(
+    project_id: str,
+    req: CaptionTrackUpdateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        normalized_segments = validate_caption_segments_payload(req.captionSegments)
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+    with transactional_session() as session:
+        proj = verify_project_ownership(project_id, current_user, session)
+        if req.expected_version is not None and proj.current_version_number != req.expected_version:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Version conflict: expected v{req.expected_version}, current is v{proj.current_version_number}.",
+            )
+
+        latest_pv = session.execute(
+            select(ProjectVersion)
+            .where(ProjectVersion.project_id == project_id)
+            .order_by(desc(ProjectVersion.version_number))
+        ).scalars().first()
+
+        base_snap = dict(latest_pv.snapshot_json) if (latest_pv and isinstance(latest_pv.snapshot_json, dict)) else {}
+        base_snap["captionSegments"] = normalized_segments
+        if req.captionStyle is not None:
+            base_snap["captionStyle"] = req.captionStyle
+        if req.captionMeta is not None:
+            base_snap["captionMeta"] = req.captionMeta
+        base_snap["captionStatus"] = req.captionStatus or ("ready" if normalized_segments else "not_generated")
+
+        new_ver_num = proj.current_version_number + 1
+        new_pv = ProjectVersion(
+            project_id=project_id,
+            version_number=new_ver_num,
+            parent_version_id=latest_pv.id if latest_pv else None,
+            created_by="user",
+            change_summary=f"Updated captions ({len(normalized_segments)} segments)",
+            snapshot_json=base_snap,
+        )
+        session.add(new_pv)
+        proj.current_version_number = new_ver_num
+        proj.updated_at = utc_now()
+
+        return {
+            "status": "saved",
+            "project_id": project_id,
+            "version_number": new_ver_num,
+            "captionStatus": base_snap["captionStatus"],
+            "captionSegments": normalized_segments,
+            "captionStyle": base_snap.get("captionStyle") or {},
+            "captionMeta": base_snap.get("captionMeta") or {},
+        }
+
+
+@app.post("/api/v2/projects/{project_id}/captions/generate", tags=["V2 Captions"])
+def generate_project_captions(
+    project_id: str,
+    max_words_per_group: int = 6,
+    max_line_chars: int = 34,
+    max_lines: int = 2,
+    current_user: User = Depends(get_current_user),
+):
+    session = get_session()
+    try:
+        proj = verify_project_ownership(project_id, current_user, session)
+        asset = session.execute(
+            select(MediaAsset)
+            .where(and_(MediaAsset.project_id == project_id, MediaAsset.deleted_at.is_(None)))
+            .order_by(desc(MediaAsset.created_at))
+        ).scalars().first()
+        if not asset:
+            raise HTTPException(status_code=404, detail="No media asset found for this project.")
+
+        # Check if ASR provider is configured before claiming generation
+        avail, provider_name = is_whisper_available()
+        if not avail:
+            return {
+                "project_id": project_id,
+                "status": "awaiting_transcription",
+                "provider": "none",
+                "message": "Transcription is awaiting FRAMORA's AI speech model (no ASR endpoint or provider configured).",
+                "captionSegments": [],
+            }
+
+        # Prefer persisted extracted audio if present in storage, else original media
+        rep = session.execute(
+            select(MediaRepresentation)
+            .where(MediaRepresentation.asset_id == asset.id)
+            .order_by(desc(MediaRepresentation.created_at))
+        ).scalars().first()
+
+        provider = StorageManager.get_provider()
+        tmp_audio = None
+        try:
+            key = rep.storage_uri if rep else asset.storage_uri
+            if not key or not provider.object_exists(key):
+                raise HTTPException(status_code=404, detail="Source media or extracted audio not found in storage.")
+            ext = os.path.splitext(key)[1] or ".mp3"
+            fd, tmp_audio = tempfile.mkstemp(prefix="framora_cap_", suffix=ext)
+            os.close(fd)
+            with open(tmp_audio, "wb") as f:
+                f.write(provider.get_object(key))
+
+            transcript = transcribe_video(tmp_audio, allow_reference_fallback=False)
+            segs, align_mode = caption_engine.segment_transcript(
+                transcript,
+                max_words_per_group=max_words_per_group,
+                max_line_chars=max_line_chars,
+                max_lines=max_lines,
+            )
+            serialized = [s.model_dump() for s in segs]
+            return {
+                "project_id": project_id,
+                "status": "ready",
+                "provider": provider_name,
+                "model_version": transcript.get("model_version") or transcript.get("engine"),
+                "checkpoint_hash": transcript.get("checkpoint_hash"),
+                "alignment_mode": align_mode,
+                "captionSegments": serialized,
+            }
+        except TranscriptionUnavailableError as tue:
+            return {
+                "project_id": project_id,
+                "status": "awaiting_transcription",
+                "provider": provider_name,
+                "message": str(tue),
+                "captionSegments": [],
+            }
+        finally:
+            if tmp_audio and os.path.exists(tmp_audio):
+                try:
+                    os.remove(tmp_audio)
+                except OSError:
+                    pass
+    finally:
+        session.close()
+
+
+@app.post("/api/v2/projects/{project_id}/captions/export", tags=["V2 Captions"])
+def export_project_subtitles(
+    project_id: str,
+    req: CaptionExportRequest,
+    current_user: User = Depends(get_current_user),
+):
+    fmt = req.format.strip().lower()
+    if fmt not in ("srt", "vtt", "ass"):
+        raise HTTPException(status_code=400, detail="Unsupported subtitle format. Choose srt, vtt, or ass.")
+
+    session = get_session()
+    try:
+        verify_project_ownership(project_id, current_user, session)
+        segments = req.captionSegments
+        style_cfg = req.captionStyle or {}
+        if segments is None:
+            latest_pv = session.execute(
+                select(ProjectVersion)
+                .where(ProjectVersion.project_id == project_id)
+                .order_by(desc(ProjectVersion.version_number))
+            ).scalars().first()
+            snap = (latest_pv.snapshot_json if latest_pv and isinstance(latest_pv.snapshot_json, dict) else {})
+            segments = snap.get("captionSegments") or []
+            if not style_cfg:
+                style_cfg = snap.get("captionStyle") or {}
+    finally:
+        session.close()
+
+    if not segments:
+        raise HTTPException(status_code=400, detail="No caption segments available to export.")
+
+    try:
+        normalized = validate_caption_segments_payload(segments)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+    res_parts = str(req.resolution or "1080x1920").lower().split("x")
+    play_res_x = int(res_parts[0]) if len(res_parts) == 2 and res_parts[0].isdigit() else 1080
+    play_res_y = int(res_parts[1]) if len(res_parts) == 2 and res_parts[1].isdigit() else 1920
+
+    if fmt == "srt":
+        content = generate_srt_from_segments(normalized, style_cfg)
+    elif fmt == "vtt":
+        content = generate_vtt_from_segments(normalized, style_cfg)
+    else:
+        content = generate_ass_from_segments(
+            normalized,
+            style_cfg,
+            play_res_x=play_res_x,
+            play_res_y=play_res_y,
+        )
+
+    try:
+        validation = validate_subtitle_content(content, fmt)
+    except ValueError as ve:
+        raise HTTPException(status_code=500, detail=str(ve))
+
+    export_id = f"sub_{uuid.uuid4().hex[:12]}"
+    user_id = str(current_user.id)
+    storage_key = f"derived/{user_id}/{project_id}/subtitles/{export_id}.{fmt}"
+    mime_map = {"srt": "application/x-subrip; charset=utf-8", "vtt": "text/vtt; charset=utf-8", "ass": "text/x-ssa; charset=utf-8"}
+
+    provider = StorageManager.get_provider()
+    provider.put_object(key=storage_key, data=content.encode("utf-8"), content_type=mime_map[fmt])
+    if not provider.object_exists(storage_key):
+        raise HTTPException(status_code=500, detail="Subtitle export could not be verified in storage.")
+
+    return {
+        "export_id": export_id,
+        "project_id": project_id,
+        "format": fmt,
+        "cue_count": validation["cue_count"],
+        "validated": validation["valid"],
+        "size_bytes": len(content.encode("utf-8")),
+        "download_url": f"/api/v2/projects/{project_id}/captions/download/{export_id}?format={fmt}",
+    }
+
+
+@app.get("/api/v2/projects/{project_id}/captions/download/{export_id}", tags=["V2 Captions"])
+def download_project_subtitles(
+    project_id: str,
+    export_id: str,
+    format: str = "srt",
+    current_user: User = Depends(get_current_user),
+):
+    fmt = format.strip().lower()
+    if fmt not in ("srt", "vtt", "ass") or not re.match(r"^[a-zA-Z0-9_-]{4,64}$", export_id):
+        raise HTTPException(status_code=400, detail="Invalid subtitle export identifier or format.")
+
+    session = get_session()
+    try:
+        verify_project_ownership(project_id, current_user, session)
+    finally:
+        session.close()
+
+    user_id = str(current_user.id)
+    storage_key = f"derived/{user_id}/{project_id}/subtitles/{export_id}.{fmt}"
+    provider = StorageManager.get_provider()
+    if not provider.object_exists(storage_key):
+        raise HTTPException(status_code=404, detail="Subtitle export not found.")
+
+    raw_bytes = provider.get_object(storage_key)
+    mime_map = {"srt": "application/x-subrip; charset=utf-8", "vtt": "text/vtt; charset=utf-8", "ass": "text/x-ssa; charset=utf-8"}
+    return Response(
+        content=raw_bytes,
+        media_type=mime_map[fmt],
+        headers={"Content-Disposition": f'attachment; filename="framora_captions_{project_id[:8]}.{fmt}"'},
+    )
+
 
 # ============================================================================
 # V2 Unified Media Library & Export Center Endpoints (Phase 2I.4)

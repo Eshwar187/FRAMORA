@@ -52,6 +52,20 @@
 		return `0 ${dist}px ${blur}px ${rgba}, 0 0 18px rgba(0,0,0,0.5)`;
 	});
 
+	const boxBgStyle = $derived.by(() => {
+		const bg = (style.boxBackground || '').trim();
+		if (!bg || bg === 'transparent' || bg === 'none') return 'transparent';
+		const op = style.backgroundOpacity ?? 0.7;
+		if (op <= 0) return 'transparent';
+		if (bg.startsWith('#') && bg.length === 7) {
+			const r = parseInt(bg.slice(1, 3), 16);
+			const g = parseInt(bg.slice(3, 5), 16);
+			const b = parseInt(bg.slice(5, 7), 16);
+			return `rgba(${r}, ${g}, ${b}, ${op})`;
+		}
+		return bg;
+	});
+
 	// Typewriter cursor blink
 	let cursorVisible = $state(true);
 	$effect(() => {
@@ -67,6 +81,8 @@
 	class="animated-caption-container"
 	style="
 		top: {style.positionY}%;
+		left: {style.positionX ?? 50}%;
+		transform: translate(-50%, -50%);
 		justify-content: {style.textAlign === 'left' ? 'flex-start' : style.textAlign === 'right' ? 'flex-end' : 'center'};
 	"
 	aria-live="polite"
@@ -78,8 +94,12 @@
 			font-size: {style.fontSize}px;
 			font-weight: {style.fontWeight};
 			letter-spacing: {style.letterSpacing};
+			line-height: {style.lineHeight ?? 1.15};
 			text-transform: {style.textTransform};
 			text-align: {style.textAlign};
+			background: {boxBgStyle};
+			padding: {boxBgStyle !== 'transparent' ? '0.28em 0.65em' : '0'};
+			border-radius: {boxBgStyle !== 'transparent' ? '0.35em' : '0'};
 			-webkit-text-stroke: {strokeStyle};
 			text-shadow: {shadowStyle};
 		"

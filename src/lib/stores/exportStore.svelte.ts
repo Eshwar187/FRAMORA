@@ -98,6 +98,7 @@ class ExportManager {
 			audioCodec: this.audioCodec,
 			burnCaptions: this.burnCaptions,
 			captionStyle: editor.captionStyle,
+			captionSegments: editor.exportSettings.burnCaptions ? editor.captionSegments : undefined,
 			preserveOriginalAudio: this.preserveOriginalAudio,
 			bitrateMbps: this.bitrateMbps
 		};

@@ -267,20 +267,44 @@ def extract_ingest_audio(
         raise RuntimeError(f"FFmpeg failed to extract audio stream from '{os.path.basename(video_path)}'.")
 
     waveform: List[int]
+    is_silent = False
+    rms_level = 1.0
     if audio_format == "wav":
         waveform = _compute_wav_waveform(extracted_path)
+        try:
+            with wave.open(extracted_path, "rb") as wf:
+                raw_frames = wf.readframes(min(wf.getnframes(), 16000 * 60))
+                if raw_frames and wf.getsampwidth() == 2:
+                    cnt = len(raw_frames) // 2
+                    samples = struct.unpack(f"<{cnt}h", raw_frames[: cnt * 2])
+                    rms_level = math.sqrt(sum((s / 32768.0) ** 2 for s in samples) / max(1, cnt))
+                    is_silent = rms_level < 0.0012
+        except Exception:
+            pass
     else:
         # Generate lightweight waveform via short WAV probe or fallback
         probe_wav = os.path.join(output_dir, f"wave_{job_id}.wav")
-        if extract_audio_ffmpeg(video_path, probe_wav) and os.path.getsize(probe_wav) > 0:
-            waveform = _compute_wav_waveform(probe_wav)
-        else:
-            waveform = [35] * 40
-        if os.path.exists(probe_wav):
-            try:
-                os.remove(probe_wav)
-            except OSError:
-                pass
+        try:
+            if extract_audio_ffmpeg(video_path, probe_wav) and os.path.getsize(probe_wav) > 0:
+                waveform = _compute_wav_waveform(probe_wav)
+                try:
+                    with wave.open(probe_wav, "rb") as wf:
+                        raw_frames = wf.readframes(min(wf.getnframes(), 16000 * 60))
+                        if raw_frames and wf.getsampwidth() == 2:
+                            cnt = len(raw_frames) // 2
+                            samples = struct.unpack(f"<{cnt}h", raw_frames[: cnt * 2])
+                            rms_level = math.sqrt(sum((s / 32768.0) ** 2 for s in samples) / max(1, cnt))
+                            is_silent = rms_level < 0.0012
+                except Exception:
+                    pass
+            else:
+                waveform = [35] * 40
+        finally:
+            if os.path.exists(probe_wav):
+                try:
+                    os.remove(probe_wav)
+                except OSError:
+                    pass
 
     return {
         "has_audio": True,
@@ -288,6 +312,8 @@ def extract_ingest_audio(
         "audio_format": audio_format,
         "audio_size_bytes": os.path.getsize(extracted_path),
         "waveform": waveform,
+        "is_silent": is_silent,
+        "rms": round(rms_level, 6),
     }
 
 

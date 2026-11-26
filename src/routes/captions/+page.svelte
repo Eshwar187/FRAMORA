@@ -104,8 +104,14 @@
 		<div class="header-right">
 			<div class="sync-verified-pill">
 				<ShieldCheck size={14} class="pill-icon" />
-				<span>WHISPER v3 PHONEME SYNC LOCKED</span>
+				<span>STATUS: {editor.captionStatus.toUpperCase()}</span>
 			</div>
+
+			<button type="button" class="nav-back-btn" onclick={() => editor.undo()} disabled={!editor.canUndo} title="Undo">Undo</button>
+			<button type="button" class="nav-back-btn" onclick={() => editor.redo()} disabled={!editor.canRedo} title="Redo">Redo</button>
+			<button type="button" class="nav-back-btn" onclick={() => editor.exportSubtitles('srt')} disabled={editor.isExportingSubtitles}>SRT</button>
+			<button type="button" class="nav-back-btn" onclick={() => editor.exportSubtitles('vtt')} disabled={editor.isExportingSubtitles}>VTT</button>
+			<button type="button" class="nav-back-btn" onclick={() => editor.exportSubtitles('ass')} disabled={editor.isExportingSubtitles}>ASS</button>
 
 			<a href="/editor" class="btn-primary open-editor-btn">
 				<Sparkles size={14} />

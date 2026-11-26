@@ -26,6 +26,24 @@
 	let selectedSegment = $derived(
 		editor.captionSegments.find(s => s.id === editor.selectedSegmentId) || editor.captionSegments[0]
 	);
+
+	let captionSearchQuery = $state('');
+	let filteredCaptionSegments = $derived.by(() => {
+		const q = captionSearchQuery.trim().toLowerCase();
+		if (!q) return editor.captionSegments;
+		return editor.captionSegments.filter((s) => s.text.toLowerCase().includes(q));
+	});
+
+	function selectRelativeSegment(delta: number) {
+		if (editor.captionSegments.length === 0) return;
+		const idx = editor.captionSegments.findIndex((s) => s.id === selectedSegment?.id);
+		const nextIdx = Math.max(0, Math.min(editor.captionSegments.length - 1, (idx === -1 ? 0 : idx) + delta));
+		const next = editor.captionSegments[nextIdx];
+		if (next) {
+			editor.selectedSegmentId = next.id;
+			editor.seek(next.start);
+		}
+	}
 </script>
 
 <aside class="inspector-panel" aria-label="Contextual Inspector" data-tour="inspector">
@@ -394,16 +412,50 @@
 				<div class="section-group">
 					<div class="label-row">
 						<span class="group-title">Caption Segments ({editor.captionSegments.length})</span>
+						<div style="display:flex; gap:4px; align-items:center;">
+							<button
+								type="button"
+								class="mini-action-btn"
+								onclick={() => editor.addCaptionSegment()}
+								title="Add caption segment at playhead"
+							>+ ADD</button>
+							<button
+								type="button"
+								class="mini-action-btn danger"
+								onclick={() => editor.deleteCaptionSegment(selectedSegment.id)}
+								title="Delete selected caption segment"
+							>
+								<Trash2 size={11} />
+								<span>DEL</span>
+							</button>
+						</div>
+					</div>
+
+					<div style="display:flex; gap:4px; align-items:center; justify-content:space-between; font-size:0.65rem; font-family:var(--font-mono); color:var(--text-secondary);">
+						<span>STATE: {editor.captionStatus.toUpperCase()}</span>
 						<button
 							type="button"
-							class="mini-action-btn danger"
-							onclick={() => editor.deleteCaptionSegment(selectedSegment.id)}
-							title="Delete selected caption segment"
+							class="mini-action-btn"
+							onclick={() => editor.generateCaptionsFromBackend()}
+							disabled={editor.captionStatus === 'transcribing'}
 						>
-							<Trash2 size={11} />
-							<span>DELETE</span>
+							{editor.captionStatus === 'transcribing' ? 'TRANSCRIBING...' : 'AUTO-TRANSCRIBE'}
 						</button>
 					</div>
+
+					{#if editor.captionError}
+						<div style="font-size:0.68rem; color:#ffd166; background:rgba(255,193,7,0.1); border:1px solid rgba(255,193,7,0.3); padding:4px 6px; border-radius:4px;">
+							{editor.captionError}
+						</div>
+					{/if}
+
+					<input
+						type="search"
+						bind:value={captionSearchQuery}
+						placeholder="Search transcript text..."
+						class="caption-seg-select"
+						aria-label="Search transcript text"
+					/>
 
 					<select
 						class="caption-seg-select"
@@ -416,12 +468,22 @@
 						}}
 						aria-label="Select caption segment"
 					>
-						{#each editor.captionSegments as seg, i}
+						{#each filteredCaptionSegments as seg, i}
 							<option value={seg.id}>
 								#{i + 1} ({seg.start.toFixed(1)}s–{seg.end.toFixed(1)}s): {seg.text.slice(0, 36)}
 							</option>
 						{/each}
 					</select>
+
+					<div style="display:flex; gap:4px; flex-wrap:wrap;">
+						<button type="button" class="mini-action-btn" onclick={() => selectRelativeSegment(-1)}>PREV</button>
+						<button type="button" class="mini-action-btn" onclick={() => selectRelativeSegment(1)}>NEXT</button>
+						<button type="button" class="mini-action-btn" onclick={() => editor.splitCaptionSegment(selectedSegment.id)}>SPLIT</button>
+						<button type="button" class="mini-action-btn" onclick={() => editor.mergeCaptionSegments(selectedSegment.id)}>MERGE NEXT</button>
+						<button type="button" class="mini-action-btn" onclick={() => editor.exportSubtitles('srt')} disabled={editor.isExportingSubtitles}>SRT</button>
+						<button type="button" class="mini-action-btn" onclick={() => editor.exportSubtitles('vtt')} disabled={editor.isExportingSubtitles}>VTT</button>
+						<button type="button" class="mini-action-btn" onclick={() => editor.exportSubtitles('ass')} disabled={editor.isExportingSubtitles}>ASS</button>
+					</div>
 
 					<textarea
 						value={selectedSegment.text}
