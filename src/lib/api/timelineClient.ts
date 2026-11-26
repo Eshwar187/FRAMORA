@@ -735,25 +735,33 @@ export class ProjectWebSocketClient {
 	private reconnectTimer: any = null;
 	private shouldReconnect = true;
 	private reconnectAttempts = 0;
-	private readonly maxReconnectAttempts = 8;
+	private readonly maxReconnectAttempts = 3;
+	private authRetried = false;
 
 	constructor(
 		public projectId: string,
 		private callbacks: ProjectWebSocketCallbacks
 	) {}
 
-	connect() {
+	async connect() {
 		if (typeof window === 'undefined') return;
 		this.shouldReconnect = true;
 
+		const token = await auth.getValidAccessToken().catch(() => null);
+		if (!token) {
+			// Do not open an unauthenticated WebSocket that will fail with 4001;
+			// editor continues cleanly via authenticated HTTP operations.
+			this.shouldReconnect = false;
+			return;
+		}
+
 		try {
+			// Never place access tokens in query strings; authenticate via first message.
 			const wsUrl = `${WS_BASE_URL}/ws/projects/${this.projectId}`;
 			this.ws = new WebSocket(wsUrl);
 
 			this.ws.onopen = () => {
-				this.reconnectAttempts = 0;
-				this.callbacks.onConnected?.();
-				this.startHeartbeat();
+				this.ws?.send(JSON.stringify({ type: 'auth', token }));
 			};
 
 			this.ws.onmessage = (event) => {
@@ -761,7 +769,12 @@ export class ProjectWebSocketClient {
 					if (event.data === 'pong') return;
 					const data = JSON.parse(event.data);
 
-					if (data.type === 'job_progress') {
+					if (data.type === 'connection_established') {
+						this.reconnectAttempts = 0;
+						this.authRetried = false;
+						this.callbacks.onConnected?.();
+						this.startHeartbeat();
+					} else if (data.type === 'job_progress') {
 						this.callbacks.onJobProgress?.(data);
 					} else if (data.type === 'job_completed') {
 						this.callbacks.onJobCompleted?.(data);
@@ -777,11 +790,30 @@ export class ProjectWebSocketClient {
 				this.callbacks.onError?.(err);
 			};
 
-			this.ws.onclose = () => {
+			this.ws.onclose = async (event) => {
 				this.stopHeartbeat();
 				this.callbacks.onDisconnected?.();
-				if (this.shouldReconnect && this.reconnectAttempts < this.maxReconnectAttempts) {
-					const delay = Math.min(10000, 1000 * Math.pow(1.5, this.reconnectAttempts));
+
+				if (!this.shouldReconnect) return;
+
+				if (event.code === 4001) {
+					// Unauthorized / expired token: attempt at most one token refresh, never loop.
+					if (this.authRetried) {
+						this.shouldReconnect = false;
+						return;
+					}
+					this.authRetried = true;
+					const refreshed = await auth.forceRefreshAccessToken().catch(() => null);
+					if (!refreshed) {
+						this.shouldReconnect = false;
+						return;
+					}
+					this.reconnectTimer = setTimeout(() => this.connect(), 500);
+					return;
+				}
+
+				if (this.reconnectAttempts < this.maxReconnectAttempts) {
+					const delay = Math.min(10000, 1500 * Math.pow(2, this.reconnectAttempts));
 					this.reconnectAttempts++;
 					this.reconnectTimer = setTimeout(() => this.connect(), delay);
 				}

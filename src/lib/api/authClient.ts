@@ -47,6 +47,7 @@ export class AuthClient {
 	static async login(payload: LoginRequest): Promise<LoginResponse> {
 		const res = await fetch('/api/auth/login', {
 			method: 'POST',
+			credentials: 'same-origin',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(payload)
 		});
@@ -63,7 +64,9 @@ export class AuthClient {
 	 */
 	static async getSession(): Promise<{ user: User | null; access_token: string | null }> {
 		try {
-			const res = await fetch('/api/auth/session');
+			const res = await fetch('/api/auth/session', {
+				credentials: 'same-origin'
+			});
 			if (!res.ok) {
 				return { user: null, access_token: null };
 			}
@@ -79,6 +82,7 @@ export class AuthClient {
 	static async refresh(): Promise<string> {
 		const res = await fetch('/api/auth/refresh', {
 			method: 'POST',
+			credentials: 'same-origin',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({})
 		});
@@ -103,6 +107,7 @@ export class AuthClient {
 
 		await fetch('/api/auth/logout', {
 			method: 'POST',
+			credentials: 'same-origin',
 			headers
 		});
 	}

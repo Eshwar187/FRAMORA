@@ -17,7 +17,9 @@ export const GET: RequestHandler = async ({ cookies }) => {
 	});
 
 	if (!refreshResult.ok) {
-		cookies.delete('framora_refresh_token', { path: '/' });
+		if (refreshResult.status === 401 || refreshResult.status === 403) {
+			cookies.delete('framora_refresh_token', { path: '/' });
+		}
 		return json({ user: null, access_token: null });
 	}
 

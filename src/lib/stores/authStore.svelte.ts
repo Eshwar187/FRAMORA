@@ -20,7 +20,9 @@ class AuthStore {
 	isLoading = $state(true);
 	isInitialized = $state(false);
 	error = $state<string | null>(null);
+	private initPromise: Promise<void> | null = null;
 	private refreshPromise: Promise<string | null> | null = null;
+	private tokenEpoch = 0;
 
 	// Derived state
 	isAuthenticated = $derived(!!this.user);
@@ -53,28 +55,41 @@ class AuthStore {
 	});
 
 	/**
-	 * Initializes session on client load.
+	 * Initializes session on client load (deduplicated across concurrent callers).
 	 */
 	async init(): Promise<void> {
 		if (this.isInitialized) return;
+		if (this.initPromise) return this.initPromise;
+
 		this.isLoading = true;
 		this.error = null;
+		const startEpoch = this.tokenEpoch;
 
-		try {
-			const session = await AuthClient.getSession();
-			this.user = session.user;
-			this.accessToken = session.access_token;
-			if (this.user) {
-				this.loadPreferences().catch(() => {});
+		this.initPromise = (async () => {
+			try {
+				const session = await AuthClient.getSession();
+				if (this.tokenEpoch === startEpoch) {
+					this.user = session.user;
+					this.accessToken = session.access_token;
+					this.tokenEpoch++;
+				}
+				if (this.user) {
+					this.loadPreferences().catch(() => {});
+				}
+			} catch (err: any) {
+				if (this.tokenEpoch === startEpoch) {
+					this.user = null;
+					this.accessToken = null;
+				}
+				this.error = err?.message || 'Failed to initialize session.';
+			} finally {
+				this.isLoading = false;
+				this.isInitialized = true;
+				this.initPromise = null;
 			}
-		} catch (err: any) {
-			this.user = null;
-			this.accessToken = null;
-			this.error = err?.message || 'Failed to initialize session.';
-		} finally {
-			this.isLoading = false;
-			this.isInitialized = true;
-		}
+		})();
+
+		return this.initPromise;
 	}
 
 	/**
@@ -88,6 +103,8 @@ class AuthStore {
 			const response = await AuthClient.login(credentials);
 			this.accessToken = response.access_token;
 			this.user = response.user || null;
+			this.tokenEpoch++;
+			this.isInitialized = true;
 			if (this.user) {
 				this.loadPreferences().catch(() => {});
 			}
@@ -138,20 +155,33 @@ class AuthStore {
 
 	/**
 	 * Forces a single deduplicated access-token refresh via the HttpOnly refresh cookie.
+	 * Prevents older in-flight responses from overwriting a newer tokenEpoch.
 	 */
 	async forceRefreshAccessToken(): Promise<string | null> {
 		if (this.refreshPromise) {
 			return this.refreshPromise;
 		}
+		if (!this.isInitialized) {
+			await this.init();
+			if (this.accessToken) {
+				return this.accessToken;
+			}
+		}
+		const startEpoch = ++this.tokenEpoch;
 		this.accessToken = null;
 		this.refreshPromise = (async () => {
 			try {
 				const token = await AuthClient.refresh();
-				this.accessToken = token;
-				return token;
+				if (this.tokenEpoch === startEpoch) {
+					this.accessToken = token;
+					this.tokenEpoch++;
+				}
+				return this.accessToken;
 			} catch {
-				this.user = null;
-				this.accessToken = null;
+				if (this.tokenEpoch === startEpoch) {
+					this.user = null;
+					this.accessToken = null;
+				}
 				return null;
 			} finally {
 				this.refreshPromise = null;
@@ -162,9 +192,12 @@ class AuthStore {
 
 	/**
 	 * Ensure an active, valid access token is returned.
-	 * Performs automatic refresh if token is absent but HttpOnly cookie is valid.
+	 * Awaits initial session hydration first so /api/auth/session and /api/auth/refresh never race.
 	 */
 	async getValidAccessToken(): Promise<string | null> {
+		if (!this.isInitialized) {
+			await this.init();
+		}
 		if (this.accessToken) {
 			return this.accessToken;
 		}

@@ -439,28 +439,54 @@ def worker_health():
 @app.websocket("/ws/projects/{project_id}")
 async def websocket_project_progress(websocket: WebSocket, project_id: str, token: Optional[str] = None):
     """
-    Project-scoped WebSocket endpoint streaming real-time progress events
-    for background media processing and rendering jobs with token authorization.
+    Project-scoped WebSocket endpoint streaming real-time progress events.
+    Supports first-message JSON auth ({"type": "auth", "token": "<jwt>"}) so tokens
+    are never placed in URLs/logs, while also validating project ownership.
     """
+    import json
+
+    accepted = False
+    auth_token = token
+    if not auth_token:
+        await websocket.accept()
+        accepted = True
+        try:
+            raw_auth = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+            payload = json.loads(raw_auth)
+            if isinstance(payload, dict) and payload.get("type") == "auth":
+                auth_token = str(payload.get("token") or "").strip() or None
+        except Exception:
+            await websocket.close(code=4001, reason="Authentication token required")
+            return
+
+    if not auth_token:
+        if not accepted:
+            await websocket.accept()
+        await websocket.close(code=4001, reason="Authentication token required")
+        return
+
     session = get_session()
     current_user = None
     try:
-        if token:
-            current_user = authenticate_websocket_user(session, token)
-            verify_project_ownership(project_id, current_user, session)
-        elif settings.is_production:
-            await websocket.close(code=4001, reason="Authentication token required")
-            return
+        current_user = authenticate_websocket_user(session, auth_token)
+        verify_project_ownership(project_id, current_user, session)
     except HTTPException as e:
+        if not accepted:
+            await websocket.accept()
         await websocket.close(code=4001, reason=str(e.detail))
         return
     except Exception:
+        if not accepted:
+            await websocket.accept()
         await websocket.close(code=4001, reason="Unauthorized")
         return
     finally:
         session.close()
 
-    await ws_manager.connect(project_id, websocket)
+    if accepted:
+        ws_manager.register_connection(project_id, websocket)
+    else:
+        await ws_manager.connect(project_id, websocket)
     try:
         # Reconnect state recovery: send current active job state immediately
         session = get_session()
