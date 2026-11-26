@@ -583,7 +583,7 @@ export async function saveTimeline(
 	snapshot: BackendSequenceSnapshot,
 	changeSummary = 'User saved timeline changes'
 ): Promise<BackendProject> {
-	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline/save`, {
 		method: 'POST',
 		body: JSON.stringify({
 			snapshot,
