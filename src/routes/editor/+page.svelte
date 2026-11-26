@@ -288,17 +288,14 @@
 	}
 
 	@media (max-width: 640px) {
+		.workspace-mid-body {
+			flex-direction: column;
+		}
 		.workspace-mid-body :global(.clip-bin-drawer),
 		.workspace-mid-body :global(.inspector-panel) {
 			left: 0;
 			right: 0;
 			width: 100%;
-		}
-	}
-
-	@media (max-width: 900px) {
-		.workspace-mid-body {
-			flex-direction: column;
 		}
 	}
 </style>

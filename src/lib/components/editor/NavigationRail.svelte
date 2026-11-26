@@ -160,4 +160,33 @@
 	:global(.text-alert) {
 		color: #ff4d6d;
 	}
+
+	@media (max-width: 640px) {
+		.navigation-rail {
+			width: 100%;
+			height: 42px;
+			flex-direction: row;
+			justify-content: flex-start;
+			align-items: center;
+			padding: 0 0.5rem;
+			border-right: none;
+			border-bottom: 1px solid var(--border-medium);
+			overflow-x: auto;
+			scrollbar-width: none;
+			flex-shrink: 0;
+		}
+		.rail-group {
+			flex-direction: row;
+			gap: 0.35rem;
+		}
+		.rail-divider {
+			width: 1px;
+			height: 20px;
+			margin: 0 0.35rem;
+		}
+		.rail-tool-btn {
+			width: 32px;
+			height: 32px;
+		}
+	}
 </style>

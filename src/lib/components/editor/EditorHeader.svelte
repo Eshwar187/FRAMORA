@@ -432,14 +432,22 @@
 
 	@media (max-width: 1500px) {
 		.header-left {
-			gap: 0.45rem;
+			gap: 0.4rem;
+			min-width: 0;
+		}
+		.header-center {
+			gap: 0.35rem;
+			min-width: 0;
 		}
 		.header-right {
-			gap: 0.35rem;
+			gap: 0.3rem;
+			min-width: 0;
 		}
 		.project-title-input {
-			max-width: 115px;
+			width: 95px;
+			max-width: 95px;
 		}
+		.timecode-master,
 		.preview-quality-group {
 			display: none;
 		}
@@ -454,7 +462,12 @@
 	@media (max-width: 1024px) {
 		.header-center,
 		.history-actions,
-		.pill-version-badge {
+		.pill-version-badge,
+		.project-identity {
+			display: none;
+		}
+		.back-link :global(.wordmark-wrap),
+		.back-link :global(.logo-wordmark) {
 			display: none;
 		}
 		.editor-header {
@@ -462,6 +475,13 @@
 		}
 		.ai-planner-btn span,
 		.export-btn span {
+			display: none;
+		}
+	}
+
+	@media (max-width: 640px) {
+		.save-sync-btn span,
+		.workflows-nav-btn {
 			display: none;
 		}
 	}
