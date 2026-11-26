@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { editor } from '$lib/stores/editorStore.svelte';
 	import { auth } from '$lib/stores/authStore.svelte';
 	import { tour } from '$lib/stores/tourStore.svelte';
@@ -35,15 +36,19 @@
 		}
 	}
 
-	// Initialize Phase 2C backend synchronization & WebSocket
-	$effect(() => {
+	// Initialize Phase 2C backend synchronization & WebSocket once on mount
+	onMount(() => {
 		editor.initOrConnectBackendProject();
-		if (auth.preferences) {
-			editor.applyPreferences(auth.preferences);
-		}
 		return () => {
 			editor.disconnectWebSocket();
 		};
+	});
+
+	// Apply user preferences reactively without re-triggering project initialization
+	$effect(() => {
+		if (auth.preferences) {
+			editor.applyPreferences(auth.preferences);
+		}
 	});
 
 	// Load default sample clip on initial mount so workspace isn't empty on load
@@ -118,6 +123,20 @@
 <div class="workspace-viewport">
 	<!-- 1. Compact Project Header -->
 	<EditorHeader onExportClick={() => (isExportModalOpen = true)} />
+
+	{#if editor.syncStatus === 'error' && editor.syncErrorMessage}
+		<div class="editor-sync-banner" role="alert">
+			<span>{editor.syncErrorMessage} — Editing local timeline preview.</span>
+			<div class="sync-banner-actions">
+				{#if editor.syncErrorMessage.toLowerCase().includes('session') || editor.syncErrorMessage.toLowerCase().includes('sign in')}
+					<a href="/login" class="sync-banner-link">Sign In</a>
+				{/if}
+				<button type="button" class="sync-banner-btn" onclick={() => editor.initOrConnectBackendProject()}>
+					Retry Sync
+				</button>
+			</div>
+		</div>
+	{/if}
 
 	<!-- 2. Mid Section: Navigation Rail + Clip Bin + Video Preview + Inspector -->
 	<div class="workspace-mid-body">
@@ -203,6 +222,38 @@
 		flex-direction: column;
 		position: relative;
 		background: #030305;
+	}
+
+	.editor-sync-banner {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.35rem 1rem;
+		background: rgba(255, 193, 7, 0.12);
+		border-bottom: 1px solid rgba(255, 193, 7, 0.35);
+		color: #ffd166;
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+	}
+
+	.sync-banner-actions {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.sync-banner-link,
+	.sync-banner-btn {
+		padding: 0.15rem 0.55rem;
+		border-radius: 3px;
+		font-size: 0.68rem;
+		font-weight: 600;
+		cursor: pointer;
+		text-decoration: none;
+		background: rgba(255, 209, 102, 0.16);
+		border: 1px solid rgba(255, 209, 102, 0.45);
+		color: #ffd166;
 	}
 
 	@media (max-width: 900px) {

@@ -20,6 +20,7 @@ class AuthStore {
 	isLoading = $state(true);
 	isInitialized = $state(false);
 	error = $state<string | null>(null);
+	private refreshPromise: Promise<string | null> | null = null;
 
 	// Derived state
 	isAuthenticated = $derived(!!this.user);
@@ -136,6 +137,30 @@ class AuthStore {
 	}
 
 	/**
+	 * Forces a single deduplicated access-token refresh via the HttpOnly refresh cookie.
+	 */
+	async forceRefreshAccessToken(): Promise<string | null> {
+		if (this.refreshPromise) {
+			return this.refreshPromise;
+		}
+		this.accessToken = null;
+		this.refreshPromise = (async () => {
+			try {
+				const token = await AuthClient.refresh();
+				this.accessToken = token;
+				return token;
+			} catch {
+				this.user = null;
+				this.accessToken = null;
+				return null;
+			} finally {
+				this.refreshPromise = null;
+			}
+		})();
+		return this.refreshPromise;
+	}
+
+	/**
 	 * Ensure an active, valid access token is returned.
 	 * Performs automatic refresh if token is absent but HttpOnly cookie is valid.
 	 */
@@ -143,16 +168,7 @@ class AuthStore {
 		if (this.accessToken) {
 			return this.accessToken;
 		}
-
-		try {
-			const token = await AuthClient.refresh();
-			this.accessToken = token;
-			return token;
-		} catch {
-			this.user = null;
-			this.accessToken = null;
-			return null;
-		}
+		return this.forceRefreshAccessToken();
 	}
 
 	/**

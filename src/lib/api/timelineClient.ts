@@ -429,6 +429,13 @@ export function frontendToBackendSnapshot(
 // REST API Functions
 // ============================================================================
 
+export class AuthSessionError extends Error {
+	constructor(message = 'Session expired. Please sign in again.') {
+		super(message);
+		this.name = 'AuthSessionError';
+	}
+}
+
 export async function getAuthHeaders(): Promise<Record<string, string>> {
 	const headers: Record<string, string> = {
 		'Content-Type': 'application/json'
@@ -444,6 +451,46 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
 	return headers;
 }
 
+/**
+ * Performs an authenticated fetch against the backend API.
+ * Attaches the Bearer token from authStore, and on HTTP 401 performs a single
+ * deduplicated token refresh + 1 retry before throwing AuthSessionError.
+ */
+export async function authorizedFetch(url: string, options: RequestInit = {}): Promise<Response> {
+	const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+	const buildHeaders = (token: string | null): Record<string, string> => {
+		const base: Record<string, string> = {};
+		if (options.headers) {
+			const h = new Headers(options.headers);
+			h.forEach((v, k) => {
+				base[k] = v;
+			});
+		}
+		if (!isFormData && !base['Content-Type'] && !base['content-type']) {
+			base['Content-Type'] = 'application/json';
+		}
+		if (token) {
+			base['Authorization'] = `Bearer ${token}`;
+		}
+		return base;
+	};
+
+	const token = await auth.getValidAccessToken().catch(() => null);
+	let resp = await fetch(url, { ...options, headers: buildHeaders(token) });
+
+	if (resp.status === 401) {
+		const refreshed = await auth.forceRefreshAccessToken().catch(() => null);
+		if (refreshed) {
+			resp = await fetch(url, { ...options, headers: buildHeaders(refreshed) });
+		}
+		if (resp.status === 401) {
+			throw new AuthSessionError('Session expired or unauthorized. Please sign in again.');
+		}
+	}
+
+	return resp;
+}
+
 export async function fetchProjects(params?: {
 	search?: string;
 	sort_by?: string;
@@ -454,8 +501,7 @@ export async function fetchProjects(params?: {
 	if (params?.sort_by) url.searchParams.set('sort_by', params.sort_by);
 	if (params?.sort_dir) url.searchParams.set('sort_dir', params.sort_dir);
 
-	const headers = await getAuthHeaders();
-	const resp = await fetch(url.toString(), { headers });
+	const resp = await authorizedFetch(url.toString());
 	if (!resp.ok) {
 		throw new Error(`Failed to list projects: ${resp.statusText}`);
 	}
@@ -469,10 +515,8 @@ export async function createProject(
 	width = 1080,
 	height = 1920
 ): Promise<BackendProject> {
-	const headers = await getAuthHeaders();
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects`, {
 		method: 'POST',
-		headers,
 		body: JSON.stringify({
 			title,
 			fps_numerator: fpsNumerator,
@@ -488,8 +532,7 @@ export async function createProject(
 }
 
 export async function fetchProject(projectId: string): Promise<BackendProject> {
-	const headers = await getAuthHeaders();
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, { headers });
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}`);
 	if (!resp.ok) {
 		throw new Error(`Project ${projectId} not found: ${resp.statusText}`);
 	}
@@ -497,10 +540,8 @@ export async function fetchProject(projectId: string): Promise<BackendProject> {
 }
 
 export async function renameProject(projectId: string, title: string): Promise<BackendProject> {
-	const headers = await getAuthHeaders();
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, {
 		method: 'PATCH',
-		headers,
 		body: JSON.stringify({ title })
 	});
 	if (!resp.ok) {
@@ -510,10 +551,8 @@ export async function renameProject(projectId: string, title: string): Promise<B
 }
 
 export async function duplicateProject(projectId: string): Promise<BackendProject> {
-	const headers = await getAuthHeaders();
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/duplicate`, {
-		method: 'POST',
-		headers
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/duplicate`, {
+		method: 'POST'
 	});
 	if (!resp.ok) {
 		throw new Error(`Failed to duplicate project: ${resp.statusText}`);
@@ -522,10 +561,8 @@ export async function duplicateProject(projectId: string): Promise<BackendProjec
 }
 
 export async function deleteProject(projectId: string): Promise<{ status: string; project_id: string }> {
-	const headers = await getAuthHeaders();
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, {
-		method: 'DELETE',
-		headers
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}`, {
+		method: 'DELETE'
 	});
 	if (!resp.ok) {
 		throw new Error(`Failed to delete project: ${resp.statusText}`);
@@ -534,7 +571,7 @@ export async function deleteProject(projectId: string): Promise<{ status: string
 }
 
 export async function fetchTimeline(projectId: string): Promise<BackendSequenceSnapshot> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline`);
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline`);
 	if (!resp.ok) {
 		throw new Error(`Failed to fetch timeline for project ${projectId}: ${resp.statusText}`);
 	}
@@ -546,9 +583,8 @@ export async function saveTimeline(
 	snapshot: BackendSequenceSnapshot,
 	changeSummary = 'User saved timeline changes'
 ): Promise<BackendProject> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline`, {
 		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
 			snapshot,
 			change_summary: changeSummary,
@@ -566,9 +602,8 @@ export async function applyOperations(
 	projectId: string,
 	request: BackendOperationBatchRequest
 ): Promise<BackendOperationBatchResponse> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline/operations`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/timeline/operations`, {
 		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(request)
 	});
 
@@ -591,7 +626,7 @@ export async function applyOperations(
 }
 
 export async function fetchVersions(projectId: string): Promise<BackendProjectVersionSummary[]> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/versions`);
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/versions`);
 	if (!resp.ok) {
 		throw new Error(`Failed to fetch versions: ${resp.statusText}`);
 	}
@@ -602,7 +637,7 @@ export async function restoreVersion(
 	projectId: string,
 	versionNumber: number
 ): Promise<BackendVersionRestoreResponse> {
-	const resp = await fetch(
+	const resp = await authorizedFetch(
 		`${API_BASE_URL}/api/v2/projects/${projectId}/versions/${versionNumber}/restore`,
 		{ method: 'POST' }
 	);
@@ -614,7 +649,7 @@ export async function restoreVersion(
 }
 
 export async function fetchProjectAssets(projectId: string): Promise<BackendMediaAsset[]> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/assets`);
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/assets`);
 	if (!resp.ok) {
 		throw new Error(`Failed to fetch media assets: ${resp.statusText}`);
 	}
@@ -628,7 +663,7 @@ export async function uploadProjectAsset(
 	const formData = new FormData();
 	formData.append('file', file);
 
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/assets/upload`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/assets/upload`, {
 		method: 'POST',
 		body: formData
 	});
@@ -641,7 +676,7 @@ export async function uploadProjectAsset(
 }
 
 export async function fetchJob(projectId: string, jobId: string): Promise<BackendMediaProcessingJob> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}`);
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}`);
 	if (!resp.ok) {
 		throw new Error(`Failed to fetch job ${jobId}: ${resp.statusText}`);
 	}
@@ -652,7 +687,7 @@ export async function cancelJob(
 	projectId: string,
 	jobId: string
 ): Promise<{ status: string; job_id: string }> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}/cancel`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}/cancel`, {
 		method: 'POST'
 	});
 	if (!resp.ok) {
@@ -666,7 +701,7 @@ export async function retryJob(
 	projectId: string,
 	jobId: string
 ): Promise<{ status: string; job_id: string; task_id?: string }> {
-	const resp = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}/retry`, {
+	const resp = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/jobs/${jobId}/retry`, {
 		method: 'POST'
 	});
 	if (!resp.ok) {
@@ -901,7 +936,7 @@ export interface BackendPlanUndoResult {
  * Fetches the supported AI natural-language editing capabilities and prompt suggestions.
  */
 export async function fetchSupportedIntents(projectId: string): Promise<BackendSupportedIntent[]> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/supported-intents`);
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/supported-intents`);
 	if (!res.ok) {
 		throw new Error(`Failed to fetch supported AI intents: ${res.statusText}`);
 	}
@@ -918,7 +953,7 @@ export async function generateEditPlan(
 	conversationHistory?: BackendChatMessage[],
 	modelProvider?: string
 ): Promise<BackendEditPlan> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -946,7 +981,7 @@ export async function reviseEditPlan(
 	feedback: string,
 	conversationHistory?: BackendChatMessage[]
 ): Promise<BackendEditPlan> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan/${planId}/revise`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan/${planId}/revise`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -972,7 +1007,7 @@ export async function applyEditPlan(
 	baseVersion: number,
 	clientMutationId?: string
 ): Promise<BackendPlanExecutionResult> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan/${planId}/apply`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/plan/${planId}/apply`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1007,7 +1042,7 @@ export async function undoEditPlan(
 	planId: string,
 	targetVersion?: number
 ): Promise<BackendPlanUndoResult> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/undo`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/ai/undo`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1112,7 +1147,7 @@ export interface BackendAnalysisStatusResponse {
 }
 
 export async function fetchAnalysisScenes(projectId: string): Promise<BackendVisualScene[]> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/scenes`);
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/scenes`);
 	if (!res.ok) {
 		throw new Error(`Failed to fetch visual scenes: ${res.statusText}`);
 	}
@@ -1120,7 +1155,7 @@ export async function fetchAnalysisScenes(projectId: string): Promise<BackendVis
 }
 
 export async function fetchAudioIntelligence(projectId: string): Promise<BackendAudioIntelligence> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/audio`);
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/audio`);
 	if (!res.ok) {
 		throw new Error(`Failed to fetch audio intelligence: ${res.statusText}`);
 	}
@@ -1128,7 +1163,7 @@ export async function fetchAudioIntelligence(projectId: string): Promise<Backend
 }
 
 export async function fetchAnalysisStatus(projectId: string): Promise<BackendAnalysisStatusResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/status`);
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/analysis/status`);
 	if (!res.ok) {
 		throw new Error(`Failed to fetch analysis status: ${res.statusText}`);
 	}
@@ -1141,7 +1176,7 @@ export async function searchScenes(
 	limit = 10,
 	minScore = 0.0
 ): Promise<{ query: string; results_count: number; results: BackendVisualScene[] }> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/scenes`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/scenes`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ query, limit, min_score: minScore })
@@ -1160,7 +1195,7 @@ export async function searchFootage(
 	minScore = 0.0,
 	modality = 'all'
 ): Promise<{ query: string; results_count: number; results: BackendVisualScene[]; audio_intelligence?: BackendAudioIntelligence | null }> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/footage`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/footage`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ query, limit, min_score: minScore, modality })
@@ -1177,7 +1212,7 @@ export async function searchTranscript(
 	query: string,
 	limit = 20
 ): Promise<{ query: string; results_count: number; results: BackendTranscriptSearchItem[] }> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/transcript`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/search/transcript`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ query, limit })
@@ -1402,7 +1437,7 @@ export async function generateWorkflowShorts(
 		custom_max_duration?: number;
 	} = {}
 ): Promise<BackendShortsGenerationResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/generate`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/generate`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1436,7 +1471,7 @@ export async function materializeWorkflowShort(
 		custom_hook_title?: string;
 	}
 ): Promise<BackendMaterializeShortResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/materialize`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/shorts/materialize`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1463,7 +1498,7 @@ export async function detectWorkflowSilence(
 	thresholdSeconds = 0.6,
 	paddingMs = 120
 ): Promise<BackendSilenceDetectionResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/silence/detect`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/silence/detect`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1482,7 +1517,7 @@ export async function evaluateWorkflowHooks(
 	projectId: string,
 	openingWindowSeconds = 20.0
 ): Promise<BackendHookEvaluationResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/hooks/evaluate`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/hooks/evaluate`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ opening_window_seconds: openingWindowSeconds })
@@ -1506,7 +1541,7 @@ export async function suggestWorkflowBRoll(
 		includeUserLibrary?: boolean;
 	} = {}
 ): Promise<BackendBRollSuggestionResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/suggest`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/suggest`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1543,7 +1578,7 @@ export async function applyWorkflowBRoll(
 		opacity?: number;
 	}
 ): Promise<BackendEditPlan> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/apply`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/apply`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1575,7 +1610,7 @@ export async function analyzeBRollCoverage(
 		includeUserLibrary?: boolean;
 	} = {}
 ): Promise<BackendBRollCoverageReport> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/coverage`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/coverage`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1607,7 +1642,7 @@ export async function batchApplyBRoll(
 		opacity?: number;
 	}>
 ): Promise<BackendBatchApplyBRollResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/batch-apply`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/batch-apply`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ items })
@@ -1634,7 +1669,7 @@ export async function operateWorkflowBRoll(
 		opacity?: number;
 	}
 ): Promise<BackendEditPlan> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/operate`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/broll/operate`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(request)
@@ -1656,7 +1691,7 @@ export async function exportWorkflowTimeline(
 		fps?: number;
 	} = {}
 ): Promise<BackendWorkflowExportResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/export`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/export`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({
@@ -1687,7 +1722,7 @@ export async function getWorkflowExportStatus(
 	actual_size_bytes?: number | null;
 	error_message?: string | null;
 }> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/export/${jobId}`);
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/export/${jobId}`);
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to fetch export status: ${res.statusText}`);
@@ -1783,7 +1818,7 @@ export async function fetchUserMediaAssets(params?: {
 	if (params?.sort_dir) url.searchParams.set('sort_dir', params.sort_dir);
 
 	const headers = await getAuthHeaders();
-	const res = await fetch(url.toString(), { headers });
+	const res = await authorizedFetch(url.toString(), { headers });
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to fetch media assets: ${res.statusText}`);
@@ -1793,7 +1828,7 @@ export async function fetchUserMediaAssets(params?: {
 
 export async function fetchUserMediaAssetDetail(assetId: string): Promise<UserMediaAsset> {
 	const headers = await getAuthHeaders();
-	const res = await fetch(`${API_BASE_URL}/api/v2/media/assets/${assetId}`, { headers });
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/media/assets/${assetId}`, { headers });
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to fetch asset detail: ${res.statusText}`);
@@ -1809,7 +1844,7 @@ export async function deleteUserMediaAsset(
 	const url = new URL(`${API_BASE_URL}/api/v2/media/assets/${assetId}`);
 	if (force) url.searchParams.set('force', 'true');
 
-	const res = await fetch(url.toString(), {
+	const res = await authorizedFetch(url.toString(), {
 		method: 'DELETE',
 		headers
 	});
@@ -1877,7 +1912,7 @@ export async function uploadMediaAsset(
 
 export async function fetchUserStorageMetrics(): Promise<UserStorageMetrics> {
 	const headers = await getAuthHeaders();
-	const res = await fetch(`${API_BASE_URL}/api/v2/media/metrics`, { headers });
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/media/metrics`, { headers });
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to fetch storage metrics: ${res.statusText}`);
@@ -1894,7 +1929,7 @@ export async function fetchUserExports(params?: {
 	if (params?.project_id) url.searchParams.set('project_id', params.project_id);
 
 	const headers = await getAuthHeaders();
-	const res = await fetch(url.toString(), { headers });
+	const res = await authorizedFetch(url.toString(), { headers });
 	if (!res.ok) {
 		const err = await res.json().catch(() => ({ detail: res.statusText }));
 		throw new Error(err.detail || `Failed to fetch export jobs: ${res.statusText}`);
@@ -1904,7 +1939,7 @@ export async function fetchUserExports(params?: {
 
 export async function retryExportJob(jobId: string): Promise<ExportJobSummary> {
 	const headers = await getAuthHeaders();
-	const res = await fetch(`${API_BASE_URL}/api/v2/exports/${jobId}/retry`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/exports/${jobId}/retry`, {
 		method: 'POST',
 		headers
 	});
@@ -1917,7 +1952,7 @@ export async function retryExportJob(jobId: string): Promise<ExportJobSummary> {
 
 export async function cancelExportJob(jobId: string): Promise<{ status: string; job_id: string; message: string }> {
 	const headers = await getAuthHeaders();
-	const res = await fetch(`${API_BASE_URL}/api/v2/exports/${jobId}/cancel`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/exports/${jobId}/cancel`, {
 		method: 'POST',
 		headers
 	});
@@ -2093,7 +2128,7 @@ export async function diagnoseProjectAudio(
 	projectId: string,
 	targetPlatform: string = 'youtube'
 ): Promise<BackendAudioDiagnosisResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/diagnose`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/diagnose`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ target_platform: targetPlatform })
@@ -2109,7 +2144,7 @@ export async function enhanceProjectDialogue(
 	projectId: string,
 	req: BackendDialogueEnhanceRequest = {}
 ): Promise<BackendDialogueEnhanceResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/enhance`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/enhance`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(req)
@@ -2125,7 +2160,7 @@ export async function calculateMusicDucking(
 	projectId: string,
 	req: BackendMusicDuckingRequest = {}
 ): Promise<BackendMusicDuckingResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/duck`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/audio/duck`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(req)
@@ -2141,7 +2176,7 @@ export async function refineAndValidateCaptions(
 	projectId: string,
 	req: { max_words_per_group?: number; max_line_chars?: number; preset?: string; max_cps?: number } = {}
 ): Promise<BackendCaptionRefineResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/captions/refine-and-validate`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/captions/refine-and-validate`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(req)
@@ -2157,7 +2192,7 @@ export async function autoFixProjectCaptions(
 	projectId: string,
 	minDurationSec: number = 0.75
 ): Promise<BackendCaptionAutoFixResponse> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/captions/auto-fix`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/captions/auto-fix`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ min_duration_sec: minDurationSec })
@@ -2173,7 +2208,7 @@ export async function runFinishingQACheck(
 	projectId: string,
 	req: { target_platform?: string; expected_resolution?: string; expected_aspect_ratio?: string; expected_fps?: number; file_path?: string } = {}
 ): Promise<BackendExportQAReport> {
-	const res = await fetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/finishing/qa-check`, {
+	const res = await authorizedFetch(`${API_BASE_URL}/api/v2/projects/${projectId}/workflows/finishing/qa-check`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(req)

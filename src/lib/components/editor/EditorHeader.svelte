@@ -68,8 +68,9 @@
 				class:is-saving={editor.isSaving || editor.syncStatus === 'saving'}
 				class:is-dirty={editor.syncStatus === 'dirty'}
 				class:is-synced={editor.syncStatus === 'synced'}
-				onclick={() => editor.saveToBackend()}
-				title="Save timeline state to backend (Ctrl+S)"
+				class:is-error={editor.syncStatus === 'error'}
+				onclick={() => editor.backendProjectId ? editor.saveToBackend() : editor.initOrConnectBackendProject()}
+				title={editor.syncStatus === 'error' ? (editor.syncErrorMessage || 'Backend sync failed') : 'Save timeline state to backend (Ctrl+S)'}
 				aria-label="Save timeline"
 			>
 				{#if editor.isSaving || editor.syncStatus === 'saving'}
@@ -78,9 +79,15 @@
 				{:else if editor.syncStatus === 'dirty'}
 					<Save size={11} class="text-amber" />
 					<span>Save*</span>
-				{:else}
+				{:else if editor.syncStatus === 'error'}
+					<Save size={11} class="text-amber" />
+					<span>Sync Error</span>
+				{:else if editor.syncStatus === 'synced'}
 					<Check size={11} class="text-lime" />
 					<span>Saved</span>
+				{:else}
+					<Save size={11} />
+					<span>Local</span>
 				{/if}
 			</button>
 

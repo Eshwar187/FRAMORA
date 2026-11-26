@@ -29,6 +29,7 @@ import {
 import {
 	fetchProjects,
 	createProject,
+	AuthSessionError,
 	fetchProject,
 	fetchTimeline,
 	saveTimeline,
@@ -148,6 +149,7 @@ class EditorState {
 	lastSyncedAt = $state<Date | null>(null);
 	isSaving = $state<boolean>(false);
 	isOnline = $state<boolean>(true);
+	private projectInitPromise: Promise<boolean> | null = null;
 
 	// Version History Checkpoints
 	versionHistory = $state<BackendProjectVersionSummary[]>([]);
@@ -1468,57 +1470,77 @@ class EditorState {
 		} catch (err: any) {
 			console.warn('Failed loading backend project:', err);
 			this.syncStatus = 'error';
-			this.syncErrorMessage = err.message;
+			this.syncErrorMessage = err?.message || 'Failed loading backend project.';
+			if (err instanceof AuthSessionError) {
+				this.isOnline = false;
+				throw err;
+			}
 			return false;
 		}
 	}
 
 	/**
 	 * Discovers an existing project on the backend or creates a new one.
+	 * Deduplicates concurrent initialization calls to avoid request storms.
 	 */
 	async initOrConnectBackendProject(title?: string): Promise<boolean> {
 		if (typeof window === 'undefined') return false;
-
-		try {
-			const urlParams = new URLSearchParams(window.location.search);
-			const targetId = urlParams.get('project') || localStorage.getItem('framora_current_project_id');
-			if (targetId) {
-				localStorage.setItem('framora_current_project_id', targetId);
-				const ok = await this.loadBackendProject(targetId);
-				if (ok) return true;
-			}
-
-			const projects = await fetchProjects().catch(() => []);
-			if (projects.length > 0) {
-				const latest = projects[0];
-				localStorage.setItem('framora_current_project_id', latest.id);
-				return await this.loadBackendProject(latest.id);
-			}
-
-			// Create initial default project on backend
-			const newProj = await createProject(title || 'FRAMORA Master Short', 30, 1, 1080, 1920);
-			this.backendProjectId = newProj.id;
-			this.backendVersionNumber = newProj.current_version_number;
-			this.projectName = newProj.title;
-			localStorage.setItem('framora_current_project_id', newProj.id);
-
-			// Save initial baseline timeline snapshot if we already have clips loaded
-			if (this.timelineClips.length > 0) {
-				await this.saveToBackend('Initial timeline synchronization');
-			} else {
-				await this.loadBackendProject(newProj.id);
-			}
-
-			this.initProjectWebSocket(newProj.id);
-			this.syncStatus = 'synced';
-			this.isOnline = true;
-			return true;
-		} catch (err: any) {
-			console.warn('Failed connecting to backend project service:', err);
-			this.isOnline = false;
-			this.syncStatus = 'idle';
-			return false;
+		if (this.projectInitPromise) {
+			return this.projectInitPromise;
 		}
+
+		this.projectInitPromise = (async () => {
+			try {
+				const urlParams = new URLSearchParams(window.location.search);
+				const targetId = urlParams.get('project') || localStorage.getItem('framora_current_project_id');
+				if (targetId) {
+					localStorage.setItem('framora_current_project_id', targetId);
+					const ok = await this.loadBackendProject(targetId);
+					if (ok) return true;
+				}
+
+				const projects = await fetchProjects();
+				if (projects.length > 0) {
+					const latest = projects[0];
+					localStorage.setItem('framora_current_project_id', latest.id);
+					return await this.loadBackendProject(latest.id);
+				}
+
+				// Create initial default project on backend
+				const newProj = await createProject(title || 'FRAMORA Master Short', 30, 1, 1080, 1920);
+				this.backendProjectId = newProj.id;
+				this.backendVersionNumber = newProj.current_version_number;
+				this.projectName = newProj.title;
+				localStorage.setItem('framora_current_project_id', newProj.id);
+
+				// Save initial baseline timeline snapshot if we already have clips loaded
+				if (this.timelineClips.length > 0) {
+					await this.saveToBackend('Initial timeline synchronization');
+				} else {
+					await this.loadBackendProject(newProj.id);
+				}
+
+				this.initProjectWebSocket(newProj.id);
+				this.syncStatus = 'synced';
+				this.isOnline = true;
+				return true;
+			} catch (err: any) {
+				console.warn('Failed connecting to backend project service:', err);
+				this.isOnline = false;
+				if (err instanceof AuthSessionError) {
+					this.syncStatus = 'error';
+					this.syncErrorMessage = err.message;
+				} else {
+					this.syncStatus = 'error';
+					this.syncErrorMessage = err?.message || 'Unable to connect to backend project service.';
+				}
+				return false;
+			} finally {
+				this.projectInitPromise = null;
+			}
+		})();
+
+		return this.projectInitPromise;
 	}
 
 	/**
