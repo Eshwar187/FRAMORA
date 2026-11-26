@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { ingest } from '$lib/stores/ingestStore.svelte';
 	import type { AspectRatioType, CaptionAnimationPreset } from '$lib/types/editor';
 	import { formatDuration } from '$lib/utils/audioWaveform';
 	import { 
@@ -372,19 +373,94 @@
 				<ExternalLink size={12} />
 			</a>
 
-			<!-- Editable active segment text -->
-			{#if selectedSegment}
+			<!-- Editable active segment or honest empty/awaiting-ASR state -->
+			{#if editor.captionSegments.length === 0}
+				<div class="caption-empty-state" role="status">
+					<Type size={22} class="empty-inspector-icon" />
+					{#if ingest.jobState === 'awaiting_transcription'}
+						<div class="empty-inspector-title">Awaiting FRAMORA ASR Model</div>
+						<p class="empty-inspector-desc">
+							Media &amp; audio extraction completed. Captions will appear here once transcription is resumed with FRAMORA's speech model.
+						</p>
+					{:else}
+						<div class="empty-inspector-title">No Captions Available</div>
+						<p class="empty-inspector-desc">
+							This timeline has no transcribed caption segments yet. Upload and transcribe media in Ingest to generate timed captions.
+						</p>
+					{/if}
+					<a href="/ingest" class="open-caption-studio-pill">Open Media Ingest</a>
+				</div>
+			{:else if selectedSegment}
 				<div class="section-group">
-					<span class="group-title">Edit Active Subtitle Segment</span>
+					<div class="label-row">
+						<span class="group-title">Caption Segments ({editor.captionSegments.length})</span>
+						<button
+							type="button"
+							class="mini-action-btn danger"
+							onclick={() => editor.deleteCaptionSegment(selectedSegment.id)}
+							title="Delete selected caption segment"
+						>
+							<Trash2 size={11} />
+							<span>DELETE</span>
+						</button>
+					</div>
+
+					<select
+						class="caption-seg-select"
+						value={selectedSegment.id}
+						onchange={(e) => {
+							const id = (e.currentTarget as HTMLSelectElement).value;
+							editor.selectedSegmentId = id;
+							const found = editor.captionSegments.find((s) => s.id === id);
+							if (found) editor.seek(found.start);
+						}}
+						aria-label="Select caption segment"
+					>
+						{#each editor.captionSegments as seg, i}
+							<option value={seg.id}>
+								#{i + 1} ({seg.start.toFixed(1)}s–{seg.end.toFixed(1)}s): {seg.text.slice(0, 36)}
+							</option>
+						{/each}
+					</select>
+
 					<textarea
-						bind:value={selectedSegment.text}
+						value={selectedSegment.text}
+						oninput={(e) =>
+							editor.updateCaptionSegment(selectedSegment.id, {
+								text: (e.currentTarget as HTMLTextAreaElement).value
+							})}
 						class="caption-edit-textarea"
 						rows="2"
 						aria-label="Caption Text"
 					></textarea>
-					<div class="segment-timing-meta">
-						<span>START: {selectedSegment.start.toFixed(2)}s</span>
-						<span>END: {selectedSegment.end.toFixed(2)}s</span>
+
+					<div class="segment-timing-inputs">
+						<label class="timing-field">
+							<span>START (s)</span>
+							<input
+								type="number"
+								step="0.1"
+								min="0"
+								value={Number(selectedSegment.start.toFixed(2))}
+								onchange={(e) =>
+									editor.updateCaptionSegment(selectedSegment.id, {
+										start: parseFloat((e.currentTarget as HTMLInputElement).value) || 0
+									})}
+							/>
+						</label>
+						<label class="timing-field">
+							<span>END (s)</span>
+							<input
+								type="number"
+								step="0.1"
+								min="0.2"
+								value={Number(selectedSegment.end.toFixed(2))}
+								onchange={(e) =>
+									editor.updateCaptionSegment(selectedSegment.id, {
+										end: parseFloat((e.currentTarget as HTMLInputElement).value) || selectedSegment.start + 0.5
+									})}
+							/>
+						</label>
 					</div>
 				</div>
 			{/if}
@@ -530,8 +606,65 @@
 		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
 	}
 
+	.caption-empty-state {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		text-align: center;
+		gap: 0.55rem;
+		padding: 1rem 0.75rem;
+		background: #0b0b10;
+		border: 1px dashed var(--border-medium);
+		border-radius: var(--radius-sm);
+	}
+
+	.caption-seg-select {
+		width: 100%;
+		background: #08080c;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-xs);
+		color: var(--text-primary);
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		padding: 0.4rem 0.5rem;
+	}
+
+	.segment-timing-inputs {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.5rem;
+	}
+
+	.timing-field {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+		font-family: var(--font-mono);
+		font-size: 0.62rem;
+		color: var(--text-secondary);
+	}
+
+	.timing-field input {
+		width: 100%;
+		background: #08080c;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-xs);
+		color: var(--text-primary);
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		padding: 0.3rem 0.45rem;
+	}
+
+	.mini-action-btn.danger {
+		color: #ff6b81;
+		border-color: rgba(255, 71, 87, 0.35);
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
 	.inspector-panel {
-		width: 300px;
+		width: clamp(268px, 21vw, 312px);
 		background: #09090d;
 		border-left: 1px solid var(--border-medium);
 		display: flex;
@@ -565,6 +698,63 @@
 		background: var(--color-lime);
 		color: #000;
 		box-shadow: 0 0 12px rgba(212, 255, 0, 0.3);
+	}
+
+	.caption-empty-state {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		text-align: center;
+		gap: 0.55rem;
+		padding: 1rem 0.75rem;
+		background: #0b0b10;
+		border: 1px dashed var(--border-medium);
+		border-radius: var(--radius-sm);
+	}
+
+	.caption-seg-select {
+		width: 100%;
+		background: #08080c;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-xs);
+		color: var(--text-primary);
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		padding: 0.4rem 0.5rem;
+	}
+
+	.segment-timing-inputs {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.5rem;
+	}
+
+	.timing-field {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+		font-family: var(--font-mono);
+		font-size: 0.62rem;
+		color: var(--text-secondary);
+	}
+
+	.timing-field input {
+		width: 100%;
+		background: #08080c;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-xs);
+		color: var(--text-primary);
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		padding: 0.3rem 0.45rem;
+	}
+
+	.mini-action-btn.danger {
+		color: #ff6b81;
+		border-color: rgba(255, 71, 87, 0.35);
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
 	}
 
 	.inspector-panel {

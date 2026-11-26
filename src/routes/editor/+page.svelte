@@ -38,6 +38,10 @@
 
 	// Initialize Phase 2C backend synchronization & WebSocket once on mount
 	onMount(() => {
+		if (typeof window !== 'undefined' && window.innerWidth < 1100) {
+			editor.isClipBinOpen = false;
+			editor.isInspectorOpen = false;
+		}
 		editor.initOrConnectBackendProject();
 		return () => {
 			editor.disconnectWebSocket();
@@ -154,7 +158,9 @@
 		</main>
 
 		<!-- Right: Contextual Inspector -->
-		<Inspector onTriggerExport={() => (isExportModalOpen = true)} />
+		{#if editor.isInspectorOpen}
+			<Inspector onTriggerExport={() => (isExportModalOpen = true)} />
+		{/if}
 	</div>
 
 	<!-- 3. Bottom: Multi-Track Timeline -->
@@ -197,8 +203,8 @@
 	.workspace-viewport {
 		position: fixed;
 		inset: 0;
-		width: 100vw;
-		height: 100vh;
+		width: 100%;
+		height: 100dvh;
 		background: #050508;
 		display: flex;
 		flex-direction: column;
@@ -217,11 +223,31 @@
 	.workspace-center-stage {
 		flex: 1;
 		min-width: 0;
+		min-height: 0;
 		height: 100%;
 		display: flex;
 		flex-direction: column;
 		position: relative;
 		background: #030305;
+	}
+
+	@media (max-width: 1024px) {
+		.workspace-mid-body :global(.clip-bin-drawer) {
+			position: absolute;
+			left: 52px;
+			top: 0;
+			bottom: 0;
+			z-index: var(--z-drawer);
+			box-shadow: var(--shadow-modal);
+		}
+		.workspace-mid-body :global(.inspector-panel) {
+			position: absolute;
+			right: 0;
+			top: 0;
+			bottom: 0;
+			z-index: var(--z-drawer);
+			box-shadow: var(--shadow-modal);
+		}
 	}
 
 	.editor-sync-banner {

@@ -10,7 +10,7 @@
 
 	let { children } = $props();
 
-	const PROTECTED_PREFIXES = ['/editor', '/review', '/captions', '/export', '/ingest'];
+	const PROTECTED_PREFIXES = ['/editor', '/workspace', '/review', '/captions', '/export', '/exports', '/ingest', '/media', '/settings', '/admin'];
 
 	onMount(() => {
 		auth.init();

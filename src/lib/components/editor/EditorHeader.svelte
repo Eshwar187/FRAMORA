@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { editor } from '$lib/stores/editorStore.svelte';
+	import { auth } from '$lib/stores/authStore.svelte';
 	import { tour } from '$lib/stores/tourStore.svelte';
 	import { ingest } from '$lib/stores/ingestStore.svelte';
 	import { system } from '$lib/stores/systemStore.svelte';
@@ -8,7 +9,7 @@
 	import {
 		ArrowLeft, Download, Layers, ShieldCheck, Sparkles, FolderOpen, Bot,
 		UploadCloud, Flame, Type, History, RefreshCw, Wand2, Sliders,
-		Undo2, Redo2, Save, Check
+		Undo2, Redo2, Save, Check, PanelRight, ChevronDown, LogOut, User
 	} from 'lucide-svelte';
 
 	interface Props {
@@ -16,7 +17,11 @@
 	}
 
 	let { onExportClick }: Props = $props();
+	let aiToolsOpen = $state(false);
+	let accountMenuOpen = $state(false);
 </script>
+
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') { aiToolsOpen = false; accountMenuOpen = false; } }} />
 
 <header class="editor-header">
 	<!-- Left: Back Navigation, Project Title, Undo/Redo & Save Sync -->
@@ -187,7 +192,7 @@
 		</div>
 	</div>
 
-	<!-- Right: AI Copilot, Workflows, Media Bin & Cloud Export -->
+	<!-- Right: AI Copilot, Tools Dropdown, Panel Toggles, Export & Account -->
 	<div class="header-right">
 		<button
 			type="button"
@@ -199,35 +204,36 @@
 			<span>COPILOT</span>
 		</button>
 
-		<button
-			type="button"
-			class="workflows-nav-btn"
-			onclick={() => editor.openWorkflowsModal()}
-			title="Open Intelligent Workflows (Auto Shorts, Silence Removal, Hook Optimizer, B-Roll)"
-		>
-			<Wand2 size={13} class="wand-glow-icon" />
-			<span>WORKFLOWS</span>
-		</button>
+		<div class="header-dropdown-wrap">
+			<button
+				type="button"
+				class="workflows-nav-btn"
+				onclick={() => { aiToolsOpen = !aiToolsOpen; accountMenuOpen = false; }}
+				aria-expanded={aiToolsOpen}
+				title="AI Workflows, Finishing & Search"
+			>
+				<Wand2 size={13} class="wand-glow-icon" />
+				<span class="hide-compact">AI TOOLS</span>
+				<ChevronDown size={12} />
+			</button>
 
-		<button
-			type="button"
-			class="workflows-nav-btn finishing-btn"
-			onclick={() => editor.openFinishingModal()}
-			title="Open Professional Finishing, Audio Suite & Export QA (Phase 2J.5)"
-		>
-			<Sliders size={13} class="sliders-glow-icon" />
-			<span>FINISHING</span>
-		</button>
-
-		<button
-			type="button"
-			class="intelligence-nav-btn"
-			onclick={() => editor.openIntelligenceModal()}
-			title="Open Multimodal Media Intelligence & Scene Search"
-		>
-			<Layers size={13} />
-			<span>SEARCH</span>
-		</button>
+			{#if aiToolsOpen}
+				<div class="header-popover" role="menu">
+					<button type="button" class="popover-item" onclick={() => { aiToolsOpen = false; editor.openWorkflowsModal(); }}>
+						<Wand2 size={13} />
+						<span>Intelligent Workflows</span>
+					</button>
+					<button type="button" class="popover-item" onclick={() => { aiToolsOpen = false; editor.openFinishingModal(); }}>
+						<Sliders size={13} />
+						<span>Finishing & Audio QA</span>
+					</button>
+					<button type="button" class="popover-item" onclick={() => { aiToolsOpen = false; editor.openIntelligenceModal(); }}>
+						<Layers size={13} />
+						<span>Media & Scene Search</span>
+					</button>
+				</div>
+			{/if}
+		</div>
 
 		<button
 			type="button"
@@ -237,27 +243,17 @@
 			title="Toggle Clip Bin & Media Library"
 		>
 			<FolderOpen size={14} />
-			<span>MEDIA ({editor.libraryClips.length})</span>
+			<span class="hide-compact">MEDIA ({editor.libraryClips.length})</span>
 		</button>
-
-		{#if Object.values(editor.activeBackgroundJobs).length > 0}
-			{@const activeJob = Object.values(editor.activeBackgroundJobs)[0]}
-			<div class="pill-active-job" title="Active Media Processing: {activeJob.job_type} ({Math.round(activeJob.progress_percent)}%)">
-				<RefreshCw size={11} class="spin-icon" />
-				<span class="active-job-label">{activeJob.job_type}: {Math.round(activeJob.progress_percent)}%</span>
-			</div>
-		{/if}
 
 		<button
 			type="button"
-			class="cluster-pill"
-			class:hw-accel={system.isHardwareAccelerated}
-			class:offline={!system.backendConnected}
-			onclick={() => system.openModal()}
-			title="Active Video Encoder & Hardware Matrix (Click to inspect)"
+			class="bin-toggle-btn"
+			class:active={editor.isInspectorOpen}
+			onclick={() => (editor.isInspectorOpen = !editor.isInspectorOpen)}
+			title="Toggle Right Inspector Panel"
 		>
-			<span class="pulse-dot"></span>
-			<span class="pill-text">{system.encoderLabel}</span>
+			<PanelRight size={14} />
 		</button>
 
 		<button
@@ -270,6 +266,45 @@
 			<Download size={14} />
 			<span>EXPORT</span>
 		</button>
+
+		<div class="header-dropdown-wrap">
+			<button
+				type="button"
+				class="account-pill-btn"
+				onclick={() => { accountMenuOpen = !accountMenuOpen; aiToolsOpen = false; }}
+				aria-expanded={accountMenuOpen}
+				aria-label="Account Menu"
+				title={auth.user?.email || 'Account Menu'}
+			>
+				<span class="account-avatar">{auth.userInitials}</span>
+				<ChevronDown size={11} />
+			</button>
+
+			{#if accountMenuOpen}
+				<div class="header-popover account-popover" role="menu">
+					<div class="account-popover-meta">
+						<span class="account-email">{auth.user?.email || 'Signed In'}</span>
+						<span class="account-quota">{auth.storageUsedFormatted} / {auth.storageQuotaFormatted}</span>
+					</div>
+					<a href="/workspace" class="popover-item" onclick={() => (accountMenuOpen = false)}>
+						<Layers size={13} />
+						<span>Projects Workspace</span>
+					</a>
+					<a href="/settings" class="popover-item" onclick={() => (accountMenuOpen = false)}>
+						<User size={13} />
+						<span>Account Settings</span>
+					</a>
+					<button
+						type="button"
+						class="popover-item danger"
+						onclick={() => { accountMenuOpen = false; auth.logout('/login'); }}
+					>
+						<LogOut size={13} />
+						<span>Sign Out</span>
+					</button>
+				</div>
+			{/if}
+		</div>
 	</div>
 </header>
 
@@ -282,12 +317,123 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 0.5rem;
 		user-select: none;
-		z-index: 20;
+		position: relative;
+		z-index: var(--z-header);
 		width: 100%;
 		max-width: 100vw;
-		overflow: hidden;
+		overflow: visible;
 		flex-shrink: 0;
+	}
+
+	.header-dropdown-wrap {
+		position: relative;
+	}
+
+	.header-popover {
+		position: absolute;
+		top: calc(100% + 6px);
+		right: 0;
+		min-width: 210px;
+		background: #101017;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-sm);
+		box-shadow: var(--shadow-modal);
+		padding: 0.35rem;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		z-index: var(--z-dropdown);
+	}
+
+	.account-popover-meta {
+		padding: 0.45rem 0.6rem;
+		border-bottom: 1px solid var(--border-subtle);
+		margin-bottom: 0.25rem;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.account-email {
+		font-size: 0.75rem;
+		color: var(--text-primary);
+		font-weight: 600;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.account-quota {
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		color: var(--text-secondary);
+	}
+
+	.popover-item {
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		width: 100%;
+		padding: 0.45rem 0.6rem;
+		background: transparent;
+		border: none;
+		border-radius: var(--radius-xs);
+		color: var(--text-secondary);
+		font-family: var(--font-sans);
+		font-size: 0.76rem;
+		text-decoration: none;
+		cursor: pointer;
+		text-align: left;
+		transition: background 0.12s ease, color 0.12s ease;
+	}
+
+	.popover-item:hover {
+		background: var(--bg-surface-active);
+		color: var(--text-primary);
+	}
+
+	.popover-item.danger {
+		color: #ff6b81;
+	}
+
+	.popover-item.danger:hover {
+		background: rgba(255, 71, 87, 0.12);
+	}
+
+	.account-pill-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		height: 30px;
+		padding: 0 0.5rem 0 0.25rem;
+		background: #14141d;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-sm);
+		color: var(--text-primary);
+		cursor: pointer;
+	}
+
+	.account-avatar {
+		width: 22px;
+		height: 22px;
+		border-radius: 3px;
+		background: var(--color-lime-dim);
+		border: 1px solid var(--color-lime-border);
+		color: var(--color-lime);
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		font-weight: 700;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	@media (max-width: 1200px) {
+		.hide-compact {
+			display: none;
+		}
 	}
 
 	.header-left {

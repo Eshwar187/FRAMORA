@@ -236,6 +236,7 @@ class EditorState {
 	activeTool = $state<EditorTool>('select');
 	activeInspectorTab = $state<'clip' | 'captions' | 'framing' | 'audio' | 'export'>('framing');
 	isClipBinOpen = $state<boolean>(true);
+	isInspectorOpen = $state<boolean>(true);
 
 	// Timeline Zoom & Metrics
 	timelineZoom = $state<number>(35); // pixels per second
@@ -1279,15 +1280,54 @@ class EditorState {
 	// Sync CC track clips to captionSegments for external components
 	private syncCaptionSegmentsFromClips() {
 		const ccClips = this.timelineClips.filter(c => c.trackId === 'cc');
-		if (ccClips.length > 0) {
-			this.captionSegments = ccClips.map(c => ({
-				id: c.id,
-				start: c.timelineStart,
-				end: c.timelineEnd,
-				text: c.captionText || c.name,
-				words: c.words || []
-			}));
+		this.captionSegments = ccClips.map(c => ({
+			id: c.id,
+			start: c.timelineStart,
+			end: c.timelineEnd,
+			text: c.captionText || c.name,
+			words: c.words || []
+		}));
+	}
+
+	/** Updates a caption segment's text or timing, syncing the CC track and marking timeline dirty. */
+	updateCaptionSegment(segmentId: string, patch: { text?: string; start?: number; end?: number }) {
+		const seg = this.captionSegments.find((s) => s.id === segmentId);
+		if (!seg) return;
+		this.pushUndoSnapshot();
+		if (patch.text !== undefined) seg.text = patch.text;
+		if (patch.start !== undefined && Number.isFinite(patch.start)) {
+			seg.start = Math.max(0, patch.start);
 		}
+		if (patch.end !== undefined && Number.isFinite(patch.end)) {
+			seg.end = Math.max(seg.start + 0.2, patch.end);
+		}
+		this.timelineClips = this.timelineClips.map((c) => {
+			if (c.id === segmentId) {
+				return {
+					...c,
+					captionText: seg.text,
+					name: seg.text.slice(0, 32) || 'Caption',
+					timelineStart: seg.start,
+					timelineEnd: seg.end
+				};
+			}
+			return c;
+		});
+		this.syncStatus = 'dirty';
+		this.triggerAutosave();
+	}
+
+	/** Deletes a caption segment from both captionSegments and the CC track (undoable). */
+	deleteCaptionSegment(segmentId: string) {
+		if (!this.captionSegments.some((s) => s.id === segmentId)) return;
+		this.pushUndoSnapshot();
+		this.captionSegments = this.captionSegments.filter((s) => s.id !== segmentId);
+		this.timelineClips = this.timelineClips.filter((c) => c.id !== segmentId);
+		if (this.selectedSegmentId === segmentId) {
+			this.selectedSegmentId = this.captionSegments[0]?.id || null;
+		}
+		this.syncStatus = 'dirty';
+		this.triggerAutosave();
 	}
 
 	// --- Transport & Seek Controls ---

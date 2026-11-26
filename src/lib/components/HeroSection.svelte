@@ -93,8 +93,8 @@
 <style>
 	.hero-section {
 		position: relative;
-		padding: 7.5rem 1.5rem 4rem;
-		min-height: 100vh;
+		padding: 5.5rem 1.5rem 2.75rem;
+		min-height: calc(100dvh - 4rem);
 		display: flex;
 		flex-direction: column;
 		justify-content: center;

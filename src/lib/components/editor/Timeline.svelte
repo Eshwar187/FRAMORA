@@ -764,7 +764,7 @@
 
 <style>
 	.timeline-panel {
-		height: 245px;
+		height: clamp(195px, 28dvh, 260px);
 		width: 100%;
 		max-width: 100vw;
 		min-width: 0;

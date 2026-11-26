@@ -217,7 +217,7 @@
 
 <style>
 	.clip-bin-drawer {
-		width: 280px;
+		width: clamp(232px, 19vw, 276px);
 		background: #08080c;
 		border-right: 1px solid var(--border-medium);
 		display: flex;

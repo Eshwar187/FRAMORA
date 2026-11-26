@@ -77,15 +77,16 @@
 {#if editor.isIntelligenceModalOpen}
 	<!-- Modal Backdrop -->
 	<div
-		class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 overflow-y-auto animate-fade-in"
+		class="intel-backdrop animate-fade-in"
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby="intelligence-modal-title"
+		onclick={(e) => {
+			if (e.target === e.currentTarget) editor.closeIntelligenceModal();
+		}}
 	>
 		<!-- Modal Container -->
-		<div
-			class="relative w-full max-w-5xl bg-[#0C0C0E] border border-[#27272A] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
-		>
+		<div class="intel-dialog">
 			<!-- Header -->
 			<div class="flex items-center justify-between px-6 py-4 border-b border-[#1F1F23] bg-[#121216]">
 				<div class="flex items-center gap-3">
@@ -580,6 +581,84 @@
 {/if}
 
 <style>
+	.intel-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: var(--z-modal, 60);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+		background: rgba(5, 5, 8, 0.85);
+		backdrop-filter: blur(8px);
+		overflow-y: auto;
+	}
+
+	.intel-dialog {
+		position: relative;
+		width: 100%;
+		max-width: 920px;
+		max-height: min(90dvh, 780px);
+		background: #0f0f15;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-md);
+		box-shadow: var(--shadow-modal);
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		color: var(--text-primary);
+	}
+
+	.intel-dialog :global(svg) {
+		width: 16px;
+		height: 16px;
+		flex-shrink: 0;
+	}
+
+	.intel-dialog :global(button) {
+		cursor: pointer;
+		font-family: var(--font-mono);
+		border-radius: var(--radius-sm);
+		padding: 0.4rem 0.75rem;
+		border: 1px solid var(--border-subtle);
+		background: #171722;
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-size: 0.75rem;
+	}
+
+	.intel-dialog :global(button:hover:not(:disabled)) {
+		color: var(--text-primary);
+		border-color: var(--border-medium);
+	}
+
+	.intel-dialog :global(input),
+	.intel-dialog :global(select) {
+		background: #08080c;
+		border: 1px solid var(--border-medium);
+		border-radius: var(--radius-sm);
+		color: var(--text-primary);
+		padding: 0.5rem 0.75rem;
+		font-size: 0.8rem;
+	}
+
+	.intel-dialog :global(.flex) { display: flex; }
+	.intel-dialog :global(.items-center) { align-items: center; }
+	.intel-dialog :global(.justify-between) { justify-content: space-between; }
+	.intel-dialog :global(.gap-1) { gap: 0.25rem; }
+	.intel-dialog :global(.gap-2) { gap: 0.5rem; }
+	.intel-dialog :global(.gap-3) { gap: 0.75rem; }
+	.intel-dialog :global(.p-6) { padding: 1.25rem; }
+	.intel-dialog :global(.px-6) { padding-left: 1.25rem; padding-right: 1.25rem; }
+	.intel-dialog :global(.py-4) { padding-top: 0.9rem; padding-bottom: 0.9rem; }
+	.intel-dialog :global(.overflow-y-auto) { overflow-y: auto; }
+	.intel-dialog :global(.flex-1) { flex: 1; }
+	.intel-dialog :global(.min-h-0) { min-height: 0; }
+	.intel-dialog :global(.space-y-4 > * + *) { margin-top: 1rem; }
+	.intel-dialog :global(.grid) { display: grid; gap: 0.75rem; }
+
 	@keyframes fadeIn {
 		from { opacity: 0; transform: scale(0.98); }
 		to { opacity: 1; transform: scale(1); }

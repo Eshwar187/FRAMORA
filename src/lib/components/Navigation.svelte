@@ -181,9 +181,17 @@
 								</div>
 							</div>
 							<div class="user-popover-actions">
+								<a href="/workspace" class="user-menu-item" onclick={() => (userMenuOpen = false)}>
+									<Layers size={14} />
+									<span>Workspace</span>
+								</a>
 								<a href="/editor" class="user-menu-item" onclick={() => (userMenuOpen = false)}>
 									<Film size={14} />
 									<span>Editor Studio</span>
+								</a>
+								<a href="/settings" class="user-menu-item" onclick={() => (userMenuOpen = false)}>
+									<UserIcon size={14} />
+									<span>Account Settings</span>
 								</a>
 								<button
 									type="button"

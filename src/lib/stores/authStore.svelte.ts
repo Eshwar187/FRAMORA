@@ -1,3 +1,4 @@
+import { goto } from '$app/navigation';
 import { AuthClient } from '$lib/api/authClient';
 import type {
 	User,
@@ -139,17 +140,35 @@ class AuthStore {
 	}
 
 	/**
-	 * End current session and invalidate tokens.
+	 * End current session, invalidate server tokens, clear local state, and redirect if on a protected route.
 	 */
-	async logout(): Promise<void> {
+	async logout(redirectTo?: string): Promise<void> {
 		this.isLoading = true;
 		try {
 			await AuthClient.logout(this.accessToken);
 		} finally {
 			this.user = null;
 			this.accessToken = null;
+			this.preferences = null;
+			this.security = null;
+			this.storageMetrics = null;
+			this.tokenEpoch++;
 			this.isLoading = false;
 			this.error = null;
+			if (typeof window !== 'undefined') {
+				try {
+					localStorage.removeItem('framora_current_project_id');
+				} catch {}
+				const target = redirectTo ?? (
+					['/editor', '/workspace', '/review', '/captions', '/export', '/exports', '/ingest', '/media', '/settings', '/admin']
+						.some((p) => window.location.pathname === p || window.location.pathname.startsWith(`${p}/`))
+						? '/login'
+						: undefined
+				);
+				if (target) {
+					goto(target);
+				}
+			}
 		}
 	}
 
